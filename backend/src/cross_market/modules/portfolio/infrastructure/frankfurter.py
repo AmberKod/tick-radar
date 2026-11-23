@@ -1,6 +1,6 @@
 import asyncio
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from decimal import Decimal, DecimalException
 from hashlib import sha256
@@ -31,6 +31,7 @@ class FxSourceSnapshot:
     raw_body: str
     raw_sha256: str
     fetched_at: datetime
+    source_url: str = SOURCE_URL
 
 
 def _unique_keys(pairs):
@@ -91,12 +92,28 @@ def parse_body(body: bytes, fetched_at: datetime) -> FxSourceSnapshot:
 
 
 async def fetch_latest(client: httpx.AsyncClient) -> FxSourceSnapshot:
+    return await _fetch(client, ENDPOINT)
+
+
+async def fetch_reference(client: httpx.AsyncClient, requested_date: date) -> FxSourceSnapshot:
+    if type(requested_date) is not date:
+        raise ValueError("参考日期必须为 date")
+    if not date(1999, 1, 4) <= requested_date <= datetime.now(UTC).date():
+        raise ValueError("参考日期必须介于 1999-01-04 与当前 UTC 日期之间")
+    endpoint = f"https://api.frankfurter.dev/v1/{requested_date.isoformat()}"
+    snapshot = await _fetch(client, endpoint)
+    if not 0 <= (requested_date - snapshot.reference_date).days <= 7:
+        raise FxSourceInvalid
+    return replace(snapshot, source_url=f"{endpoint}?base=EUR&symbols=CNY,HKD,USD")
+
+
+async def _fetch(client: httpx.AsyncClient, endpoint: str) -> FxSourceSnapshot:
     body = bytearray()
     try:
         async with asyncio.timeout(6):
             async with client.stream(
                 "GET",
-                ENDPOINT,
+                endpoint,
                 params=PARAMS,
                 headers={"Accept": "application/json", "Accept-Encoding": "identity"},
                 follow_redirects=False,

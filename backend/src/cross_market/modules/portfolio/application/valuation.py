@@ -14,7 +14,8 @@ class SnapshotService(Protocol):
 
 
 def money(value: Decimal) -> str:
-    return format(value.quantize(Decimal("0.00000001"), rounding=ROUND_HALF_EVEN), "f")
+    rounded = value.quantize(Decimal("0.00000001"), rounding=ROUND_HALF_EVEN)
+    return format(rounded.copy_abs() if rounded == 0 else rounded, "f")
 
 
 def usable_price(quote: QuoteDTO, symbol: str, currency: str, checked_at: datetime):

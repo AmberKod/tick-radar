@@ -1,0 +1,72 @@
+from typing import Literal
+
+from pydantic import AwareDatetime, BaseModel, Field
+
+from cross_market.modules.portfolio.application.consolidated_schemas import (
+    ConsolidatedValuationResponse,
+    Currency,
+)
+from cross_market.modules.portfolio.application.fx_schemas import FxBatchDTO
+from cross_market.modules.portfolio.application.schemas import StrictModel
+from cross_market.shared.identifiers import EntityId
+
+
+class SnapshotCreate(StrictModel):
+    request_id: EntityId
+    base_currency: Currency = "CNY"
+    note: str = Field(default="", strict=True, max_length=300)
+
+
+class SnapshotExternalFlow(BaseModel):
+    entry_id: str
+    account_id: str
+    occurred_at: AwareDatetime
+    currency: Currency
+    native_amount: str
+    base_amount: str | None
+    fx_basis: Literal["IDENTITY", "DAILY_REFERENCE", "MISSING"]
+    fx_batch: FxBatchDTO | None = None
+
+
+class SnapshotComparison(BaseModel):
+    previous_snapshot_id: str | None = None
+    status: Literal[
+        "FIRST_SNAPSHOT", "COMPARABLE", "INCOMPLETE_VALUATION", "LEDGER_REVISED", "MISSING_FLOW_FX"
+    ]
+    external_net_flow: str | None = None
+    interval_pnl: str | None = None
+    flows: list[SnapshotExternalFlow] = Field(default_factory=list)
+    missing_fx_dates: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ObservationSnapshot(BaseModel):
+    id: str
+    request_id: str
+    base_currency: Currency
+    kind: Literal["MANUAL_OBSERVATION"] = "MANUAL_OBSERVATION"
+    generated_at: AwareDatetime
+    note: str
+    valuation: ConsolidatedValuationResponse
+    comparison: SnapshotComparison
+    payload_sha256: str
+    warnings: list[str] = Field(default_factory=list)
+
+
+class SnapshotListItem(BaseModel):
+    id: str
+    base_currency: Currency
+    generated_at: AwareDatetime
+    note: str
+    complete: bool
+    net_asset_value: str | None
+    known_net_asset_value: str
+    comparison_status: str
+    interval_pnl: str | None
+
+
+class SnapshotPage(BaseModel):
+    items: list[SnapshotListItem]
+    total: int
+    page: int
+    page_size: int

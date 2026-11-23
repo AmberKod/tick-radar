@@ -33,12 +33,20 @@ def test_fx_upgrade_downgrade_preserves_existing_account(tmp_path):
                 {"key": "a" * 64, "at": datetime(2026, 1, 1, 1, 2, 3, 456789)},
             )
             original = dict(connection.execute(text("SELECT * FROM t_account")).mappings().one())
-        command.upgrade(config, "head")
+        command.upgrade(config, "0009")
         with engine.begin() as connection:
             assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0009"
             assert (
                 compare_metadata(
-                    MigrationContext.configure(connection, opts={"compare_type": True}),
+                    MigrationContext.configure(
+                        connection,
+                        opts={
+                            "compare_type": True,
+                            "include_object": lambda obj, name, kind, reflected, compare_to: (
+                                kind != "table" or name != "t_asset_observation_snapshot"
+                            ),
+                        },
+                    ),
                     Base.metadata,
                 )
                 == []
@@ -60,7 +68,7 @@ def test_fx_upgrade_downgrade_preserves_existing_account(tmp_path):
                     "at": datetime(2026, 1, 2, 3, 4, 5, 123456),
                 },
             )
-        command.upgrade(config, "head")
+        command.upgrade(config, "0009")
         with engine.connect() as connection:
             batch = connection.execute(text("SELECT * FROM t_fx_rate_batch")).mappings().one()
             assert json.loads(batch["eur_rates"])["CNY"] == "7.123456789012345678"
@@ -76,7 +84,7 @@ def test_fx_upgrade_downgrade_preserves_existing_account(tmp_path):
                 dict(connection.execute(text("SELECT * FROM t_account")).mappings().one())
                 == original
             )
-        command.upgrade(config, "head")
+        command.upgrade(config, "0009")
         with engine.connect() as connection:
             assert connection.scalar(text("SELECT count(*) FROM t_fx_rate_batch")) == 0
     finally:

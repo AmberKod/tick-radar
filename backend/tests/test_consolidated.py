@@ -250,6 +250,7 @@ def test_money_uses_full_ratio_not_twelve_place_display():
     )
     assert convert_money("0.00000001", "CNY", "USD", {"CNY": "2", "USD": "1"}) == "0.00000000"
     assert convert_money("0.00000003", "CNY", "USD", {"CNY": "2", "USD": "1"}) == "0.00000002"
+    assert convert_money("-0.00000001", "CNY", "USD", {"CNY": "2", "USD": "1"}) == "0.00000000"
 
 
 async def test_invalid_currency_rejected_without_db_access():

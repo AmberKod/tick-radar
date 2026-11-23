@@ -111,7 +111,8 @@ def assert_upgraded_schema(engine, original):
                         "compare_type": True,
                         # 此测试固定验收0008；后续批次的模型不属于该版本。
                         "include_object": lambda obj, name, kind, reflected, compare_to: (
-                            kind != "table" or name != "t_fx_rate_batch"
+                            kind != "table"
+                            or name not in {"t_fx_rate_batch", "t_asset_observation_snapshot"}
                         ),
                     },
                 ),

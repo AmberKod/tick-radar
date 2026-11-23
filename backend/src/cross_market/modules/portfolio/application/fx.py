@@ -1,6 +1,6 @@
 import asyncio
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from hashlib import sha256
 from time import monotonic
 
@@ -14,15 +14,16 @@ from cross_market.modules.portfolio.application.fx_schemas import (
     FxBatchDTO,
     FxHistoryResponse,
     FxLatestResponse,
+    FxReferenceResponse,
 )
 from cross_market.modules.portfolio.infrastructure.frankfurter import (
     PIVOT,
     SOURCE,
-    SOURCE_URL,
     FxSourceInvalid,
     FxSourceSnapshot,
     FxSourceUnavailable,
     fetch_latest,
+    fetch_reference,
 )
 from cross_market.modules.portfolio.infrastructure.fx_models import FxRateBatch
 from cross_market.shared.exceptions import AppError
@@ -85,7 +86,7 @@ async def save_batch(session: AsyncSession, snapshot: FxSourceSnapshot) -> FxRat
     row = FxRateBatch(
         content_hash=content_hash,
         source=SOURCE,
-        source_url=SOURCE_URL,
+        source_url=snapshot.source_url,
         reference_date=snapshot.reference_date,
         pivot_currency=PIVOT,
         eur_rates=snapshot.eur_rates,
@@ -121,6 +122,33 @@ class FxRateService:
         self._next_attempt = float("-inf")
 
     async def refresh(self, session: AsyncSession) -> FxLatestResponse:
+        await self._archive(session)
+        return await latest(session)
+
+    async def archive_reference(
+        self, session: AsyncSession, reference_date: date
+    ) -> FxReferenceResponse:
+        if type(reference_date) is not date or not (
+            date(1999, 1, 4) <= reference_date <= datetime.now(UTC).date()
+        ):
+            raise AppError(422, "FX_REFERENCE_DATE_INVALID", "参考日期超出允许范围")
+        batch = await self._archive(session, reference_date)
+        warnings = [
+            "ECB 日参考汇率仅供观察，不代表实际成交汇率或现金流发生当时已知的汇率",
+            "历史现金流不得使用当前或未来参考批次补齐",
+        ]
+        if batch.reference_date != reference_date:
+            warnings.append("请求日无参考汇率，归档的是此前不超过 7 个自然日的参考汇率")
+        return FxReferenceResponse(
+            requested_date=reference_date,
+            batch=FxBatchDTO.model_validate(batch),
+            checked_at=datetime.now(UTC),
+            warnings=warnings,
+        )
+
+    async def _archive(
+        self, session: AsyncSession, reference_date: date | None = None
+    ) -> FxRateBatch:
         if self._lock.locked():
             raise AppError(409, "FX_REFRESH_BUSY", "日参考汇率刷新正在进行")
         async with self._lock:
@@ -129,10 +157,13 @@ class FxRateService:
                 raise AppError(429, "FX_REFRESH_COOLDOWN", "日参考汇率刷新间隔为 60 秒")
             self._next_attempt = started + 60
             try:
-                snapshot = await fetch_latest(self._client)
+                snapshot = (
+                    await fetch_latest(self._client)
+                    if reference_date is None
+                    else await fetch_reference(self._client, reference_date)
+                )
             except FxSourceUnavailable:
                 raise AppError(503, "FX_SOURCE_UNAVAILABLE", "日参考汇率来源暂不可用") from None
             except FxSourceInvalid:
                 raise AppError(502, "FX_SOURCE_INVALID", "日参考汇率来源响应无效") from None
-            await save_batch(session, snapshot)
-            return await latest(session)
+            return await save_batch(session, snapshot)

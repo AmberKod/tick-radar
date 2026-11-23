@@ -14,6 +14,7 @@ from cross_market.modules.notifications.interfaces.router import router as notif
 from cross_market.modules.portfolio.interfaces.consolidated import router as consolidated_router
 from cross_market.modules.portfolio.interfaces.fx import router as fx_router
 from cross_market.modules.portfolio.interfaces.router import router as portfolio_router
+from cross_market.modules.portfolio.interfaces.snapshots import router as snapshots_router
 from cross_market.modules.portfolio.interfaces.transfers import router as transfers_router
 from cross_market.modules.portfolio.interfaces.valuation import router as valuation_router
 from cross_market.modules.securities.interfaces.router import router as securities_router
@@ -45,6 +46,7 @@ def register_modules(app):
     app.include_router(profiles_router)
     app.include_router(portfolio_router)
     app.include_router(consolidated_router)
+    app.include_router(snapshots_router)
     app.include_router(fx_router)
     app.include_router(transfers_router)
     app.include_router(valuation_router)

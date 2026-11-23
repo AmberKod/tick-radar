@@ -1,0 +1,42 @@
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, Depends, Query, Request
+
+from cross_market.modules.portfolio.application import snapshots
+from cross_market.modules.portfolio.application.snapshot_schemas import (
+    ObservationSnapshot,
+    SnapshotCreate,
+    SnapshotPage,
+)
+from cross_market.shared.database import get_session
+from cross_market.shared.exceptions import BUSINESS_ERROR_RESPONSES
+from cross_market.shared.identifiers import EntityId
+from cross_market.shared.security import require_token
+
+router = APIRouter(
+    prefix="/api/v1/portfolio/snapshots",
+    tags=["portfolio"],
+    dependencies=[Depends(require_token)],
+    responses=BUSINESS_ERROR_RESPONSES,
+)
+Session = Annotated[Any, Depends(get_session, scope="function")]
+
+
+@router.post("", response_model=ObservationSnapshot, status_code=201)
+async def create(body: SnapshotCreate, request: Request, session: Session):
+    return await snapshots.create_snapshot(session, body, request.app.state.quote_service)
+
+
+@router.get("", response_model=SnapshotPage)
+async def list_snapshots(
+    session: Session,
+    base_currency: Literal["CNY", "HKD", "USD"] = Query("CNY"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+):
+    return await snapshots.list_snapshots(session, base_currency, page, page_size)
+
+
+@router.get("/{snapshot_id}", response_model=ObservationSnapshot)
+async def get_snapshot(snapshot_id: EntityId, session: Session):
+    return await snapshots.get_snapshot(session, snapshot_id)

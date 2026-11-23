@@ -6,6 +6,8 @@ from cross_market.modules.portfolio.application import fx
 from cross_market.modules.portfolio.application.fx_schemas import (
     FxHistoryResponse,
     FxLatestResponse,
+    FxReferenceRequest,
+    FxReferenceResponse,
 )
 from cross_market.shared.database import get_session
 from cross_market.shared.exceptions import BUSINESS_ERROR_RESPONSES, ErrorResponse
@@ -32,6 +34,15 @@ async def get_history(
     page_size: int = Query(20, ge=1, le=100),
 ):
     return await fx.history(session, page, page_size)
+
+
+@router.post(
+    "/reference",
+    response_model=FxReferenceResponse,
+    responses={429: {"model": ErrorResponse}, 502: {"model": ErrorResponse}},
+)
+async def archive_reference(body: FxReferenceRequest, request: Request, session: Session):
+    return await request.app.state.fx_service.archive_reference(session, body.reference_date)
 
 
 @router.post(
