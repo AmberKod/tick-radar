@@ -247,6 +247,10 @@ async def test_window_delivery_then_expired_not_inbox(factory, calendar):
     await add(factory)
     await evaluate(factory, calendar)
     async with factory() as session, session.begin():
+        # 合成评估时钟固定为NOW；不能让ORM默认系统时钟把此条推迟到真实盘后。
+        row = await session.scalar(select(NotificationOutbox))
+        row.next_attempt_at = NOW
+        await session.flush()
         assert (await notifications.dispatch_pending(session, now=NOW + timedelta(seconds=120)))[
             "sent"
         ] == 0

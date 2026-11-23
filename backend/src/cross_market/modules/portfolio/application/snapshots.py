@@ -104,6 +104,11 @@ def _ledger_hash(entries: list[Entry], cutoff: datetime) -> str:
         [
             {
                 **{field: getattr(entry, field) for field in LEDGER_FIELDS},
+                **{
+                    field: getattr(entry, field)
+                    for field in ("split_new_shares", "split_old_shares", "split_quantity_step")
+                    if getattr(entry, field) is not None
+                },
                 "occurred_at": utc(entry.occurred_at).isoformat(),
             }
             for entry in entries

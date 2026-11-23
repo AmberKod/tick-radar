@@ -51,6 +51,15 @@ def _audit_payload(event: FrozenFactEvent) -> dict:
         "occurred_at": _utc(event.occurred_at).isoformat(timespec="microseconds"),
         "created_at": _utc(event.created_at).isoformat(timespec="microseconds"),
         "security_id": fact.security_id,
+        **(
+            {
+                "split_new_shares": fact.split_new_shares,
+                "split_old_shares": fact.split_old_shares,
+                "split_quantity_step": formatted(fact.split_quantity_step),
+            }
+            if fact.split_new_shares is not None
+            else {}
+        ),
         **{
             key: formatted(getattr(fact, key))
             for key in ("quantity", "price", "amount", "fee", "tax")

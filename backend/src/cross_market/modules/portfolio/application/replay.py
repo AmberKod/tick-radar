@@ -20,6 +20,11 @@ def fact(row):
     return Fact(
         kind=row.kind,
         security_id=row.security_id,
+        split_new_shares=int(row.split_new_shares) if row.split_new_shares is not None else None,
+        split_old_shares=int(row.split_old_shares) if row.split_old_shares is not None else None,
+        split_quantity_step=(
+            Decimal(row.split_quantity_step) if row.split_quantity_step is not None else None
+        ),
         **{
             key: Decimal(getattr(row, key)) for key in ("quantity", "price", "amount", "fee", "tax")
         },

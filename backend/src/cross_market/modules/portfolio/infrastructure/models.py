@@ -88,6 +88,10 @@ class Entry(Base):
     amount: Mapped[str] = mapped_column(MONEY, default="0.00000000")
     fee: Mapped[str] = mapped_column(MONEY, default="0.00000000")
     tax: Mapped[str] = mapped_column(MONEY, default="0.00000000")
+    # 手工无现金拆并股，冻结新/旧比例及当时市场数量精度供历史重放。
+    split_new_shares: Mapped[str | None] = mapped_column(String(9))
+    split_old_shares: Mapped[str | None] = mapped_column(String(9))
+    split_quantity_step: Mapped[str | None] = mapped_column(MONEY)
     gross_amount: Mapped[str] = mapped_column(MONEY)
     cash_delta: Mapped[str] = mapped_column(MONEY)
     status: Mapped[str] = mapped_column(String(10), default="ACTIVE")

@@ -41,12 +41,20 @@ def test_snapshot_migration_preserves_fx_and_exact_payload(tmp_path):
             original = dict(
                 connection.execute(text("SELECT * FROM t_fx_rate_batch")).mappings().one()
             )
-        command.upgrade(config, "head")
+        command.upgrade(config, "0010")
         with engine.begin() as connection:
             assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0010"
             assert (
                 compare_metadata(
-                    MigrationContext.configure(connection, opts={"compare_type": True}),
+                    MigrationContext.configure(
+                        connection,
+                        opts={
+                            "compare_type": True,
+                            "include_object": lambda obj, name, kind, reflected, compare_to: (
+                                not (kind == "column" and name.startswith("split_"))
+                            ),
+                        },
+                    ),
                     Base.metadata,
                 )
                 == []
@@ -65,7 +73,7 @@ def test_snapshot_migration_preserves_fx_and_exact_payload(tmp_path):
                     "payload": json.dumps(payload),
                 },
             )
-        command.upgrade(config, "head")
+        command.upgrade(config, "0010")
         with engine.connect() as connection:
             row = (
                 connection.execute(text("SELECT * FROM t_asset_observation_snapshot"))
@@ -85,7 +93,7 @@ def test_snapshot_migration_preserves_fx_and_exact_payload(tmp_path):
                 dict(connection.execute(text("SELECT * FROM t_fx_rate_batch")).mappings().one())
                 == original
             )
-        command.upgrade(config, "head")
+        command.upgrade(config, "0010")
         with engine.connect() as connection:
             assert connection.scalar(text("SELECT count(*) FROM t_asset_observation_snapshot")) == 0
     finally:

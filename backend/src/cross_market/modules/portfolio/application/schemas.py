@@ -31,7 +31,8 @@ def utc(value):
 Number = Annotated[str, BeforeValidator(decimal_string)]
 Timestamp = Annotated[AwareDatetime, BeforeValidator(utc)]
 Name = Annotated[str, Field(strict=True, min_length=1, max_length=80), AfterValidator(str.strip)]
-Kind = Literal["DEPOSIT", "WITHDRAWAL", "BUY", "SELL", "DIVIDEND", "FEE"]
+Kind = Literal["DEPOSIT", "WITHDRAWAL", "BUY", "SELL", "DIVIDEND", "FEE", "SPLIT"]
+SplitShares = Annotated[str, Field(strict=True, pattern=r"^[1-9][0-9]{0,8}$")]
 
 
 class StrictModel(BaseModel):
@@ -80,6 +81,8 @@ class PortfolioEntryCreate(StrictModel):
     amount: Number = "0.00000000"
     fee: Number = "0.00000000"
     tax: Number = "0.00000000"
+    split_new_shares: SplitShares | None = None
+    split_old_shares: SplitShares | None = None
     note: str = Field(default="", strict=True, max_length=2000)
 
     @field_validator("occurred_at")
@@ -92,7 +95,20 @@ class PortfolioEntryCreate(StrictModel):
     @model_validator(mode="after")
     def shape(self):
         q, p, a, f, t = map(Decimal, (self.quantity, self.price, self.amount, self.fee, self.tax))
-        if self.kind in {"BUY", "SELL"}:
+        if self.kind != "SPLIT" and (
+            self.split_new_shares is not None or self.split_old_shares is not None
+        ):
+            raise ValueError("仅拆并股可填写比例")
+        if self.kind == "SPLIT":
+            valid = (
+                self.security_id is not None
+                and self.split_new_shares is not None
+                and self.split_old_shares is not None
+                and self.split_new_shares != self.split_old_shares
+                and q == p == a == f == t == 0
+                and bool(self.note.strip())
+            )
+        elif self.kind in {"BUY", "SELL"}:
             valid = self.security_id is not None and q > 0 and p > 0 and a == 0
         elif self.kind == "DIVIDEND":
             valid = self.security_id is not None and a > 0 and q == p == 0 and f + t <= a
@@ -131,6 +147,7 @@ class PortfolioEntry(StrictModel):
         "REVERSAL",
         "TRANSFER_OUT",
         "TRANSFER_IN",
+        "SPLIT",
     ]
     transfer_id: str | None = None
     occurred_at: Timestamp
@@ -143,6 +160,9 @@ class PortfolioEntry(StrictModel):
     amount: str
     fee: str
     tax: str
+    split_new_shares: str | None = None
+    split_old_shares: str | None = None
+    split_quantity_step: str | None = None
     gross_amount: str
     cash_delta: str
     status: Literal["ACTIVE", "REVERSED"]

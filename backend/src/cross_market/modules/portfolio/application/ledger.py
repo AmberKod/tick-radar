@@ -63,7 +63,10 @@ async def persist(session, owner, row, rows):
     session.add(row)
     await session.flush()
     await session.refresh(row)
-    session.add(CashTransaction(account_id=owner.id, entry_id=row.id, cash_delta=row.cash_delta))
+    if row.split_new_shares is None:
+        session.add(
+            CashTransaction(account_id=owner.id, entry_id=row.id, cash_delta=row.cash_delta)
+        )
     await rebuild(session, owner.id, [*rows, row])
     await session.flush()
     return (await serialize(session, [row]))[0]
@@ -71,24 +74,30 @@ async def persist(session, owner, row, rows):
 
 async def create_entry(session, account_id, body):
     owner = await account(session, account_id, lock=True)
-    payload = body.model_dump(mode="json")
+    # 保持旧版普通流水请求摘要，升级后原UUID重试仍命中同一事实。
+    exclude = {"split_new_shares", "split_old_shares"} if body.kind != "SPLIT" else set()
+    payload = body.model_dump(mode="json", exclude=exclude)
     digest = payload_hash(payload)
     existing = await duplicate(session, account_id, body.request_id, digest)
     if existing:
         return (await serialize(session, [existing]))[0]
     rows = await entries(session, account_id, lock=True)
     writable(owner, rows)
+    split_step = None
     if body.security_id:
         security = await get_security(session, body.security_id)
         if security.status != "ACTIVE":
             raise AppError(409, "SECURITY_INACTIVE", "证券已停用")
         if security.currency != owner.currency:
             raise AppError(409, "CURRENCY_MISMATCH", "证券与账户币种不匹配")
+        if body.kind == "SPLIT":
+            split_step = "0.00000001" if security.market == "US" else "1.00000000"
         quantity = Decimal(body.quantity)
         if security.market in {"CN", "HK"} and quantity != quantity.to_integral_value():
             raise AppError(422, "INVALID_QUANTITY", "此市场数量必须为整数股")
     row = Entry(
         **body.model_dump(),
+        split_quantity_step=split_step,
         account_id=account_id,
         currency=owner.currency,
         request_hash=digest,
@@ -132,7 +141,17 @@ async def reverse_entry(session, account_id, entry_id, body):
         currency=owner.currency,
         **{
             key: getattr(original, key)
-            for key in ("quantity", "price", "amount", "fee", "tax", "gross_amount")
+            for key in (
+                "quantity",
+                "price",
+                "amount",
+                "fee",
+                "tax",
+                "gross_amount",
+                "split_new_shares",
+                "split_old_shares",
+                "split_quantity_step",
+            )
         },
         cash_delta=formatted(Decimal(original.cash_delta).copy_negate()),
         status="ACTIVE",

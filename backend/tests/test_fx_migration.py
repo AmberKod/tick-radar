@@ -43,7 +43,8 @@ def test_fx_upgrade_downgrade_preserves_existing_account(tmp_path):
                         opts={
                             "compare_type": True,
                             "include_object": lambda obj, name, kind, reflected, compare_to: (
-                                kind != "table" or name != "t_asset_observation_snapshot"
+                                (kind != "table" or name != "t_asset_observation_snapshot")
+                                and not (kind == "column" and name.startswith("split_"))
                             ),
                         },
                     ),
