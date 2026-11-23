@@ -135,7 +135,7 @@ SSE 使用 `fetch` 流和内存 Token 请求头，连接及重连先发送最新
 - 同一事务写入交易事实、关联现金流水与可重建持仓投影。账户级行锁防并发超卖，`request_id`及请求摘要防重复记账；网络结果不确定时先核对账本，保持原表单重试会沿用请求编号，内容不同但编号相同返回409。
 - 错误流水通过“作废并重算/冲正”处理，需填写原因并再次确认。原事实保留为已作废，并增加关联冲正与反向现金审计记录；这不是另一笔反向市场成交。作废后重放若破坏后续现金或持仓，整笔拒绝且回滚。含任何财务事实的账户不能物理删除，可重命名或停用。
 - 后台采集优先覆盖当前持仓，再补自选，合计最多50个去重标的；清仓标的不再占持仓优先目标。观察估值仅读共享缓存、不在打开页面时触发供应商请求，显示来源、源端原始时间、接收时间、质量和未知延迟。缺价/无效/超过覆盖时单项和不完整总市值、浮盈亏及净资产为`null`，不把缺价视作0；有效旧价会标陈旧观察。
-- 页面按账户原币展示现金、成本、累计已实现收益、分红、独立费用与观察浮盈亏；数值用精确千分位、去冗余小数零，买卖流水金额显示实际成交总额。不跨币种相加，也不把累计或浮动盈亏标成“当日盈亏”。内部划转及按实际金额记账的换汇已支持；统一币种汇率折算、拆股送股等公司行为和日度净值快照尚未实现。
+- 页面按账户原币展示现金、成本、累计已实现收益、分红、独立费用与观察浮盈亏；数值用精确千分位、去冗余小数零，买卖流水金额显示实际成交总额。不跨币种相加，也不把累计或浮动盈亏标成“当日盈亏”。内部划转及按实际金额记账的换汇已支持；统一币种观察估值见下节。拆股送股等公司行为、历史汇兑损益和日度净值快照尚未实现。
 
 2026-11-22验收：完整后端538项、前端114项及规范/类型/构建通过；独立Fraction有理数参考8组（含2,000随机操作）逐步核对零差异，4类无效领域输入拒绝。真实MySQL13项检查通过，覆盖手算、幂等/并发卖出、冲正原子性、API重建账本一致、无自选持仓的后台估值及清理。真实资产浏览器11项、指标配置10项、SSE7项回归通过，页面错误0，桌面与390px布局核对通过。本批迁移`0005`，迁移前0004加密恢复点为`artifacts/backups/20261122T130355_078640Z.trbk`。证据：`artifacts/backend-portfolio-tests.xml`、`frontend-portfolio-tests.json`、`portfolio-domain-reference.json`、`portfolio-api.json`、`portfolio-browser.json`及`portfolio-desktop.png`/`portfolio-mobile.png`；独立验收脚本保留在外层`market-probe/scripts/verify_portfolio*`。
 
@@ -150,6 +150,18 @@ SSE 使用 `fetch` 流和内存 Token 请求头，连接及重连先发送最新
 - 迁移`0008`增加`t_portfolio_transfer`及流水`transfer_id`，原六种普通录入保持不变，未引入汇率估值、统一基准币种、汇兑损益或日度资产快照。
 
 2026-11-23验收：后端688/前端139测试及规范/类型/构建通过。独立Fraction参考1205组汇率、1200组双边重放共15610检查通过；真实API7项（含重建持久化与精确清理）、浏览器6项及桌面1440/手机390通过。真实MySQL5组并发覆盖不相交账户、同源双花、同请求去重、相同整体冲正、全局编号内容冲突；合成记录均按已知ID清理。原资产11、尾盘配置14、SSE7回归；迁移前0007加密恢复点`20261123T010003_267928Z.trbk`认证通过。证据位于`artifacts/backend-transfers-tests.xml`、`frontend-transfers-tests.json`、`transfers-domain-reference.json`、`transfers-api.json`、`transfers-browser.json`、`transfers-mysql-concurrency.json`及`transfers-1440.png`/`transfers-390.png`。
+
+## 统一币种观察估值与日参考汇率
+
+资产组合页选择“统一估值”，默认CNY，可切换HKD/USD。汇总所有账户（包括停用账户），同时保留原币现金、持仓市值、净资产与折算金额。没有账户时显示零；有未覆盖资产时总额显示“未覆盖”，已知小计单独展示，不把缺价或缺汇率计为零。
+
+- `GET /api/v1/portfolio/valuation?base_currency=CNY`只读取同一数据库事务内的账本及一次共享报价缓存快照，组合去重后最多50个证券；有效陈旧报价仅供观察并保留质量警告。MySQL使用REPEATABLE READ，在两账户读取之间提交划转时仍保持一致快照。
+- “获取最新日参考汇率”显式调用鉴权`POST /api/v1/portfolio/fx/refresh`，固定使用Frankfurter v1的ECB日参考汇率，EUR底层同时取CNY/HKD/USD。来源为`https://api.frankfurter.dev/v1/latest?base=EUR&symbols=CNY,HKD,USD`；v1已弃用但官方承诺继续提供，不能用于实时交易。来源日期超过7个UTC自然日后不再用于跨币折算；同币种恒等折算不依赖外部汇率，空外币账户也不阻断完整性。
+- 查看估值、`GET /portfolio/fx/latest`和`GET /portfolio/fx/history`均不请求外部来源。刷新使用当前单API进程的互斥锁及60秒尝试冷却，6秒来源总时限、2秒连接时限，禁止重定向、最多16KiB严格JSON；失败保留历史批次与原币账本。
+- 迁移`0009`增加`t_fx_rate_batch`：日参考日期、EUR原始小数字符串、抓取UTC微秒、来源、原文及SHA256均保留。相同日期数值去重并保留首次抓取时间，同日更正版追加；最新按参考日期/抓取时间排序，页面金额绑定实际使用批次。
+- 金额用原始EUR比值、80位Decimal上下文直接折算，最后八位HALF_EVEN；12位汇率仅供展示。逐账户现金与已知市值分别舍入后加总，净资产与展示分项一致。当前折算不改历史入出金、交易或实际金额换汇事实，不生成当日盈亏、历史汇兑损益或正式日快照。
+
+2026-11-23验收：后端768/前端153测试及规范/类型/生产构建通过；独立Fraction整数商余数参考验证汇率54179项、金额54179项，共108358项通过。真实日参考批次参考日2026-11-20，三基准现金折算、鉴权/冷却、API重建持久化与原币账本不变通过；页面3组、1440/390布局及退出清空通过，页面/控制台错误0。隔离MySQL8组覆盖并发去重/同日修订/抓取排序/旧日期/回滚/取消/JSON与原文，另两组证实划转期间读取一致；合成数据已清理，仅保留真实参考批次。原资产11项、SSE7项回归通过。迁移前0008加密恢复点`20261123T023739_782168Z.trbk`已认证；证据：`artifacts/backend-consolidated-tests.xml`、`frontend-consolidated-tests.json`、`fx-domain-reference.json`、`fx-mysql-concurrency.json`、`consolidated-mysql-snapshot.json`、`consolidated-api.json`、`consolidated-browser.json`与`consolidated-1440.png`/`consolidated-390.png`。验证代码位于外层`market-probe/scripts/verify_fx*`及`verify_consolidated*`。
 
 ## 观察预警与站内通知
 
@@ -260,7 +272,7 @@ npm --prefix frontend run test
 npm --prefix frontend run build
 ```
 
-最新验证（2026-11-23）：含备份可选依赖时后端 720 项、前端 144 项测试通过，Ruff、ESLint、类型检查、生产构建和 pip check 通过。真实浏览器 9 项检查通过、页面运行错误 0，覆盖匿名查询、首次验证后保留报价、快捷加自选、美股交易所手选、四市场筛选、可读时间、自选页报价、退出与 Token 不落浏览器存储；桌面与 390px 布局已复验。既有业务证据位于忽略的 `artifacts/backend-market-tests.xml`、`frontend-market-tests.json`、`market-browser-validation.json`。本批日历验收 6 项通过、SSE 7 项回归通过，页面错误均为 0；最终测试与日历证据为 `backend-calendar-tests.xml`、`frontend-calendar-tests.json`、`market-calendar-validation.json`，含容器内午休、半日市、DST 和覆盖外 UNKNOWN 核验。
+最新验证（2026-11-23）：含备份可选依赖时后端 768 项、前端 153 项测试通过，Ruff、ESLint、类型检查、生产构建和 pip check 通过。真实浏览器 9 项检查通过、页面运行错误 0，覆盖匿名查询、首次验证后保留报价、快捷加自选、美股交易所手选、四市场筛选、可读时间、自选页报价、退出与 Token 不落浏览器存储；桌面与 390px 布局已复验。既有业务证据位于忽略的 `artifacts/backend-market-tests.xml`、`frontend-market-tests.json`、`market-browser-validation.json`。本批日历验收 6 项通过、SSE 7 项回归通过，页面错误均为 0；最终测试与日历证据为 `backend-calendar-tests.xml`、`frontend-calendar-tests.json`、`market-calendar-validation.json`，含容器内午休、半日市、DST 和覆盖外 UNKNOWN 核验。
 
 真实 Docker 链路也已通过：独立镜像构建、MySQL 8.4.13 迁移至 `0003`、Redis 心跳及实例锁、Nginx 静态页面与 API 代理。Nginx 使用 Docker DNS 动态解析 API 容器地址，API 独立重建后代理恢复已实测。关闭浏览器后的 35 秒无行情 HTTP 请求窗口中，两个自选的采集时间继续推进，采集任务为 success；证据为 `artifacts/market-worker-validation.json`。并发创建重复分组仅一次成功；不同分组并发写入序号连续；MySQL 重启后自选及备注保留。重复 Worker 被拒绝；Worker 停止时 API 仍为 200 并标记 `degraded/stale`，Redis 不可读时 Worker 为 `unknown`，恢复后整体 `healthy`。合成验证记录已清理。
 
