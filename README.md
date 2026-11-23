@@ -213,6 +213,19 @@ SSE 使用 `fetch` 流和内存 Token 请求头，连接及重连先发送最新
 
 2026-11-23 验收：后端 953 项、前端 194 项通过；真实接口 7 组、浏览器 4 组通过，覆盖沪市、中国香港与美股历史样本、休市沿用、盘中门禁、覆盖外及纽约提前收市。接口和页面验收前后数据库表摘要一致；1440px/390px 无页面溢出，页面及控制台错误为 0。原历史页 9 项、行情推送 7 项回归通过；无迁移，数据库仍为 `0010`。证据：`artifacts/close-preview-api.json`、`close-preview-browser.json`、`close-preview-1440.png`、`close-preview-390.png`、`backend-close-preview-tests.xml`、`frontend-close-preview-tests.json`、`history-close-preview-regression.json`。
 
+## 组合历史日终预检
+
+资产组合页新增“组合预检”：填写北京时间业务截止、RECORDED／RESTATED视图、可选知悉截止及基准币，显式查询全账户历史原币事实与证券收盘条目覆盖。鉴权只读`POST /api/v1/portfolio/close-readiness`，不计算历史NAV、不生成或保存日终价格和快照。
+
+- 所有账户使用同一UTC业务截止；仅纳入知悉截止前已录入的账户，停用账户仍在范围内。RECORDED默认知悉截止等于业务截止，RESTATED使用查询开始时的当前知悉范围；账户/证券名称、交易所与启停资料采用当前元数据。
+- MySQL同一REPEATABLE READ事务读取账户、原始流水及FX档案，双端划转不会被单边读入。原币现金、成本、数量及审计摘要来自双时间重放；某账户账本错误时明确标为LEDGER_INVALID，金额null并阻断完整覆盖，其他账户仍可核对。
+- 去重证券的目标日期为UTC业务截止换算到该市场当地日期。目标会话实际收市晚于业务截止时返回WAITING_CLOSE，即使现在已收市也不取穿越时点的价格；休市沿用只采用日历指定前会话。历史价格始终按当前来源查询，RECORDED并不表示价格在当时已知。
+- 跨币非零敞口只检查业务截止UTC日及此前7日内、知悉截止前已归档的有效参考FX，不刷新来源或折算金额；同币/零敞口无需批次。基准币在本功能中仅用于判断FX覆盖。
+- 每次最多100账户、20000条含审计事实、10个去重证券；前两项超限明确拒绝，证券超限或18秒来源总预算未完成的项目逐项标为未覆盖。沿用现有历史来源互斥/缓存/预算，不增加后台任务。
+- DATA_OBSERVED只代表本次数据观察覆盖；来源最终性、历史存储许可、公司行为完整性、正式日终核算四项仍列为阻塞，`formal_snapshot_ready`恒为false。页面编辑清旧结果、退出清空、迟到请求不回填；金融金额字符串显示，不将未覆盖当0。
+
+完整后端1017项、前端221项测试通过；真实API四组、逐证券API七组与MySQL三组一致性验证通过，查询前后数据库摘要不变，合成账户已按已知ID清理。已通过类型检查、静态规范和生产构建；本批浏览器验收因自动审批超时未完成，不声称390px布局或页面实测通过。证据：`artifacts/backend-portfolio-close-tests.xml`、`frontend-portfolio-close-tests.json`、`portfolio-close-api.json`、`portfolio-close-mysql.json`；验证脚本在外层`market-probe/scripts/verify_portfolio_close*`。无新迁移，数据库仍为0011。
+
 ## 观察预警与站内通知
 
 打开 `http://127.0.0.1:18180/alerts`，验证Token后在“预警规则”新建规则、搜索证券，明确填写触发阈值、重置阈值和冷却秒数。默认停用，勾选“启用规则”后由Worker评估；支持价格上穿/下穿、日涨跌幅高于/低于四种规则，暂无指标交叉、窗口波动或持仓回撤规则；交易日尾盘提醒由独立配置与任务执行。
