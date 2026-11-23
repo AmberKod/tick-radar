@@ -1,3 +1,6 @@
+from datetime import date
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, Query, Request
 
 from cross_market.modules.market_data.application.history_schemas import HistoryResponse
@@ -28,11 +31,17 @@ async def history(
     symbol: str,
     limit: int = 120,
     adjustment: str = "raw",
+    end: Annotated[date | None, Query()] = None,
 ):
     try:
         if len(symbol) > 40:
             raise ValueError("历史请求参数过长")
-        return await request.app.state.history_service.get_history(symbol, limit, adjustment)
+        service = request.app.state.history_service
+        if end is None:
+            return await service.get_history(symbol, limit, adjustment)
+        if request.query_params.getlist("end") != [end.isoformat()]:
+            raise ValueError("历史截止日期必须是单个 YYYY-MM-DD 日期")
+        return await service.get_history(symbol, limit, adjustment, end=end)
     except ValueError as exc:
         raise AppError(422, "INVALID_HISTORY_REQUEST", "历史日线请求参数无效") from exc
 

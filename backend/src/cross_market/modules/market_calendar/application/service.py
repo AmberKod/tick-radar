@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 from cross_market.modules.market_calendar.application.schemas import (
     CalendarBasis,
+    CalendarSessionResponse,
     CalendarState,
     Exchange,
     Market,
@@ -95,6 +96,55 @@ class CalendarService:
             closes = sorted(row.close for row in sessions.values())
             prepared[exchange] = calendars.CalendarRows(sessions, tuple(opens), tuple(closes))
         return prepared
+
+    def get_session(
+        self, exchange: Exchange | str, session_date: date, now: datetime
+    ) -> CalendarSessionResponse:
+        exchange = Exchange(exchange)
+        if now.tzinfo is None or now.utcoffset() is None:
+            raise ValueError("now必须为带时区的datetime")
+        zone = ZoneInfo(EXCHANGE_CONFIG[exchange][2])
+        requested = self.get_status(exchange, datetime.combine(session_date, time(12), zone))
+        result = CalendarSessionResponse(
+            exchange=exchange,
+            market=requested.market,
+            timezone=requested.timezone,
+            requested_date=session_date,
+            is_trading_day=requested.is_trading_day,
+            calendar_name=requested.calendar_name,
+            calendar_version=requested.calendar_version,
+            coverage_start=requested.coverage_start,
+            coverage_end=requested.coverage_end,
+            basis=requested.basis,
+            status="UNKNOWN",
+            checked_at=now.astimezone(UTC),
+            warnings=list(requested.warnings),
+        )
+        if requested.is_trading_day is not True:
+            result.warnings.append(requested.reason)
+        if requested.state == CalendarState.UNKNOWN:
+            return result
+        rows = self._rows.get(exchange)
+        if rows is None:
+            return result
+        effective_date = max(
+            (day for day in rows.sessions if day <= session_date), default=None
+        )
+        if effective_date is None:
+            result.warnings.append("2026年已验证覆盖内无此前有效交易会话，不推算2025年。")
+            return result
+        row = rows.sessions[effective_date]
+        result.session_date = effective_date
+        result.session_open = row.open.astimezone(zone)
+        result.session_close = row.close.astimezone(zone)
+        result.break_start = row.break_start.astimezone(zone) if row.break_start else None
+        result.break_end = row.break_end.astimezone(zone) if row.break_end else None
+        result.carried_forward = effective_date != session_date
+        result.close_elapsed = now >= row.close
+        result.status = "KNOWN"
+        if result.carried_forward:
+            result.warnings.append("请求日期休市，沿用覆盖范围内此前最近的有效交易会话。")
+        return result
 
     def get_status(self, exchange: Exchange | str, now: datetime) -> MarketCalendarStatus:
         exchange = Exchange(exchange)

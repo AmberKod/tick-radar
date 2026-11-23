@@ -27,6 +27,8 @@ class HistoryResponse(BaseModel):
     actual_count: int
     latest_date: date | None
     earliest_date: date | None
+    requested_end: date | None = None
+    effective_end: date | None = None
     checked_at: datetime
     data_as_of: date | None
     observation_only: Literal[True] = True

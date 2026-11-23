@@ -1,5 +1,5 @@
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from time import monotonic
 from zoneinfo import ZoneInfo
 
@@ -23,7 +23,7 @@ class HistoryService:
         self._lock = asyncio.Lock()
 
     async def get_history(
-        self, symbol: str, limit: int = 120, adjustment: str = "raw"
+        self, symbol: str, limit: int = 120, adjustment: str = "raw", *, end: date | None = None
     ) -> HistoryResponse:
         provider = provider_symbol(symbol)
         if type(limit) is not int or not 1 <= limit <= 640:
@@ -34,8 +34,17 @@ class HistoryService:
         if market == "US" and adjustment == "hfq":
             raise AppError(422, "ADJUSTMENT_UNSUPPORTED", "当前历史数据源不支持美股后复权")
         # 本批只呈现当地日期早于今天的历史Bar，避免把仍会变化的当日Bar当成最终日线。
-        end = datetime.now(UTC).astimezone(ZoneInfo(TIMEZONES[market])).date() - timedelta(days=1)
-        key = (provider, adjustment, limit, end)
+        local_yesterday = (
+            datetime.now(UTC).astimezone(ZoneInfo(TIMEZONES[market])).date() - timedelta(days=1)
+        )
+        if end is not None and (
+            type(end) is not date or not date(1900, 1, 1) <= end <= local_yesterday
+        ):
+            raise AppError(
+                422, "HISTORY_END_NOT_AVAILABLE", "指定截止仅支持交易所本地日期早于今天的历史日线"
+            )
+        effective_end = local_yesterday if end is None else end
+        key = (provider, adjustment, limit, effective_end, end)
 
         def cached():
             entry = self._cache.get(key)
@@ -56,7 +65,7 @@ class HistoryService:
                 return result
             try:
                 async with asyncio.timeout(12):
-                    bars = await self.source.fetch(provider, adjustment, limit, end=end)
+                    bars = await self.source.fetch(provider, adjustment, limit, end=effective_end)
             except (HistorySourceFailure, TimeoutError) as exc:
                 raise AppError(
                     503, "HISTORY_UNAVAILABLE", "历史日线数据暂不可用或该口径未覆盖"
@@ -73,11 +82,17 @@ class HistoryService:
                 actual_count=len(bars),
                 latest_date=latest,
                 earliest_date=bars[0].date if bars else None,
+                requested_end=end,
+                effective_end=effective_end,
                 checked_at=datetime.now(UTC),
                 data_as_of=latest,
                 warnings=[
                     "历史日线，仅供观察，非实时行情；不拼接当前报价",
-                    "仅包含交易所本地日期早于今天的日线，当日Bar不纳入本批",
+                    (
+                        "仅包含交易所本地日期早于今天的日线，当日Bar不纳入本批"
+                        if end is None
+                        else f"指定截止日期为 {end.isoformat()}（含），不含交易所当地今天的日线"
+                    ),
                     "供应商来源：腾讯公开历史接口（tencent_history_public）",
                     f"复权口径：{adjustment}（raw不复权、qfq前复权、hfq后复权）",
                     "来源授权及长期存储许可尚未核实；本批只用60秒进程缓存",

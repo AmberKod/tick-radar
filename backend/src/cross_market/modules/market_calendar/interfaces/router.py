@@ -1,13 +1,21 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 
 from cross_market.modules.market_calendar.application.schemas import (
+    CalendarSessionResponse,
     Exchange,
     MarketCalendarStatusesResponse,
 )
 
 router = APIRouter(tags=["market-calendar"])
+
+
+@router.get("/api/v1/market-calendar/session", response_model=CalendarSessionResponse)
+async def session(request: Request, exchange: Exchange, session_date: date):
+    if set(request.query_params) - {"exchange", "session_date"}:
+        raise HTTPException(status_code=422, detail="仅支持exchange和session_date查询参数")
+    return request.app.state.market_calendar.get_session(exchange, session_date, datetime.now(UTC))
 
 
 @router.get("/api/v1/market-calendar/statuses", response_model=MarketCalendarStatusesResponse)
