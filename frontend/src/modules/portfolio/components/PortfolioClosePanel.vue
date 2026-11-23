@@ -79,7 +79,10 @@ const fxLabels = { NOT_REQUIRED: '无需换汇', ARCHIVED_REFERENCE: '归档参�
               <div><dt>预检时点（北京时间）</dt><dd>{{ beijingTime(security.preview.checked_at) }}</dd></div>
               <div><dt>日历依据 / 版本</dt><dd>{{ security.preview.calendar_basis }} / {{ security.preview.calendar_version }}</dd></div>
             </dl>
-            <ul v-if="security.preview.warnings?.length"><li v-for="(warning, index) in security.preview.warnings" :key="index">{{ warning }}</li></ul>
+            <details v-if="security.preview.warnings?.length" class="source-notes">
+              <summary>查看来源与口径说明（{{ security.preview.warnings.length }} 项）</summary>
+              <ul><li v-for="(warning, index) in security.preview.warnings" :key="index">{{ warning }}</li></ul>
+            </details>
           </template>
           <p v-else>收盘条目与会话：未覆盖。</p>
         </article>
@@ -101,7 +104,10 @@ const fxLabels = { NOT_REQUIRED: '无需换汇', ARCHIVED_REFERENCE: '归档参�
         <ul v-if="result.blockers.length"><li v-for="(blocker, index) in result.blockers" :key="index">{{ blocker.code }}：{{ blocker.reason }}<small v-if="blocker.account_id || blocker.security_id">账户 {{ blocker.account_id || '—' }} · 证券 {{ blocker.security_id || '—' }}</small></li></ul>
         <p v-else>无数据覆盖阻塞项；正式快照条件仍未完成。</p>
       </section>
-      <ul v-if="result.warnings?.length" aria-label="组合预检提示"><li v-for="(warning, index) in result.warnings" :key="index">{{ warning }}</li></ul>
+      <details v-if="result.warnings?.length" class="source-notes">
+        <summary>查看组合预检口径（{{ result.warnings.length }} 项）</summary>
+        <ul aria-label="组合预检提示"><li v-for="(warning, index) in result.warnings" :key="index">{{ warning }}</li></ul>
+      </details>
       <small>元资料依据 {{ result.metadata_basis }} · 账本政策 {{ result.ledger_policy }} · 会话政策 {{ result.session_policy }}</small>
       <small>输入 SHA-256：{{ result.input_sha256 }}</small>
     </section>
@@ -109,5 +115,5 @@ const fxLabels = { NOT_REQUIRED: '无需换汇', ARCHIVED_REFERENCE: '归档参�
 </template>
 
 <style scoped>
-.portfolio-close,.close-result,.close-card{min-width:0;overflow-wrap:anywhere}.close-result{margin-top:24px;border-top:1px solid #e6ebf1;padding-top:16px}.close-result>section{margin-top:24px}.close-status{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}.close-badge{border-radius:6px;padding:4px 8px;background:#fff4da;color:#69480f}.close-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}.close-facts>div,.close-card{padding:10px 12px;border:1px solid #e6ebf1;border-radius:6px}.close-card{margin-top:12px}.close-card h4{margin:4px 0}.close-facts dt{color:#52647b}.close-facts dd{margin:6px 0 0;font-variant-numeric:tabular-nums}.portfolio-close ul{padding-left:20px}.portfolio-close input,.portfolio-close select{min-width:0}@media(max-width:600px){.portfolio-close .portfolio-fields{grid-template-columns:minmax(0,1fr)}}
+.portfolio-close,.close-result,.close-card{min-width:0;overflow-wrap:anywhere}.close-result{margin-top:24px;border-top:1px solid #e6ebf1;padding-top:16px}.close-result>section{margin-top:24px}.close-status{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}.close-badge{border-radius:6px;padding:4px 8px;background:#fff4da;color:#69480f}.close-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}.close-facts>div,.close-card{padding:10px 12px;border:1px solid #e6ebf1;border-radius:6px}.close-card{margin-top:12px}.close-card h4{margin:4px 0}.close-facts dt{color:#52647b}.close-facts dd{margin:6px 0 0;font-variant-numeric:tabular-nums}.portfolio-close ul{padding-left:20px}.portfolio-close input,.portfolio-close select{min-width:0}.source-notes{margin-top:12px}.source-notes summary{cursor:pointer;color:#405671;padding:6px 0}.source-notes summary:focus-visible{outline:2px solid #345fe0;outline-offset:3px;border-radius:3px}@media(max-width:600px){.portfolio-close .portfolio-fields{grid-template-columns:minmax(0,1fr)}}
 </style>

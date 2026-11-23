@@ -194,6 +194,37 @@ describe('组合级只读日终预检', () => {
     for (const text of ['业务截止时尚未收市', '2026-07-01（休市沿用）', '实际会话收市', '2026/7/2 04:00:00', 'HISTORY_SOURCE', '来源核对时点', 'fx-batch / 2026-07-01', '知悉截止前归档', '未覆盖']) expect(wrapper.text()).toContain(text)
   })
 
+  it('来源说明默认折叠且全部可展开，正式阻塞项始终常显', async () => {
+    const wrapper = open()
+    await fill(wrapper)
+    fetchMock.mockResolvedValueOnce(response({
+      warnings: ['合成组合口径'],
+      securities: [{ security_id: 'cn', symbol: 'CN:600519', exchange: 'SSE', currency: 'CNY', status: 'CHECKED', preview: {
+        symbol: 'CN:600519', exchange: 'SSE', valuation_date: '2026-07-02', carried_forward: false,
+        calendar_basis: 'REVIEWED', calendar_version: 'v1', checked_at: cutoff,
+        status: 'PRICE_MISSING', reason: '缺少目标条目', currency: 'CNY',
+        warnings: ['合成来源口径'], observation_only: true, formal_snapshot_ready: false,
+      } }],
+    }))
+    await submit(wrapper)
+    const disclosures = wrapper.findAll('details.source-notes')
+    expect(disclosures).toHaveLength(2)
+    for (const details of disclosures) {
+      expect(details.attributes('open')).toBeUndefined()
+      // jsdom不模拟原生details展开；显式切换open后核对toggle与内容可见性。
+      details.element.setAttribute('open', '')
+      await details.trigger('toggle')
+      expect(details.get('ul').isVisible()).toBe(true)
+    }
+    expect(disclosures[0]!.get('summary').text()).toBe('查看来源与口径说明（1 项）')
+    expect(disclosures[0]!.text()).toContain('合成来源口径')
+    expect(disclosures[1]!.text()).toContain('合成组合口径')
+    expect(wrapper.get('[aria-label="组合阻塞项"]').element.closest('details')).toBeNull()
+    expect(wrapper.get('[aria-label="组合阻塞项"]').text()).toContain('FX_MISSING')
+    expect(wrapper.get('.close-badge').text()).toBe('正式快照条件未完成')
+    expect(wrapper.text()).toContain('缺少目标条目')
+  })
+
   it('接口错误保留代码和请求 ID，重新查询清空已展示结果', async () => {
     const wrapper = open()
     await fill(wrapper)
