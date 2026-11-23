@@ -10,7 +10,10 @@ import pytest
 from cross_market.apps.api.main import create_app
 from cross_market.modules.market_data.application.schemas import QuoteDTO
 from cross_market.modules.market_data.application.service import QuoteService
-from cross_market.modules.market_data.application.stream import QuoteStreamService
+from cross_market.modules.market_data.application.stream import (
+    QuoteStreamService,
+    QuoteStreamSession,
+)
 from cross_market.modules.market_data.infrastructure.cache import QUOTE_CHANNEL
 from cross_market.modules.market_data.infrastructure.events import RedisQuoteEvents
 from cross_market.shared.config import Settings
@@ -49,6 +52,36 @@ async def next_kind(events, kind):
             event = await anext(events)
             if event.event == kind:
                 return event
+
+
+def test_source_age_ticks_do_not_emit_updates_but_status_changes_do():
+    quote = make_quote(
+        market_timestamp=datetime.now(UTC), source_age_seconds=10, source_time_status="RECENT"
+    )
+    snapshot = SimpleNamespace(quotes=[quote])
+    later = SimpleNamespace(
+        quotes=[
+            quote.model_copy(
+                update={
+                    "source_age_seconds": 11,
+                    "cache_age_seconds": 1,
+                }
+            )
+        ]
+    )
+    assert QuoteStreamSession.fingerprint(snapshot) == QuoteStreamSession.fingerprint(later)
+    stale = SimpleNamespace(
+        quotes=[
+            quote.model_copy(
+                update={
+                    "source_age_seconds": 181,
+                    "source_time_status": "STALE",
+                    "quality_status": "STALE",
+                }
+            )
+        ]
+    )
+    assert QuoteStreamSession.fingerprint(snapshot) != QuoteStreamSession.fingerprint(stale)
 
 
 async def test_subscribe_snapshot_publish_two_clients_without_provider_requests():

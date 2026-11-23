@@ -31,6 +31,8 @@ class QuoteDTO(BaseModel):
     received_at: datetime | None = None
     attempted_at: datetime | None = None
     cache_age_seconds: float | None = None
+    source_age_seconds: float | None = None
+    source_time_status: Literal["UNKNOWN", "RECENT", "STALE", "FUTURE"] = "UNKNOWN"
     market_status: Literal["MARKET_CLOSED", "UNKNOWN"] = "UNKNOWN"
     market_state: Literal[
         "REGULAR_SESSION",

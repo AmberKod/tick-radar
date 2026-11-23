@@ -7,6 +7,7 @@ from cross_market.modules.alerts.domain.engine import Rule, Sample, evaluate
 from cross_market.modules.alerts.infrastructure import repository as repo
 from cross_market.modules.alerts.infrastructure.models import AlertEvent
 from cross_market.modules.market_data.application.schemas import QuoteDTO
+from cross_market.modules.market_data.application.service import source_time_age
 from cross_market.modules.securities.application.service import get_security
 from cross_market.shared.exceptions import AppError
 
@@ -36,6 +37,13 @@ def sample_for(quote, security, rule_type, now):
         return None, "报价证券身份或币种不匹配"
     if quote.error or quote.quality_status not in {"UNKNOWN", "MARKET_CLOSED"}:
         return None, "报价错误、过期或不可用"
+    source_age = source_time_age(quote.market, quote.market_timestamp, now)
+    if (
+        quote.market_state == "REGULAR_SESSION"
+        and source_age is not None
+        and (source_age > 180 or source_age < -5)
+    ):
+        return None, "来源时间超过180秒或超前5秒，常规交易时段拒绝报价"
     received = quote.received_at
     if received is None or received.tzinfo is None or received.utcoffset() is None:
         return None, "报价缺少有效接收时间"

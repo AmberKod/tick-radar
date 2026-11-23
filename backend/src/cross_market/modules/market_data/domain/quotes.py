@@ -33,6 +33,31 @@ def infer_exchange(symbol: str) -> str | None:
     return {"sh": "SSE", "sz": "SZSE", "bj": "BSE", "hk": "HKEX"}.get(key[:2])
 
 
+def source_time_age(
+    market: str, timestamp: datetime | None, checked_at: datetime
+) -> float | None:
+    if market not in {"CN", "HK"} or timestamp is None:
+        return None
+    if (
+        timestamp.tzinfo is None
+        or timestamp.utcoffset() is None
+        or checked_at.tzinfo is None
+        or checked_at.utcoffset() is None
+    ):
+        return None
+    return (checked_at.astimezone(UTC) - timestamp.astimezone(UTC)).total_seconds()
+
+
+def source_time_status(age: float | None) -> str:
+    if age is None:
+        return "UNKNOWN"
+    if age > 180:
+        return "STALE"
+    if age < -5:
+        return "FUTURE"
+    return "RECENT"
+
+
 def positive_decimal(raw: str) -> Decimal:
     if not re.fullmatch(r"[0-9]{1,16}(?:\.[0-9]{1,12})?", raw):
         raise ValueError("价格格式无效")

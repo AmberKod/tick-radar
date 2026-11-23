@@ -2,6 +2,7 @@ import asyncio
 import json
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
+from math import isfinite
 from time import monotonic
 
 TASK_KEY = "health:worker:task:quote_collector"
@@ -30,6 +31,14 @@ def valid_quote(quote) -> bool:
         return False
 
 
+def round_received(quote, started_at, finished_at) -> bool:
+    received_at = getattr(quote, "received_at", None)
+    if not isinstance(received_at, datetime) or received_at.utcoffset() is None:
+        return False
+    age = (finished_at - received_at).total_seconds()
+    return isfinite(age) and received_at >= started_at and age >= -5
+
+
 async def collect_once(
     session_factory, list_targets, quote_service, limit, *, publication_guard=None
 ):
@@ -40,12 +49,19 @@ async def collect_once(
     if not symbols:
         return "idle", 0, 0, "NO_SYMBOLS"
     async with asyncio.timeout(6):
+        started_at = datetime.now(UTC)
         response = await quote_service.get_quotes(
             symbols, refresh=True, publication_guard=publication_guard
         )
-    # 按请求标的核对，缺项不能记作整轮成功。
+        finished_at = datetime.now(UTC)
+    # 按请求标的核对，本轮未收到的新行情也不能记作整轮成功。
     quotes = {quote.symbol: quote for quote in response.quotes}
-    errors = sum(symbol not in quotes or not valid_quote(quotes[symbol]) for symbol in symbols)
+    errors = sum(
+        symbol not in quotes
+        or not valid_quote(quotes[symbol])
+        or not round_received(quotes[symbol], started_at, finished_at)
+        for symbol in symbols
+    )
     return (
         ("partial" if errors else "success"),
         len(symbols),

@@ -39,7 +39,8 @@ class QuoteStreamSession:
     def fingerprint(snapshot):
         # 缓存年龄随时间变化；只在报价、错误或质量发生变化时重发全量。
         return tuple(
-            quote.model_dump_json(exclude={"cache_age_seconds"}) for quote in snapshot.quotes
+            quote.model_dump_json(exclude={"cache_age_seconds", "source_age_seconds"})
+            for quote in snapshot.quotes
         )
 
     async def events(self, disconnected):

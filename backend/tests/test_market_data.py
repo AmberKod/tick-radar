@@ -193,6 +193,7 @@ async def test_dynamic_cache_age_overrides_weekend():
         provider_symbol="sh600519",
         price="10",
         received_at=now - timedelta(seconds=181),
+        quality_status="UNKNOWN",
     )
     redis = fakeredis.aioredis.FakeRedis()
     await redis.set("market:quote:CN:600519", quote.model_dump_json())

@@ -333,6 +333,7 @@ def test_stale_quote_is_not_freshened_by_trading_session(service):
         provider_symbol="sh600519",
         price="10",
         received_at=checked_at - timedelta(seconds=181),
+        quality_status="UNKNOWN",
     )
     result = QuoteService(None, None, None, calendar=service).present(quote, checked_at)
     assert result.market_state == "REGULAR_SESSION"

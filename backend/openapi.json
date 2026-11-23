@@ -9701,6 +9701,28 @@
             ],
             "title": "Cache Age Seconds"
           },
+          "source_age_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Age Seconds"
+          },
+          "source_time_status": {
+            "type": "string",
+            "enum": [
+              "UNKNOWN",
+              "RECENT",
+              "STALE",
+              "FUTURE"
+            ],
+            "title": "Source Time Status",
+            "default": "UNKNOWN"
+          },
           "market_status": {
             "type": "string",
             "enum": [

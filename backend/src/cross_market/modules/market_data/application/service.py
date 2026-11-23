@@ -14,6 +14,8 @@ from cross_market.modules.market_data.domain.quotes import (
     infer_exchange,
     parse_record,
     provider_symbol,
+    source_time_age,
+    source_time_status,
 )
 from cross_market.modules.market_data.infrastructure.cache import LEASE_SECONDS, RedisQuoteCache
 from cross_market.modules.market_data.infrastructure.tencent import ProviderFailure, TencentSource
@@ -66,6 +68,10 @@ class QuoteService:
 
     def present(self, quote: QuoteDTO, checked_at: datetime) -> QuoteDTO:
         quote = quote.model_copy(deep=True)
+        quote.source_age_seconds = source_time_age(
+            quote.market, quote.market_timestamp, checked_at
+        )
+        quote.source_time_status = source_time_status(quote.source_age_seconds)
         quote.market_state = "UNKNOWN"
         quote.market_state_reason = "交易所身份或日历尚无法确认"
         quote.market_state_basis = "UNAVAILABLE"
@@ -86,11 +92,29 @@ class QuoteService:
                 quote.market_status = "UNKNOWN"
         else:
             quote.market_status = "UNKNOWN"
+        if quote.source_time_status != "UNKNOWN":
+            quote.warnings.append("供应商来源时间语义未核验，不等同于网络延迟或实时报价授权")
+            if quote.timestamp_timezone_basis == "MARKET_INFERRED":
+                quote.warnings.append("来源时间按市场时区推定")
+        source_warning = {
+            "STALE": "来源时间戳超过180秒，常规交易时段报价已降级",
+            "FUTURE": "来源时间戳超前当前时间超过5秒，常规交易时段报价已降级",
+        }.get(quote.source_time_status)
+        if source_warning and quote.market_state == "REGULAR_SESSION":
+            quote.warnings.append(source_warning)
         if quote.received_at:
             quote.cache_age_seconds = max(0, (checked_at - quote.received_at).total_seconds())
-            quote.quality_status = (
-                "STALE" if quote.error or quote.cache_age_seconds > 180 else quote.market_status
-            )
+            if quote.quality_status in {"INVALID", "UNAVAILABLE"}:
+                pass
+            elif quote.error or quote.cache_age_seconds > 180:
+                quote.quality_status = "STALE"
+            elif (
+                quote.market_state == "REGULAR_SESSION"
+                and quote.source_time_status in {"STALE", "FUTURE"}
+            ):
+                quote.quality_status = "STALE"
+            else:
+                quote.quality_status = quote.market_status
         return quote
 
     async def snapshot(self, symbols: list[str]) -> QuotesResponse:

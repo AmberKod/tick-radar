@@ -1,13 +1,14 @@
 import asyncio
 import json
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 from fakeredis.aioredis import FakeRedis
 
-from cross_market.apps.worker.quote_collector import TASK_KEY, quote_collector
+from cross_market.apps.worker.quote_collector import TASK_KEY, collect_once, quote_collector
 from cross_market.apps.worker.runtime import WorkerRuntime
 from cross_market.apps.worker.task_registry import registered_tasks
 from cross_market.shared.config import Settings
@@ -31,13 +32,28 @@ async def session_factory():
 
 
 def quote(symbol="CN:600000", **overrides):
-    values = dict(symbol=symbol, price="10", error=None, quality_status="UNKNOWN")
+    values = dict(
+        symbol=symbol,
+        price="10",
+        error=None,
+        quality_status="UNKNOWN",
+        received_at=datetime.now(UTC),
+    )
     values.update(overrides)
     return SimpleNamespace(**values)
 
 
-async def run_round(redis, worker, targets, quotes):
-    service = SimpleNamespace(get_quotes=AsyncMock(return_value=SimpleNamespace(quotes=quotes)))
+async def run_round(redis, worker, targets, quotes, *, refresh_receipts=True):
+    async def get_quotes(*args, **kwargs):
+        received = [
+            SimpleNamespace(**(vars(item) | {"received_at": datetime.now(UTC)}))
+            if refresh_receipts
+            else item
+            for item in quotes
+        ]
+        return SimpleNamespace(quotes=received)
+
+    service = SimpleNamespace(get_quotes=AsyncMock(side_effect=get_quotes))
     listed = AsyncMock(return_value=targets)
     worker.stop_event.clear()
     original_eval = redis.eval
@@ -83,6 +99,98 @@ async def test_empty_targets_idle_then_success_then_partial_preserves_success():
         payload, _ = await run_round(redis, worker, [], [])
         assert payload["last_success_at"] == last_success
         assert 0 < await redis.ttl(TASK_KEY) <= 120
+
+
+@pytest.mark.parametrize(
+    "receipt,expected_errors",
+    [
+        ("missing", 1),
+        ("none", 1),
+        ("naive", 1),
+        ("before_start", 1),
+        ("future", 1),
+        ("at_start", 0),
+        ("future_boundary", 0),
+    ],
+)
+async def test_collect_once_requires_this_round_aware_receipt(
+    monkeypatch, receipt, expected_errors
+):
+    from cross_market.apps.worker import quote_collector as collector
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed
+
+    fixed = Clock(2026, 1, 5, 2, tzinfo=UTC)
+    monkeypatch.setattr(collector, "datetime", Clock)
+    receipts = {
+        "none": None,
+        "naive": fixed.replace(tzinfo=None),
+        "before_start": fixed - timedelta(microseconds=1),
+        "future": fixed + timedelta(seconds=5, microseconds=1),
+        "at_start": fixed,
+        "future_boundary": fixed + timedelta(seconds=5),
+    }
+
+    async def get_quotes(*args, **kwargs):
+        item = quote(source_time=fixed - timedelta(days=1))
+        if receipt == "missing":
+            del item.received_at
+        else:
+            item.received_at = receipts[receipt]
+        return SimpleNamespace(quotes=[item])
+
+    result = await collect_once(
+        session_factory,
+        AsyncMock(return_value=["CN:600000"]),
+        SimpleNamespace(get_quotes=get_quotes),
+        50,
+    )
+    assert result == (
+        "partial" if expected_errors else "success",
+        1,
+        expected_errors,
+        "QUOTE_INCOMPLETE" if expected_errors else "OBSERVATION_UPDATED",
+    )
+
+
+async def test_old_and_mixed_cached_receipts_preserve_last_success():
+    async with FakeRedis(decode_responses=True) as redis:
+        worker = WorkerRuntime(redis, settings())
+        await redis.set(worker.settings.worker_lock_key, worker.owner)
+        payload, _ = await run_round(redis, worker, ["CN:600000"], [quote()])
+        last_success = payload["last_success_at"]
+        old = quote(received_at=datetime.now(UTC) - timedelta(minutes=1))
+        for targets, items in [
+            (["CN:600000"], [old]),
+            (
+                ["CN:600000", "HK:00700"],
+                [old, quote("HK:00700", received_at=datetime.now(UTC) + timedelta(seconds=1))],
+            ),
+        ]:
+            payload, _ = await run_round(
+                redis, worker, targets, items, refresh_receipts=False
+            )
+            assert payload["state"] == "partial"
+            assert payload["error_count"] == 1
+            assert payload["last_success_at"] == last_success
+            assert payload["detail"] == "QUOTE_INCOMPLETE"
+
+
+@pytest.mark.parametrize("quality", ["UNKNOWN", "MARKET_CLOSED", "STALE"])
+async def test_same_price_and_source_time_can_be_received_again(quality):
+    async with FakeRedis(decode_responses=True) as redis:
+        worker = WorkerRuntime(redis, settings())
+        await redis.set(worker.settings.worker_lock_key, worker.owner)
+        item = quote(
+            quality_status=quality,
+            source_time=datetime.now(UTC) - timedelta(days=1),
+        )
+        for _ in range(2):
+            payload, _ = await run_round(redis, worker, [item.symbol], [item])
+            assert payload["state"] == ("partial" if quality == "STALE" else "success")
 
 
 @pytest.mark.parametrize("price", [None, "0", "-1", "NaN", "Infinity", "wrong"])
