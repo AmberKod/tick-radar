@@ -384,6 +384,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/market-calendar/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Session */
+        get: operations["session_api_v1_market_calendar_session_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/market-calendar/statuses": {
         parameters: {
             query?: never;
@@ -588,6 +605,23 @@ export interface paths {
         put?: never;
         /** As Of */
         post: operations["as_of_api_v1_portfolio_accounts__account_id__as_of_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portfolio/close-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close Preview */
+        post: operations["close_preview_api_v1_portfolio_close_preview_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1355,11 +1389,145 @@ export interface components {
          * @enum {string}
          */
         CalendarBasis: "EXCHANGE_CALENDARS_REGULAR" | "CN_2026_REVIEWED_SHARED" | "MANUAL_CLOSED" | "UNAVAILABLE";
+        /** CalendarSessionResponse */
+        CalendarSessionResponse: {
+            exchange: components["schemas"]["Exchange"];
+            market: components["schemas"]["Market"];
+            /** Timezone */
+            timezone: string;
+            /**
+             * Requested Date
+             * Format: date
+             */
+            requested_date: string;
+            /** Is Trading Day */
+            is_trading_day?: boolean | null;
+            /** Session Date */
+            session_date?: string | null;
+            /** Session Open */
+            session_open?: string | null;
+            /** Session Close */
+            session_close?: string | null;
+            /** Break Start */
+            break_start?: string | null;
+            /** Break End */
+            break_end?: string | null;
+            /**
+             * Carried Forward
+             * @default false
+             */
+            carried_forward: boolean;
+            /** Close Elapsed */
+            close_elapsed?: boolean | null;
+            /** Calendar Name */
+            calendar_name: string;
+            /** Calendar Version */
+            calendar_version: string;
+            /**
+             * Coverage Start
+             * Format: date
+             */
+            coverage_start: string;
+            /**
+             * Coverage End
+             * Format: date
+             */
+            coverage_end: string;
+            basis: components["schemas"]["CalendarBasis"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "KNOWN" | "UNKNOWN";
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Warnings */
+            warnings?: string[];
+        };
         /**
          * CalendarState
          * @enum {string}
          */
         CalendarState: "REGULAR_SESSION" | "LUNCH_BREAK" | "OUTSIDE_REGULAR_SESSION" | "CLOSED" | "UNKNOWN";
+        /** ClosePreviewRequest */
+        ClosePreviewRequest: {
+            /** Symbol */
+            symbol: string;
+            exchange?: components["schemas"]["Exchange"] | null;
+            /**
+             * Valuation Date
+             * Format: date
+             */
+            valuation_date: string;
+        };
+        /** ClosePreviewResponse */
+        ClosePreviewResponse: {
+            /** Symbol */
+            symbol: string;
+            exchange: components["schemas"]["Exchange"];
+            /**
+             * Valuation Date
+             * Format: date
+             */
+            valuation_date: string;
+            /** Price Date */
+            price_date?: string | null;
+            /**
+             * Carried Forward
+             * @default false
+             */
+            carried_forward: boolean;
+            /** Session Open */
+            session_open?: string | null;
+            /** Session Close */
+            session_close?: string | null;
+            /** Calendar Basis */
+            calendar_basis: string;
+            /** Calendar Version */
+            calendar_version: string;
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "CALENDAR_UNKNOWN" | "WAITING_CLOSE" | "HISTORY_DATE_UNAVAILABLE" | "PRICE_MISSING" | "SOURCE_UNAVAILABLE" | "CLOSE_OBSERVED";
+            /** Reason */
+            reason: string;
+            /** Close */
+            close?: string | null;
+            /**
+             * Currency
+             * @enum {string}
+             */
+            currency: "CNY" | "HKD" | "USD";
+            /** Source */
+            source?: string | null;
+            /** Source Checked At */
+            source_checked_at?: string | null;
+            /** Input Sha256 */
+            input_sha256?: string | null;
+            /**
+             * Observation Only
+             * @default true
+             * @constant
+             */
+            observation_only: true;
+            /**
+             * Formal Snapshot Ready
+             * @default false
+             * @constant
+             */
+            formal_snapshot_ready: false;
+            /** Warnings */
+            warnings?: string[];
+        };
         /** ComponentStatus */
         ComponentStatus: {
             /**
@@ -1711,6 +1879,10 @@ export interface components {
             latest_date: string | null;
             /** Earliest Date */
             earliest_date: string | null;
+            /** Requested End */
+            requested_end?: string | null;
+            /** Effective End */
+            effective_end?: string | null;
             /**
              * Checked At
              * Format: date-time
@@ -4717,6 +4889,7 @@ export interface operations {
                 symbol: string;
                 limit?: number;
                 adjustment?: string;
+                end?: string | null;
             };
             header?: never;
             path?: never;
@@ -4943,6 +5116,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    session_api_v1_market_calendar_session_get: {
+        parameters: {
+            query: {
+                exchange: components["schemas"]["Exchange"];
+                session_date: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarSessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -6094,6 +6299,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AsOfResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    close_preview_api_v1_portfolio_close_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClosePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClosePreviewResponse"];
                 };
             };
             /** @description Unauthorized */
