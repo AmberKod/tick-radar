@@ -2469,6 +2469,14 @@ export interface components {
             attempted_at?: string | null;
             /** Cache Age Seconds */
             cache_age_seconds?: number | null;
+            /** Source Age Seconds */
+            source_age_seconds?: number | null;
+            /**
+             * Source Time Status
+             * @default UNKNOWN
+             * @enum {string}
+             */
+            source_time_status: "UNKNOWN" | "RECENT" | "STALE" | "FUTURE";
             /**
              * Market Status
              * @default UNKNOWN
