@@ -3412,6 +3412,104 @@
         }
       }
     },
+    "/api/v1/portfolio/accounts/{account_id}/as-of": {
+      "post": {
+        "tags": [
+          "portfolio"
+        ],
+        "summary": "As Of",
+        "operationId": "as_of_api_v1_portfolio_accounts__account_id__as_of_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AsOfRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AsOfResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/portfolio/valuation": {
       "get": {
         "tags": [
@@ -7270,6 +7368,126 @@
           "trigger_count"
         ],
         "title": "AlertStateResponse"
+      },
+      "AsOfRequest": {
+        "properties": {
+          "cutoff": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Cutoff"
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "RECORDED",
+              "RESTATED"
+            ],
+            "title": "View",
+            "default": "RECORDED"
+          },
+          "known_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Known At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cutoff"
+        ],
+        "title": "AsOfRequest"
+      },
+      "AsOfResponse": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Cutoff"
+          },
+          "known_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Known At"
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "RECORDED",
+              "RESTATED"
+            ],
+            "title": "View"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/PortfolioSummary"
+          },
+          "included_entry_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Included Entry Ids"
+          },
+          "reversed_entry_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reversed Entry Ids"
+          },
+          "excluded_late_entry_count": {
+            "type": "integer",
+            "title": "Excluded Late Entry Count"
+          },
+          "audit_sha256": {
+            "type": "string",
+            "title": "Audit Sha256"
+          },
+          "policy_version": {
+            "type": "string",
+            "const": "as-of-v1",
+            "title": "Policy Version",
+            "default": "as-of-v1"
+          },
+          "metadata_basis": {
+            "type": "string",
+            "const": "CURRENT_METADATA",
+            "title": "Metadata Basis",
+            "default": "CURRENT_METADATA"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "account_id",
+          "cutoff",
+          "known_at",
+          "view",
+          "summary",
+          "included_entry_ids",
+          "reversed_entry_ids",
+          "excluded_late_entry_count",
+          "audit_sha256"
+        ],
+        "title": "AsOfResponse"
       },
       "CalendarBasis": {
         "type": "string",
