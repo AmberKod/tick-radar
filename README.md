@@ -224,7 +224,7 @@ SSE 使用 `fetch` 流和内存 Token 请求头，连接及重连先发送最新
 - 每次最多100账户、20000条含审计事实、10个去重证券；前两项超限明确拒绝，证券超限或18秒来源总预算未完成的项目逐项标为未覆盖。沿用现有历史来源互斥/缓存/预算，不增加后台任务。
 - DATA_OBSERVED只代表本次数据观察覆盖；来源最终性、历史存储许可、公司行为完整性、正式日终核算四项仍列为阻塞，`formal_snapshot_ready`恒为false。页面编辑清旧结果、退出清空、迟到请求不回填；金融金额字符串显示，不将未覆盖当0。
 
-完整后端1017项、前端221项测试通过；真实API四组、逐证券API七组与MySQL三组一致性验证通过，查询前后数据库摘要不变，合成账户已按已知ID清理。已通过类型检查、静态规范和生产构建；本批浏览器验收因自动审批超时未完成，不声称390px布局或页面实测通过。证据：`artifacts/backend-portfolio-close-tests.xml`、`frontend-portfolio-close-tests.json`、`portfolio-close-api.json`、`portfolio-close-mysql.json`；验证脚本在外层`market-probe/scripts/verify_portfolio_close*`。无新迁移，数据库仍为0011。
+真实API四组、逐证券API七组与MySQL三组一致性验证通过，查询前后数据库摘要不变，合成账户已按已知ID清理。2026-11-23 19:50补齐真实浏览器六组验收：RESTATED/RECORDED/自定义知悉/今日阻塞四次明确查询载荷正确，原币金额精确显示、编辑清旧结果、退出清空且不持久化Token，页面/控制台错误0，1440px/390px无全局溢出；查询数据库摘要不变并清理本次合成数据。来源和组合口径默认折叠、原文可展开，正式阻塞与覆盖状态保持常显，避免重复说明拉长手机页面。完整后端1020项、前端222项及类型/规范/生产构建通过；新增固定知悉窗口晚冲正摘要稳定、断裂审计拒绝和部分超时保留已完成结果三条回归。证据：`artifacts/backend-portfolio-close-tests.xml`、`frontend-portfolio-close-tests.json`、`portfolio-close-api.json`、`portfolio-close-mysql.json`、`portfolio-close-browser.json`与`portfolio-close-1440.png`/`portfolio-close-390.png`；验证脚本在外层`market-probe/scripts/verify_portfolio_close*`。无新迁移，数据库仍为0011。
 
 ## 观察预警与站内通知
 
