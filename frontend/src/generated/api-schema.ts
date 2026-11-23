@@ -577,6 +577,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/portfolio/accounts/{account_id}/as-of": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** As Of */
+        post: operations["as_of_api_v1_portfolio_accounts__account_id__as_of_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/portfolio/valuation": {
         parameters: {
             query?: never;
@@ -1273,6 +1290,65 @@ export interface components {
             checked_at: string | null;
             /** Trigger Count */
             trigger_count: number;
+        };
+        /** AsOfRequest */
+        AsOfRequest: {
+            /**
+             * Cutoff
+             * Format: date-time
+             */
+            cutoff: string;
+            /**
+             * View
+             * @default RECORDED
+             * @enum {string}
+             */
+            view: "RECORDED" | "RESTATED";
+            /** Known At */
+            known_at?: string | null;
+        };
+        /** AsOfResponse */
+        AsOfResponse: {
+            /** Account Id */
+            account_id: string;
+            /**
+             * Cutoff
+             * Format: date-time
+             */
+            cutoff: string;
+            /**
+             * Known At
+             * Format: date-time
+             */
+            known_at: string;
+            /**
+             * View
+             * @enum {string}
+             */
+            view: "RECORDED" | "RESTATED";
+            summary: components["schemas"]["PortfolioSummary"];
+            /** Included Entry Ids */
+            included_entry_ids: string[];
+            /** Reversed Entry Ids */
+            reversed_entry_ids: string[];
+            /** Excluded Late Entry Count */
+            excluded_late_entry_count: number;
+            /** Audit Sha256 */
+            audit_sha256: string;
+            /**
+             * Policy Version
+             * @default as-of-v1
+             * @constant
+             */
+            policy_version: "as-of-v1";
+            /**
+             * Metadata Basis
+             * @default CURRENT_METADATA
+             * @constant
+             */
+            metadata_basis: "CURRENT_METADATA";
+            /** Warnings */
+            warnings?: string[];
         };
         /**
          * CalendarBasis
@@ -5947,6 +6023,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PortfolioSummary"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    as_of_api_v1_portfolio_accounts__account_id__as_of_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AsOfRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsOfResponse"];
                 };
             };
             /** @description Unauthorized */

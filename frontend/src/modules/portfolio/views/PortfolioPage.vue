@@ -9,6 +9,7 @@ import PositionsPanel from '../components/PositionsPanel.vue'
 import LedgerPanel from '../components/LedgerPanel.vue'
 import ConsolidatedPanel from '../components/ConsolidatedPanel.vue'
 import SnapshotsPanel from '../components/SnapshotsPanel.vue'
+import HistoricalLedgerPanel from '../components/HistoricalLedgerPanel.vue'
 const tab = ref('ledger'), transferBusy = ref(false), snapshotBusy = ref(false)
 const auth = useAuthStore()
 const portfolio = usePortfolio()
@@ -20,10 +21,11 @@ onMounted(() => { void portfolio.load() })
   <div class="business-page portfolio-page">
     <section class="page-heading"><div><div class="eyebrow">PORTFOLIO</div><h1>资产组合</h1><p>按原币记录入出金、交易与分红，查询持仓成本和累计盈亏。</p></div><button :disabled="loading || saving || transferBusy || snapshotBusy" @click="selected ? portfolio.refresh() : portfolio.load()">{{ loading ? '正在读取…' : '刷新账本' }}</button></section>
     <p v-if="error" role="alert" class="portfolio-error">{{ error }}</p>
-    <div class="toolbar" role="tablist" aria-label="资产组合功能"><button role="tab" :aria-selected="tab === 'ledger'" :disabled="saving || transferBusy || snapshotBusy" @click="tab = 'ledger'">账户账本</button><button role="tab" :aria-selected="tab === 'transfers'" :disabled="saving || transferBusy || snapshotBusy" @click="tab = 'transfers'">内部划转与换汇</button><button role="tab" :aria-selected="tab === 'consolidated'" :disabled="saving || transferBusy || snapshotBusy" @click="tab = 'consolidated'">统一估值</button><button role="tab" :aria-selected="tab === 'snapshots'" :disabled="saving || transferBusy || snapshotBusy" @click="tab = 'snapshots'">观察快照</button></div>
+    <div class="toolbar" role="tablist" aria-label="资产组合功能"><button role="tab" :aria-selected="tab === 'ledger'" :disabled="saving || transferBusy || snapshotBusy" @click="tab = 'ledger'">账户账本</button><button role="tab" :aria-selected="tab === 'transfers'" :disabled="saving || transferBusy || snapshotBusy" @click="tab = 'transfers'">内部划转与换汇</button><button role="tab" :aria-selected="tab === 'consolidated'" :disabled="saving || transferBusy || snapshotBusy" @click="tab = 'consolidated'">统一估值</button><button role="tab" :aria-selected="tab === 'snapshots'" :disabled="saving || transferBusy || snapshotBusy" @click="tab = 'snapshots'">观察快照</button><button role="tab" :aria-selected="tab === 'historical'" :disabled="saving || transferBusy || snapshotBusy" @click="tab = 'historical'">历史账本</button></div>
     <TransferPanel v-if="tab === 'transfers'" :key="auth.epoch" :accounts="accounts" :selected="selected" @changed="portfolio.refresh" @busy="transferBusy = $event" />
     <ConsolidatedPanel v-else-if="tab === 'consolidated'" :key="`consolidated:${auth.epoch}`" />
     <SnapshotsPanel v-else-if="tab === 'snapshots'" :key="`snapshots:${auth.epoch}`" @busy="snapshotBusy = $event" />
+    <HistoricalLedgerPanel v-else-if="tab === 'historical'" :key="`historical:${auth.epoch}`" :accounts="accounts" :selected="selected" />
     <div v-else class="portfolio-layout"><AccountPanel :key="`${auth.epoch}:${selected}`" :accounts="accounts" :selected="selected" :busy="loading || saving" @select="portfolio.select" @create="portfolio.create" @update="portfolio.update" /><div class="portfolio-main"><p v-if="!accounts.length && !loading" class="panel portfolio-panel">尚未创建账户。请在左侧填写账户名称和币种，创建后从入金开始记账。</p><template v-if="account"><EntryForm :key="selected" :account="account" :busy="saving" :submit="portfolio.enter" /><PositionsPanel :summary="summary" :valuation="valuation" :valuation-error="valuationError" /><LedgerPanel :key="selected" :ledger="ledger" :busy="saving || loading" :reverse="portfolio.reverse" @page="portfolio.changePage" /></template></div></div>
   </div>
 </template>
