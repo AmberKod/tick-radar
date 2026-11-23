@@ -3664,6 +3664,92 @@
         ]
       }
     },
+    "/api/v1/portfolio/close-readiness": {
+      "post": {
+        "tags": [
+          "portfolio"
+        ],
+        "summary": "Portfolio Close Readiness",
+        "operationId": "portfolio_close_readiness_api_v1_portfolio_close_readiness_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortfolioCloseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioCloseResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/portfolio/valuation": {
       "get": {
         "tags": [
@@ -10570,6 +10656,490 @@
           "is_active"
         ],
         "title": "PortfolioAccountUpdate"
+      },
+      "PortfolioCloseAccount": {
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/PortfolioAccount"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "REPLAYED",
+              "LEDGER_INVALID"
+            ],
+            "title": "Status"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "cash_balance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Balance"
+          },
+          "total_cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Cost"
+          },
+          "included_entry_count": {
+            "type": "integer",
+            "title": "Included Entry Count",
+            "default": 0
+          },
+          "reversed_entry_count": {
+            "type": "integer",
+            "title": "Reversed Entry Count",
+            "default": 0
+          },
+          "excluded_late_entry_count": {
+            "type": "integer",
+            "title": "Excluded Late Entry Count",
+            "default": 0
+          },
+          "recorded_split_count": {
+            "type": "integer",
+            "title": "Recorded Split Count",
+            "default": 0
+          },
+          "audit_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audit Sha256"
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/PortfolioClosePosition"
+            },
+            "type": "array",
+            "title": "Positions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "account",
+          "status"
+        ],
+        "title": "PortfolioCloseAccount"
+      },
+      "PortfolioCloseBlocker": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "security_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "reason"
+        ],
+        "title": "PortfolioCloseBlocker"
+      },
+      "PortfolioCloseFx": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "NOT_REQUIRED",
+              "ARCHIVED_REFERENCE",
+              "MISSING"
+            ],
+            "title": "Status"
+          },
+          "required_currencies": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Required Currencies"
+          },
+          "batch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FxBatchDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "policy": {
+            "type": "string",
+            "const": "UTC_DATE_7D_KNOWN_AT",
+            "title": "Policy",
+            "default": "UTC_DATE_7D_KNOWN_AT"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "PortfolioCloseFx"
+      },
+      "PortfolioClosePosition": {
+        "properties": {
+          "security_id": {
+            "type": "string",
+            "title": "Security Id"
+          },
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "total_cost": {
+            "type": "string",
+            "title": "Total Cost"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "security_id",
+          "symbol",
+          "name",
+          "currency",
+          "quantity",
+          "total_cost"
+        ],
+        "title": "PortfolioClosePosition"
+      },
+      "PortfolioCloseRequest": {
+        "properties": {
+          "cutoff": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Cutoff"
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "RECORDED",
+              "RESTATED"
+            ],
+            "title": "View",
+            "default": "RECORDED"
+          },
+          "known_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Known At"
+          },
+          "base_currency": {
+            "type": "string",
+            "enum": [
+              "CNY",
+              "HKD",
+              "USD"
+            ],
+            "title": "Base Currency",
+            "default": "CNY"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cutoff"
+        ],
+        "title": "PortfolioCloseRequest"
+      },
+      "PortfolioCloseResponse": {
+        "properties": {
+          "cutoff": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Cutoff"
+          },
+          "known_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Known At"
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "RECORDED",
+              "RESTATED"
+            ],
+            "title": "View"
+          },
+          "base_currency": {
+            "type": "string",
+            "enum": [
+              "CNY",
+              "HKD",
+              "USD"
+            ],
+            "title": "Base Currency"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked At"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "EMPTY",
+              "INCOMPLETE",
+              "DATA_OBSERVED"
+            ],
+            "title": "Status"
+          },
+          "data_complete": {
+            "type": "boolean",
+            "title": "Data Complete"
+          },
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/PortfolioCloseAccount"
+            },
+            "type": "array",
+            "title": "Accounts"
+          },
+          "securities": {
+            "items": {
+              "$ref": "#/components/schemas/PortfolioCloseSecurity"
+            },
+            "type": "array",
+            "title": "Securities"
+          },
+          "excluded_account_count": {
+            "type": "integer",
+            "title": "Excluded Account Count"
+          },
+          "total_securities": {
+            "type": "integer",
+            "title": "Total Securities"
+          },
+          "checked_securities": {
+            "type": "integer",
+            "title": "Checked Securities"
+          },
+          "security_limit": {
+            "type": "integer",
+            "title": "Security Limit",
+            "default": 10
+          },
+          "fx": {
+            "$ref": "#/components/schemas/PortfolioCloseFx"
+          },
+          "blockers": {
+            "items": {
+              "$ref": "#/components/schemas/PortfolioCloseBlocker"
+            },
+            "type": "array",
+            "title": "Blockers"
+          },
+          "input_sha256": {
+            "type": "string",
+            "title": "Input Sha256"
+          },
+          "ledger_policy": {
+            "type": "string",
+            "const": "GLOBAL_UTC_CUTOFF",
+            "title": "Ledger Policy",
+            "default": "GLOBAL_UTC_CUTOFF"
+          },
+          "session_policy": {
+            "type": "string",
+            "const": "MARKET_LOCAL_DATE_AT_CUTOFF",
+            "title": "Session Policy",
+            "default": "MARKET_LOCAL_DATE_AT_CUTOFF"
+          },
+          "metadata_basis": {
+            "type": "string",
+            "const": "CURRENT_METADATA",
+            "title": "Metadata Basis",
+            "default": "CURRENT_METADATA"
+          },
+          "observation_only": {
+            "type": "boolean",
+            "const": true,
+            "title": "Observation Only",
+            "default": true
+          },
+          "formal_snapshot_ready": {
+            "type": "boolean",
+            "const": false,
+            "title": "Formal Snapshot Ready",
+            "default": false
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cutoff",
+          "known_at",
+          "view",
+          "base_currency",
+          "checked_at",
+          "status",
+          "data_complete",
+          "accounts",
+          "securities",
+          "excluded_account_count",
+          "total_securities",
+          "checked_securities",
+          "fx",
+          "blockers",
+          "input_sha256"
+        ],
+        "title": "PortfolioCloseResponse"
+      },
+      "PortfolioCloseSecurity": {
+        "properties": {
+          "security_id": {
+            "type": "string",
+            "title": "Security Id"
+          },
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "exchange": {
+            "type": "string",
+            "title": "Exchange"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "CHECKED",
+              "LIMIT_EXCEEDED",
+              "TIME_BUDGET_EXCEEDED",
+              "IDENTITY_INVALID"
+            ],
+            "title": "Status"
+          },
+          "preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClosePreviewResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "security_id",
+          "symbol",
+          "exchange",
+          "currency",
+          "status"
+        ],
+        "title": "PortfolioCloseSecurity"
       },
       "PortfolioEntry": {
         "properties": {

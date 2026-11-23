@@ -17,7 +17,7 @@ WARNINGS = [
 ]
 
 
-async def preview_close(body, calendar, history_service):
+async def preview_close(body, calendar, history_service, *, business_cutoff=None):
     checked_at = datetime.now(UTC)
     try:
         exchange = resolve_exchange(body.symbol, body.exchange)
@@ -78,11 +78,16 @@ async def preview_close(body, calendar, history_service):
             reason="日历返回的市场、日期或交易所不匹配",
         )
     # 盘前与盘后均可能 OUTSIDE_REGULAR_SESSION；只比较真实收市时刻。
-    if checked_at < session.session_close:
+    effective_cutoff = min(checked_at, business_cutoff) if business_cutoff else checked_at
+    if effective_cutoff < session.session_close:
         return ClosePreviewResponse(
             **common,
             status="WAITING_CLOSE",
-            reason="目标交易会话尚未收市，未请求历史价格",
+            reason=(
+                "目标会话收市晚于账本业务截止，未请求未来收盘价"
+                if business_cutoff
+                else "目标交易会话尚未收市，未请求历史价格"
+            ),
         )
     local_today = checked_at.astimezone(ZoneInfo(session.timezone)).date()
     if session.session_date >= local_today:
