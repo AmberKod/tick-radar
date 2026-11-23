@@ -11,6 +11,8 @@ import type { IndicatorParameters, IndicatorProfile } from '../src/modules/indic
 const route = reactive<{ query: Record<string, string> }>({ query: {} })
 vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ push: async (value: { query: Record<string, string> }) => { route.query = value.query } }) }))
 vi.mock('../src/modules/market/components/HistoryChart.vue', () => ({ default: { props: ['parameters'], template: '<div class="chart-snapshot">{{ parameters?.ma_period }}</div>' } }))
+// 既有CRUD回归保持单一职责；默认与归档真实组件另由profilesArchive覆盖。
+vi.mock('../src/modules/indicators/components/IndicatorProfileArchivePanel.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('naive-ui', () => ({
   NButton: { props: ['disabled', 'attrType'], template: '<button :disabled="disabled" :type="attrType || \'button\'"><slot /></button>' },
   NInput: { props: ['value', 'type'], emits: ['update:value'], template: '<input :type="type || \'text\'" :value="value" @input="$emit(\'update:value\', $event.target.value)" />' },

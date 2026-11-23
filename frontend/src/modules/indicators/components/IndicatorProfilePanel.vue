@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import TokenGate from '../../auth/components/TokenGate.vue'
+import IndicatorProfileArchivePanel from './IndicatorProfileArchivePanel.vue'
 import { useAuthStore } from '../../auth/stores/auth'
 import { ApiError } from '../../../shared/api/client'
 import { createProfile, deleteProfile, getProfile, listProfiles, updateProfile } from '../api'
@@ -17,6 +18,8 @@ const auth = useAuthStore()
 const items = ref<IndicatorProfile[]>([])
 const selectedId = ref(''), name = ref(''), message = ref(''), error = ref('')
 const busy = ref(false), confirming = ref(false), stale = ref(false)
+const refreshKey = ref(0), archiveSelected = ref(false), archiveBusy = ref(false)
+const controlsBusy = computed(() => busy.value || archiveBusy.value)
 const selected = computed(() => items.value.find(item => item.id === selectedId.value))
 const compatibleContext = computed(() => props.timeframe === 'm15'
   ? props.market === 'CN' && props.adjustment === 'vendor_unverified'
@@ -36,7 +39,7 @@ function invalidate() {
 }
 function clearSelection() {
   selectedId.value = ''; name.value = ''; message.value = ''; error.value = ''
-  confirming.value = false; stale.value = false
+  confirming.value = false; stale.value = false; archiveSelected.value = false
 }
 function reset() { invalidate(); items.value = []; clearSelection() }
 function choose() {
@@ -62,7 +65,8 @@ async function run(action: (signal: AbortSignal) => Promise<void>) {
   } finally { if (current === revision) { busy.value = false; controller = undefined } }
 }
 function refresh() {
-  // 刷新保留名称草稿，要求重新选择以取得明确的新版本。
+  // 默认配置独立读取；列表刷新失败不会阻止默认配置读取。
+  refreshKey.value++
   void run(async signal => {
     const data = await listProfiles({ signal })
     if (signal.aborted) return
@@ -76,7 +80,7 @@ function payload(): IndicatorProfileCreate {
     market_scope: props.timeframe === 'm15' ? 'CN' : 'ALL', parameters: { ...props.parameters } }
 }
 function save(overwrite: boolean) {
-  if (!validName.value || !compatibleContext.value || (overwrite && (!selected.value || stale.value))) return
+  if (!validName.value || !compatibleContext.value || (overwrite && (!selected.value || stale.value || archiveSelected.value))) return
   const previous = selected.value
   const data = payload()
   void run(async signal => {
@@ -131,26 +135,27 @@ onBeforeUnmount(reset)
       <p v-if="!compatibleContext" role="alert">当前周期、复权或市场不支持此配置，请先选择兼容的上下文。</p>
       <div class="profile-controls">
         <label>已保存配置
-          <select v-model="selectedId" aria-label="已保存配置" :disabled="busy || !compatibleContext" @change="choose">
+          <select v-model="selectedId" aria-label="已保存配置" :disabled="controlsBusy || !compatibleContext" @change="choose">
             <option value="">请选择配置</option>
             <option v-for="item in options" :key="item.id" :value="item.id">{{ item.name }} · v{{ item.version }} · {{ item.market_scope }}</option>
           </select>
         </label>
-        <button type="button" :disabled="busy" @click="refresh">刷新配置</button>
-        <button type="button" :disabled="busy || !selected || stale || !compatibleContext" @click="load">载入配置</button>
+        <button type="button" :disabled="controlsBusy" @click="refresh">刷新配置</button>
+        <button type="button" :disabled="controlsBusy || !selected || stale || !compatibleContext" @click="load">载入配置</button>
       </div>
       <div class="profile-controls">
-        <label>配置名称<input v-model="name" aria-label="配置名称" maxlength="80" autocomplete="off" :disabled="busy" /></label>
-        <button type="button" :disabled="busy || !validName || !compatibleContext" @click="save(false)">另存为</button>
-        <button type="button" :disabled="busy || !validName || !selected || stale || !compatibleContext" @click="save(true)">覆盖更新</button>
-        <button type="button" :disabled="busy || !selected || stale" @click="confirming = true">删除配置</button>
+        <label>配置名称<input v-model="name" aria-label="配置名称" maxlength="80" autocomplete="off" :disabled="controlsBusy" /></label>
+        <button type="button" :disabled="controlsBusy || !validName || !compatibleContext" @click="save(false)">另存为</button>
+        <button type="button" :disabled="controlsBusy || !validName || !selected || stale || archiveSelected || !compatibleContext" @click="save(true)">覆盖更新</button>
+        <button type="button" :disabled="controlsBusy || !selected || stale" @click="confirming = true">删除配置</button>
       </div>
       <p class="profile-hint">名称去除首尾空格后为 1–80 字；覆盖更新可同时重命名。</p>
       <div v-if="confirming && selected" class="profile-confirm" role="group" aria-label="确认删除配置">
-        <p>确定删除“{{ selected.name }}”（v{{ selected.version }}）？此操作无法撤销。</p>
-        <button type="button" :disabled="busy || stale" @click="remove">确认删除</button>
-        <button type="button" :disabled="busy" @click="confirming = false">取消</button>
+        <p>确定删除“{{ selected.name }}”（v{{ selected.version }}）？当前配置将移除，已归档版本与固定默认保留。</p>
+        <button type="button" :disabled="controlsBusy || stale" @click="remove">确认删除</button>
+        <button type="button" :disabled="controlsBusy" @click="confirming = false">取消</button>
       </div>
+      <IndicatorProfileArchivePanel :selected="selected" :timeframe="timeframe" :adjustment="adjustment" :market="market" :refresh-key="refreshKey" :disabled="busy" @load="emit('load', $event)" @archive-selection="archiveSelected = $event" @busy="archiveBusy = $event" />
       <p v-if="busy" role="status">正在处理配置…</p>
       <p v-if="message" role="status">{{ message }}</p>
       <p v-if="error" role="alert" class="profile-error">{{ error }}</p>
