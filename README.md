@@ -163,6 +163,21 @@ SSE 使用 `fetch` 流和内存 Token 请求头，连接及重连先发送最新
 
 2026-11-23验收：后端768/前端153测试及规范/类型/生产构建通过；独立Fraction整数商余数参考验证汇率54179项、金额54179项，共108358项通过。真实日参考批次参考日2026-11-20，三基准现金折算、鉴权/冷却、API重建持久化与原币账本不变通过；页面3组、1440/390布局及退出清空通过，页面/控制台错误0。隔离MySQL8组覆盖并发去重/同日修订/抓取排序/旧日期/回滚/取消/JSON与原文，另两组证实划转期间读取一致；合成数据已清理，仅保留真实参考批次。原资产11项、SSE7项回归通过。迁移前0008加密恢复点`20261123T023739_782168Z.trbk`已认证；证据：`artifacts/backend-consolidated-tests.xml`、`frontend-consolidated-tests.json`、`fx-domain-reference.json`、`fx-mysql-concurrency.json`、`consolidated-mysql-snapshot.json`、`consolidated-api.json`、`consolidated-browser.json`与`consolidated-1440.png`/`consolidated-390.png`。验证代码位于外层`market-probe/scripts/verify_fx*`及`verify_consolidated*`。
 
+## 当前观察快照与历史资金流参考
+
+资产组合页选择“观察快照”，选择CNY/HKD/USD、填写可选备注，点击“生成当前观察快照”并确认。服务端按当前时间冻结全账户估值、原币明细、异步报价质量及日参考汇率；不接受历史时点，不会用当前报价回填历史。此功能不是每日收市快照或正式收益曲线。
+
+- 鉴权`POST /api/v1/portfolio/snapshots`接收`request_id`、`base_currency`和最多300字备注；相同UUID和载荷返回原结果，不重新估值。页面在不确定提交后冻结载荷，重试沿用UUID；修改内容必须另用请求编号。
+- `GET /api/v1/portfolio/snapshots?base_currency=CNY&page=1&page_size=20`和`GET /api/v1/portfolio/snapshots/{id}`只读冻结档案，不请求报价或重新换算。迁移`0010`增加`t_asset_observation_snapshot`，保存完整JSON、SHA256、UTC微秒、请求摘要及账本前缀摘要；读取会核对内容与关键列，异常返回503。
+- 同基准币种区间观察差额为`本次NAV－上次NAV－区间外部净资金流`。只把有效入金/出金计为外部流，内部划转、买卖、分红和费用不冒充外部流。首次无差额；任一估值缺覆盖、前期账本被补录/冲正、历史资金流缺适用FX时，差额为null并标明原因。历史快照始终不改写；补录后的新快照成为下一次比较的新基线。
+- 外币外部流逐笔按发生UTC日及之前7个自然日内最近的归档参考率折算，每笔八位HALF_EVEN后求和；同币种用恒等1。引用的批次和折算值随快照冻结，不用未来参考日补历史。日参考可能在资金流发生后发布或补归档，不能称实际成交汇率或当时已知率。极小负数舍入为零时规范显示正零。
+- “历史日参考汇率归档”显式调用`POST /api/v1/portfolio/fx/reference`，body为`{"reference_date":"YYYY-MM-DD"}`，允许1999-01-04至当前UTC日。固定来源Frankfurter v1历史端点，保留请求日、实际参考日及来源URL；周末可回退但最多7日。与最新刷新共享60秒尝试冷却；失败保留旧档案，归档成功也不会回写旧快照。
+- MySQL快照创建使用事务结束才释放的命名锁，随后建立一致读视图，保证同请求不重复、并发请求不分叉；账本写入不依赖该快照锁。异常或取消回滚，锁释放失败会使连接失效，避免带锁归还连接池。
+
+2026-11-23验收：完整后端823/前端163项、Ruff/ESLint/类型/生产构建通过。独立Fraction整数参考124场景、1623笔资金流、九币种对通过；隔离MySQL8组覆盖并发幂等、单链、冲突、只读、回滚、取消、锁恢复和补录后旧内容不变。真实HTTP四组、只读浏览器一组与真实写入浏览器四组通过：五次冻结、入金不计收益、费用差额、补录阻断、二次确认和2026-11-19历史参考归档；API重建后完整JSON、摘要和原币账本一致，页面错误0，1440/390布局通过。原账本11项/SSE7项回归通过；仅清理本轮合成账户和快照，保留真实参考汇率批次。迁移前0009加密恢复点`20261123T033026_041230Z.trbk`已认证。证据：`artifacts/backend-observation-tests.xml`、`frontend-observation-tests.json`、`observation-domain-reference.json`、`observation-mysql-concurrency.json`、`observation-snapshots-api.json`、`observation-snapshots-browser.json`、`observation-snapshots-write-browser.json`与`observation-snapshots-1440.png`/`observation-snapshots-390.png`；验证脚本在外层`market-probe/scripts/verify_observation*`。
+
+正式跨市场日终快照仍需目标日最终收市价、逐市场会话与沿用价格口径、历史账本重放/纠错版本、公司行为及相应历史存储许可；本批不启动自动日终调度。
+
 ## 观察预警与站内通知
 
 打开 `http://127.0.0.1:18180/alerts`，验证Token后在“预警规则”新建规则、搜索证券，明确填写触发阈值、重置阈值和冷却秒数。默认停用，勾选“启用规则”后由Worker评估；支持价格上穿/下穿、日涨跌幅高于/低于四种规则，暂无指标交叉、窗口波动或持仓回撤规则；交易日尾盘提醒由独立配置与任务执行。
@@ -272,7 +287,7 @@ npm --prefix frontend run test
 npm --prefix frontend run build
 ```
 
-最新验证（2026-11-23）：含备份可选依赖时后端 768 项、前端 153 项测试通过，Ruff、ESLint、类型检查、生产构建和 pip check 通过。真实浏览器 9 项检查通过、页面运行错误 0，覆盖匿名查询、首次验证后保留报价、快捷加自选、美股交易所手选、四市场筛选、可读时间、自选页报价、退出与 Token 不落浏览器存储；桌面与 390px 布局已复验。既有业务证据位于忽略的 `artifacts/backend-market-tests.xml`、`frontend-market-tests.json`、`market-browser-validation.json`。本批日历验收 6 项通过、SSE 7 项回归通过，页面错误均为 0；最终测试与日历证据为 `backend-calendar-tests.xml`、`frontend-calendar-tests.json`、`market-calendar-validation.json`，含容器内午休、半日市、DST 和覆盖外 UNKNOWN 核验。
+最新验证（2026-11-23）：含备份可选依赖时后端 823 项、前端 163 项测试通过，Ruff、ESLint、类型检查、生产构建和 pip check 通过。真实浏览器 9 项检查通过、页面运行错误 0，覆盖匿名查询、首次验证后保留报价、快捷加自选、美股交易所手选、四市场筛选、可读时间、自选页报价、退出与 Token 不落浏览器存储；桌面与 390px 布局已复验。既有业务证据位于忽略的 `artifacts/backend-market-tests.xml`、`frontend-market-tests.json`、`market-browser-validation.json`。本批日历验收 6 项通过、SSE 7 项回归通过，页面错误均为 0；最终测试与日历证据为 `backend-calendar-tests.xml`、`frontend-calendar-tests.json`、`market-calendar-validation.json`，含容器内午休、半日市、DST 和覆盖外 UNKNOWN 核验。
 
 真实 Docker 链路也已通过：独立镜像构建、MySQL 8.4.13 迁移至 `0003`、Redis 心跳及实例锁、Nginx 静态页面与 API 代理。Nginx 使用 Docker DNS 动态解析 API 容器地址，API 独立重建后代理恢复已实测。关闭浏览器后的 35 秒无行情 HTTP 请求窗口中，两个自选的采集时间继续推进，采集任务为 success；证据为 `artifacts/market-worker-validation.json`。并发创建重复分组仅一次成功；不同分组并发写入序号连续；MySQL 重启后自选及备注保留。重复 Worker 被拒绝；Worker 停止时 API 仍为 200 并标记 `degraded/stale`，Redis 不可读时 Worker 为 `unknown`，恢复后整体 `healthy`。合成验证记录已清理。
 
