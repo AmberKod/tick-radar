@@ -113,7 +113,13 @@ def assert_upgraded_schema(engine, original):
                         "include_object": lambda obj, name, kind, reflected, compare_to: (
                             (
                                 kind != "table"
-                                or name not in {"t_fx_rate_batch", "t_asset_observation_snapshot"}
+                                or name
+                                not in {
+                                    "t_fx_rate_batch",
+                                    "t_asset_observation_snapshot",
+                                    "t_indicator_profile_revision",
+                                    "t_indicator_profile_default",
+                                }
                             )
                             and not (kind == "column" and name.startswith("split_"))
                         ),

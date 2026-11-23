@@ -4,9 +4,10 @@ import unicodedata
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, insert, select, text, update
 from sqlalchemy.exc import IntegrityError
 
+from cross_market.modules.indicators.application.profile_archive import append_revision
 from cross_market.modules.indicators.application.profile_schemas import ProfileResponse
 from cross_market.modules.indicators.infrastructure.models import IndicatorProfile
 from cross_market.shared.exceptions import AppError
@@ -73,7 +74,9 @@ async def create_profile(session, body):
     }
     await execute_write(session, insert(TABLE).values(**values))
     # 以实际持久化值响应，保持MySQL时间精度处理后的创建/读取结果一致。
-    return await get_profile(session, values["id"])
+    result = await get_profile(session, values["id"])
+    await append_revision(session, result, "CREATED")
+    return result
 
 
 async def version_failure(session, profile_id):
@@ -85,7 +88,28 @@ async def version_failure(session, profile_id):
     raise AppError(409, "PROFILE_VERSION_CONFLICT", "指标配置已变更，请重新加载")
 
 
+async def lock_profile(session, profile_id, version):
+    connection = await session.connection()
+    if connection.dialect.name == "sqlite":
+        raw = await connection.get_raw_connection()
+        if not raw.driver_connection.in_transaction:
+            await session.execute(text("BEGIN IMMEDIATE"))
+    row = (
+        (await session.execute(select(TABLE).where(TABLE.c.id == profile_id).with_for_update()))
+        .mappings()
+        .first()
+    )
+    if row is None:
+        raise AppError(404, "PROFILE_NOT_FOUND", "指标配置不存在")
+    if row["version"] != version:
+        raise AppError(409, "PROFILE_VERSION_CONFLICT", "指标配置已变更，请重新加载")
+    return row
+
+
 async def update_profile(session, profile_id, body):
+    await lock_profile(session, profile_id, body.version)
+    if body.version >= 2147483647:
+        raise AppError(409, "PROFILE_VERSION_LIMIT", "指标配置版本已达上限，请另存为")
     result = await execute_write(
         session,
         update(TABLE)
@@ -94,10 +118,13 @@ async def update_profile(session, profile_id, body):
     )
     if result.rowcount != 1:
         await version_failure(session, profile_id)
-    return await get_profile(session, profile_id)
+    saved = await get_profile(session, profile_id)
+    await append_revision(session, saved, "UPDATED")
+    return saved
 
 
 async def delete_profile(session, profile_id, version):
+    await lock_profile(session, profile_id, version)
     result = await session.execute(
         delete(TABLE).where(TABLE.c.id == profile_id, TABLE.c.version == version)
     )

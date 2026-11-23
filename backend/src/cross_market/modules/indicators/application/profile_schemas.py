@@ -38,7 +38,7 @@ class ProfileInput(BaseModel):
 
 
 class ProfileUpdate(ProfileInput):
-    version: int = Field(strict=True, ge=1)
+    version: int = Field(strict=True, ge=1, le=2147483647)
 
 
 class ProfileResponse(BaseModel):

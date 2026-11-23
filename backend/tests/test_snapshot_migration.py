@@ -51,7 +51,15 @@ def test_snapshot_migration_preserves_fx_and_exact_payload(tmp_path):
                         opts={
                             "compare_type": True,
                             "include_object": lambda obj, name, kind, reflected, compare_to: (
-                                not (kind == "column" and name.startswith("split_"))
+                                (
+                                    kind != "table"
+                                    or name
+                                    not in {
+                                        "t_indicator_profile_revision",
+                                        "t_indicator_profile_default",
+                                    }
+                                )
+                                and not (kind == "column" and name.startswith("split_"))
                             ),
                         },
                     ),

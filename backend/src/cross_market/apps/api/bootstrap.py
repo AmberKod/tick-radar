@@ -5,6 +5,9 @@ from pydantic import BaseModel
 
 from cross_market.modules.alerts.interfaces.router import router as alerts_router
 from cross_market.modules.alerts.interfaces.schedules import router as schedules_router
+from cross_market.modules.indicators.interfaces.profile_archive import (
+    router as profile_archive_router,
+)
 from cross_market.modules.indicators.interfaces.profiles import router as profiles_router
 from cross_market.modules.indicators.interfaces.router import router as indicators_router
 from cross_market.modules.market_calendar.interfaces.router import router as calendar_router
@@ -46,6 +49,7 @@ def register_modules(app):
     app.include_router(calendar_router)
     app.include_router(indicators_router)
     app.include_router(profiles_router)
+    app.include_router(profile_archive_router)
     app.include_router(portfolio_router)
     app.include_router(as_of_router)
     app.include_router(close_preview_router)

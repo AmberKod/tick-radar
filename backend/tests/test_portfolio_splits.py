@@ -412,12 +412,26 @@ def test_split_migration_preserves_legacy_and_blocks_lossy_downgrade(tmp_path):
             {"at": datetime(2026, 1, 1)},
         )
         original = dict(c.execute(text("SELECT * FROM t_account")).mappings().one())
-    command.upgrade(config, "head")
+    command.upgrade(config, "0011")
     with engine.begin() as c:
         assert c.scalar(text("SELECT version_num FROM alembic_version")) == "0011"
         assert (
             compare_metadata(
-                MigrationContext.configure(c, opts={"compare_type": True}), Base.metadata
+                MigrationContext.configure(
+                    c,
+                    opts={
+                        "compare_type": True,
+                        "include_object": lambda obj, name, kind, reflected, compare_to: (
+                            kind != "table"
+                            or name
+                            not in {
+                                "t_indicator_profile_revision",
+                                "t_indicator_profile_default",
+                            }
+                        ),
+                    },
+                ),
+                Base.metadata,
             )
             == []
         )
