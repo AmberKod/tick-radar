@@ -594,6 +594,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/portfolio/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Snapshots */
+        get: operations["list_snapshots_api_v1_portfolio_snapshots_get"];
+        put?: never;
+        /** Create */
+        post: operations["create_api_v1_portfolio_snapshots_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portfolio/snapshots/{snapshot_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Snapshot */
+        get: operations["get_snapshot_api_v1_portfolio_snapshots__snapshot_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/portfolio/fx/latest": {
         parameters: {
             query?: never;
@@ -622,6 +657,23 @@ export interface paths {
         get: operations["get_history_api_v1_portfolio_fx_history_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portfolio/fx/reference": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive Reference */
+        post: operations["archive_reference_api_v1_portfolio_fx_reference_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1462,6 +1514,36 @@ export interface components {
              */
             observation_only: true;
         };
+        /** FxReferenceRequest */
+        FxReferenceRequest: {
+            /**
+             * Reference Date
+             * Format: date
+             */
+            reference_date: string;
+        };
+        /** FxReferenceResponse */
+        FxReferenceResponse: {
+            /**
+             * Requested Date
+             * Format: date
+             */
+            requested_date: string;
+            batch: components["schemas"]["FxBatchDTO"];
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Warnings */
+            warnings: string[];
+            /**
+             * Observation Only
+             * @default true
+             * @constant
+             */
+            observation_only: true;
+        };
         /** GroupDTO */
         GroupDTO: {
             /**
@@ -2152,6 +2234,37 @@ export interface components {
              * Format: uuid
              */
             request_id: string;
+        };
+        /** ObservationSnapshot */
+        ObservationSnapshot: {
+            /** Id */
+            id: string;
+            /** Request Id */
+            request_id: string;
+            /**
+             * Base Currency
+             * @enum {string}
+             */
+            base_currency: "CNY" | "HKD" | "USD";
+            /**
+             * Kind
+             * @default MANUAL_OBSERVATION
+             * @constant
+             */
+            kind: "MANUAL_OBSERVATION";
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Note */
+            note: string;
+            valuation: components["schemas"]["ConsolidatedValuationResponse"];
+            comparison: components["schemas"]["SnapshotComparison"];
+            /** Payload Sha256 */
+            payload_sha256: string;
+            /** Warnings */
+            warnings?: string[];
         };
         /** PortfolioAccount */
         PortfolioAccount: {
@@ -3108,6 +3221,110 @@ export interface components {
              * @constant
              */
             authenticated: true;
+        };
+        /** SnapshotComparison */
+        SnapshotComparison: {
+            /** Previous Snapshot Id */
+            previous_snapshot_id?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "FIRST_SNAPSHOT" | "COMPARABLE" | "INCOMPLETE_VALUATION" | "LEDGER_REVISED" | "MISSING_FLOW_FX";
+            /** External Net Flow */
+            external_net_flow?: string | null;
+            /** Interval Pnl */
+            interval_pnl?: string | null;
+            /** Flows */
+            flows?: components["schemas"]["SnapshotExternalFlow"][];
+            /** Missing Fx Dates */
+            missing_fx_dates?: string[];
+            /** Warnings */
+            warnings?: string[];
+        };
+        /** SnapshotCreate */
+        SnapshotCreate: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Base Currency
+             * @default CNY
+             * @enum {string}
+             */
+            base_currency: "CNY" | "HKD" | "USD";
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** SnapshotExternalFlow */
+        SnapshotExternalFlow: {
+            /** Entry Id */
+            entry_id: string;
+            /** Account Id */
+            account_id: string;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /**
+             * Currency
+             * @enum {string}
+             */
+            currency: "CNY" | "HKD" | "USD";
+            /** Native Amount */
+            native_amount: string;
+            /** Base Amount */
+            base_amount: string | null;
+            /**
+             * Fx Basis
+             * @enum {string}
+             */
+            fx_basis: "IDENTITY" | "DAILY_REFERENCE" | "MISSING";
+            fx_batch?: components["schemas"]["FxBatchDTO"] | null;
+        };
+        /** SnapshotListItem */
+        SnapshotListItem: {
+            /** Id */
+            id: string;
+            /**
+             * Base Currency
+             * @enum {string}
+             */
+            base_currency: "CNY" | "HKD" | "USD";
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Note */
+            note: string;
+            /** Complete */
+            complete: boolean;
+            /** Net Asset Value */
+            net_asset_value: string | null;
+            /** Known Net Asset Value */
+            known_net_asset_value: string;
+            /** Comparison Status */
+            comparison_status: string;
+            /** Interval Pnl */
+            interval_pnl: string | null;
+        };
+        /** SnapshotPage */
+        SnapshotPage: {
+            /** Items */
+            items: components["schemas"]["SnapshotListItem"][];
+            /** Total */
+            total: number;
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
         };
         /** SystemStatus */
         SystemStatus: {
@@ -5846,6 +6063,211 @@ export interface operations {
             };
         };
     };
+    list_snapshots_api_v1_portfolio_snapshots_get: {
+        parameters: {
+            query?: {
+                base_currency?: "CNY" | "HKD" | "USD";
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotPage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_api_v1_portfolio_snapshots_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SnapshotCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObservationSnapshot"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_snapshot_api_v1_portfolio_snapshots__snapshot_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                snapshot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObservationSnapshot"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     get_latest_api_v1_portfolio_fx_latest_get: {
         parameters: {
             query?: never;
@@ -5961,6 +6383,93 @@ export interface operations {
             };
             /** @description Unprocessable Content */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    archive_reference_api_v1_portfolio_fx_reference_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FxReferenceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FxReferenceResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
