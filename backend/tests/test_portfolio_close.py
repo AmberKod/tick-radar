@@ -386,5 +386,87 @@ def test_market_currency_conflict_even_if_account_matches_is_blocked(client):
     source.get_history.assert_not_awaited()
 
 
+def test_recorded_audit_stays_stable_after_later_purchase_reversal(client):
+    history(client)
+    owner, _ = seed(client)
+    before = ok(request(client))
+    purchase = next(
+        row
+        for row in client.get(f"{URL}/{owner}/ledger", headers=TOKEN).json()["items"]
+        if row["kind"] == "BUY"
+    )
+    reversal = accepted(
+        client.post(
+            f"{URL}/{owner}/entries/{purchase['id']}/reverse",
+            headers=TOKEN,
+            json={"request_id": str(uuid4()), "reason": "SYNTHETIC later correction"},
+        )
+    )
+    with sqlite3.connect(client.app.state.engine.url.database) as c:
+        c.execute(
+            "UPDATE t_portfolio_transaction SET created_at=?,occurred_at=? WHERE id=?",
+            ("2026-11-21 00:00:00.000000", "2026-11-21 00:00:00.000000", reversal["id"]),
+        )
+    baseline = snapshot(client)
+    recorded = ok(request(client))
+    assert recorded["accounts"][0]["audit_sha256"] == before["accounts"][0]["audit_sha256"]
+    assert recorded["accounts"][0]["positions"] == before["accounts"][0]["positions"]
+    assert recorded["accounts"][0]["reversed_entry_count"] == 0
+    restated = ok(request(client, view="RESTATED"))
+    assert restated["accounts"][0]["positions"] == []
+    assert restated["accounts"][0]["cash_balance"] == "1000.00000000"
+    assert restated["accounts"][0]["reversed_entry_count"] == 1
+    assert restated["accounts"][0]["audit_sha256"] != before["accounts"][0]["audit_sha256"]
+    assert snapshot(client) == baseline
+
+
+def test_broken_reversal_link_blocks_account_and_does_not_guess_positions(client):
+    source = history(client)
+    owner, _ = seed(client)
+    with sqlite3.connect(client.app.state.engine.url.database) as c:
+        c.execute(
+            "UPDATE t_portfolio_transaction SET status='REVERSED',reversed_by_id=? "
+            "WHERE account_id=? AND kind='BUY'",
+            (str(uuid4()), owner),
+        )
+    baseline = snapshot(client)
+    value = ok(request(client))
+    assert value["accounts"][0]["status"] == "LEDGER_INVALID"
+    assert value["accounts"][0]["cash_balance"] is None
+    assert not value["data_complete"]
+    assert any(item["code"] == "HISTORICAL_LEDGER_INVALID" for item in value["blockers"])
+    source.get_history.assert_not_awaited()
+    assert snapshot(client) == baseline
+
+
+def test_source_timeout_retains_completed_security_and_cancels_only_pending(client, monkeypatch):
+    source = history(client)
+    first_fetch = source.get_history.side_effect
+    owner, _ = seed(client)
+    sid = security(client, "CN:000001", "SZSE")
+    accepted(post(client, owner, "BUY", security_id=sid, quantity="1", price="10"))
+    known(client)
+    cancelled = []
+
+    async def one_then_blocked(symbol, *args, **kwargs):
+        if symbol == "CN:000001":
+            return await first_fetch(symbol, *args, **kwargs)
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.append(symbol)
+
+    source.get_history.side_effect = one_then_blocked
+    monkeypatch.setattr(portfolio_close, "SOURCE_BUDGET_SECONDS", 0.1)
+    baseline = snapshot(client)
+    value = ok(request(client))
+    rows = {item["symbol"]: item for item in value["securities"]}
+    assert rows["CN:000001"]["status"] == "CHECKED"
+    assert rows["CN:000001"]["preview"]["status"] == "CLOSE_OBSERVED"
+    assert rows["CN:600519"]["status"] == "TIME_BUDGET_EXCEEDED"
+    assert value["checked_securities"] == 1 and not value["data_complete"]
+    assert cancelled == ["CN:600519"] and snapshot(client) == baseline
+
+
 def test_request_model_uses_existing_asof_shape():
     assert PortfolioCloseRequest(cutoff=NOW).view == "RECORDED"
