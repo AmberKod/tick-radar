@@ -16,6 +16,7 @@ from cross_market.modules.market_data.application.minute import MinuteHistorySer
 from cross_market.modules.market_data.application.service import QuoteService
 from cross_market.modules.market_data.application.stream import QuoteStreamService
 from cross_market.modules.market_data.infrastructure.events import RedisQuoteEvents
+from cross_market.modules.portfolio.application.fx import FxRateService
 from cross_market.modules.system.application.health import HealthService
 from cross_market.modules.system.infrastructure.probes import InfrastructureProbes
 from cross_market.shared.config import Settings
@@ -48,6 +49,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             async with httpx.AsyncClient(
                 timeout=httpx.Timeout(6, connect=2), trust_env=False
             ) as client:
+                app.state.fx_service = FxRateService(client)
                 app.state.history_service = HistoryService(client, settings)
                 app.state.indicator_service = IndicatorService(app.state.history_service)
                 app.state.minute_history_service = MinuteHistoryService(client, settings)

@@ -37,14 +37,29 @@ def usable_price(quote: QuoteDTO, symbol: str, currency: str, checked_at: dateti
         return None
 
 
-async def value_summary(summary, quote_service: SnapshotService) -> PortfolioValuationResponse:
-    checked_at = datetime.now(UTC)
+async def value_summary(
+    summary,
+    quote_service: SnapshotService,
+    *,
+    supplied_snapshot: QuotesResponse | None = None,
+    checked_at: datetime | None = None,
+    covered_symbols: list[str] | None = None,
+) -> PortfolioValuationResponse:
+    checked_at = checked_at or datetime.now(UTC)
     warnings = list(summary.warnings)
     warnings.append("仅供观察估值；报价延迟未知，不能视为实时价格")
     current = [position for position in summary.positions if Decimal(position.quantity) > 0]
-    symbols = list(dict.fromkeys(position.symbol for position in current))[:50]
+    symbols = (
+        covered_symbols
+        if covered_symbols is not None
+        else list(dict.fromkeys(position.symbol for position in current))[:50]
+    )
     quotes = {}
-    if symbols:
+    if supplied_snapshot is not None:
+        quotes = {
+            quote.symbol: quote for quote in supplied_snapshot.quotes if quote.symbol in symbols
+        }
+    elif symbols:
         try:
             snapshot = await quote_service.snapshot(symbols)
             checked_at = datetime.now(UTC)
@@ -62,8 +77,15 @@ async def value_summary(summary, quote_service: SnapshotService) -> PortfolioVal
             values = {
                 field: getattr(position, field)
                 for field in (
-                    "security_id", "symbol", "name", "currency", "quantity", "total_cost",
-                    "average_cost", "realized_pnl", "dividend_income",
+                    "security_id",
+                    "symbol",
+                    "name",
+                    "currency",
+                    "quantity",
+                    "total_cost",
+                    "average_cost",
+                    "realized_pnl",
+                    "dividend_income",
                 )
             }
             quote = quotes.get(position.symbol)
@@ -101,10 +123,15 @@ async def value_summary(summary, quote_service: SnapshotService) -> PortfolioVal
             known_value += market_value
             known_pnl += pnl
             valued_count += 1
-            positions.append(ValuedPortfolioPosition(
-                **values, quote=quote, price=price_text, market_value=market_value_text,
-                unrealized_pnl=pnl_text,
-            ))
+            positions.append(
+                ValuedPortfolioPosition(
+                    **values,
+                    quote=quote,
+                    price=price_text,
+                    market_value=market_value_text,
+                    unrealized_pnl=pnl_text,
+                )
+            )
         complete = valued_count == len(current)
         return PortfolioValuationResponse(
             account_id=summary.account.id,

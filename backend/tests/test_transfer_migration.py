@@ -103,9 +103,22 @@ def assert_upgraded_schema(engine, original):
     with engine.connect() as connection:
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0008"
         assert connection.scalar(text("SELECT count(*) FROM t_portfolio_transfer")) == 0
-        assert compare_metadata(
-            MigrationContext.configure(connection, opts={"compare_type": True}), Base.metadata
-        ) == []
+        assert (
+            compare_metadata(
+                MigrationContext.configure(
+                    connection,
+                    opts={
+                        "compare_type": True,
+                        # 此测试固定验收0008；后续批次的模型不属于该版本。
+                        "include_object": lambda obj, name, kind, reflected, compare_to: (
+                            kind != "table" or name != "t_fx_rate_batch"
+                        ),
+                    },
+                ),
+                Base.metadata,
+            )
+            == []
+        )
         assert connection.execute(text("PRAGMA foreign_key_check")).all() == []
     schema = inspect(engine)
     assert "ix_t_portfolio_transaction_transfer_id" in {
@@ -133,9 +146,12 @@ def test_downgrade_and_reupgrade_preserve_legacy_facts(legacy_database):
     command.upgrade(config, "0008")
     with engine.connect() as connection:
         assert connection.scalar(text("SELECT count(*) FROM t_portfolio_transfer")) == 0
-        assert connection.scalar(
-            text("SELECT count(*) FROM t_portfolio_transaction WHERE transfer_id IS NOT NULL")
-        ) == 0
+        assert (
+            connection.scalar(
+                text("SELECT count(*) FROM t_portfolio_transaction WHERE transfer_id IS NOT NULL")
+            )
+            == 0
+        )
     command.downgrade(config, "0007")
     assert legacy_snapshot(engine) == original
     assert "t_portfolio_transfer" not in inspect(engine).get_table_names()
@@ -188,7 +204,8 @@ def test_mysql_migration_and_model_ddl_types_indexes_and_foreign_keys():
         CreateTable(Entry.__table__).compile(dialect=dialect)
     )
     entry_index = next(
-        index for index in Entry.__table__.indexes
+        index
+        for index in Entry.__table__.indexes
         if index.name == "ix_t_portfolio_transaction_transfer_id"
     )
     assert str(CreateIndex(entry_index).compile(dialect=dialect)) in migration
