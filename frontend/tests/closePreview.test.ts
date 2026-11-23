@@ -75,7 +75,7 @@ describe('日终预检', () => {
     wrappers.push(wrapper)
     await flushPromises()
     const tabs = wrapper.findAll('[role="tab"]')
-    expect(tabs).toHaveLength(6)
+    expect(tabs).toHaveLength(7)
     expect(wrapper.find('input[name="symbol"]').exists()).toBe(false)
     expect(tabs[5]!.text()).toBe('日终预检')
     await tabs[5]!.trigger('click')

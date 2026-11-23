@@ -628,6 +628,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/portfolio/close-readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Portfolio Close Readiness */
+        post: operations["portfolio_close_readiness_api_v1_portfolio_close_readiness_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/portfolio/valuation": {
         parameters: {
             query?: never;
@@ -2556,6 +2573,218 @@ export interface components {
             name: string;
             /** Is Active */
             is_active: boolean;
+        };
+        /** PortfolioCloseAccount */
+        PortfolioCloseAccount: {
+            account: components["schemas"]["PortfolioAccount"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "REPLAYED" | "LEDGER_INVALID";
+            /** Error Code */
+            error_code?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /** Cash Balance */
+            cash_balance?: string | null;
+            /** Total Cost */
+            total_cost?: string | null;
+            /**
+             * Included Entry Count
+             * @default 0
+             */
+            included_entry_count: number;
+            /**
+             * Reversed Entry Count
+             * @default 0
+             */
+            reversed_entry_count: number;
+            /**
+             * Excluded Late Entry Count
+             * @default 0
+             */
+            excluded_late_entry_count: number;
+            /**
+             * Recorded Split Count
+             * @default 0
+             */
+            recorded_split_count: number;
+            /** Audit Sha256 */
+            audit_sha256?: string | null;
+            /** Positions */
+            positions?: components["schemas"]["PortfolioClosePosition"][];
+        };
+        /** PortfolioCloseBlocker */
+        PortfolioCloseBlocker: {
+            /** Code */
+            code: string;
+            /** Reason */
+            reason: string;
+            /** Account Id */
+            account_id?: string | null;
+            /** Security Id */
+            security_id?: string | null;
+        };
+        /** PortfolioCloseFx */
+        PortfolioCloseFx: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "NOT_REQUIRED" | "ARCHIVED_REFERENCE" | "MISSING";
+            /** Required Currencies */
+            required_currencies?: string[];
+            batch?: components["schemas"]["FxBatchDTO"] | null;
+            /**
+             * Policy
+             * @default UTC_DATE_7D_KNOWN_AT
+             * @constant
+             */
+            policy: "UTC_DATE_7D_KNOWN_AT";
+        };
+        /** PortfolioClosePosition */
+        PortfolioClosePosition: {
+            /** Security Id */
+            security_id: string;
+            /** Symbol */
+            symbol: string;
+            /** Name */
+            name: string;
+            /** Currency */
+            currency: string;
+            /** Quantity */
+            quantity: string;
+            /** Total Cost */
+            total_cost: string;
+        };
+        /** PortfolioCloseRequest */
+        PortfolioCloseRequest: {
+            /**
+             * Cutoff
+             * Format: date-time
+             */
+            cutoff: string;
+            /**
+             * View
+             * @default RECORDED
+             * @enum {string}
+             */
+            view: "RECORDED" | "RESTATED";
+            /** Known At */
+            known_at?: string | null;
+            /**
+             * Base Currency
+             * @default CNY
+             * @enum {string}
+             */
+            base_currency: "CNY" | "HKD" | "USD";
+        };
+        /** PortfolioCloseResponse */
+        PortfolioCloseResponse: {
+            /**
+             * Cutoff
+             * Format: date-time
+             */
+            cutoff: string;
+            /**
+             * Known At
+             * Format: date-time
+             */
+            known_at: string;
+            /**
+             * View
+             * @enum {string}
+             */
+            view: "RECORDED" | "RESTATED";
+            /**
+             * Base Currency
+             * @enum {string}
+             */
+            base_currency: "CNY" | "HKD" | "USD";
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "EMPTY" | "INCOMPLETE" | "DATA_OBSERVED";
+            /** Data Complete */
+            data_complete: boolean;
+            /** Accounts */
+            accounts: components["schemas"]["PortfolioCloseAccount"][];
+            /** Securities */
+            securities: components["schemas"]["PortfolioCloseSecurity"][];
+            /** Excluded Account Count */
+            excluded_account_count: number;
+            /** Total Securities */
+            total_securities: number;
+            /** Checked Securities */
+            checked_securities: number;
+            /**
+             * Security Limit
+             * @default 10
+             */
+            security_limit: number;
+            fx: components["schemas"]["PortfolioCloseFx"];
+            /** Blockers */
+            blockers: components["schemas"]["PortfolioCloseBlocker"][];
+            /** Input Sha256 */
+            input_sha256: string;
+            /**
+             * Ledger Policy
+             * @default GLOBAL_UTC_CUTOFF
+             * @constant
+             */
+            ledger_policy: "GLOBAL_UTC_CUTOFF";
+            /**
+             * Session Policy
+             * @default MARKET_LOCAL_DATE_AT_CUTOFF
+             * @constant
+             */
+            session_policy: "MARKET_LOCAL_DATE_AT_CUTOFF";
+            /**
+             * Metadata Basis
+             * @default CURRENT_METADATA
+             * @constant
+             */
+            metadata_basis: "CURRENT_METADATA";
+            /**
+             * Observation Only
+             * @default true
+             * @constant
+             */
+            observation_only: true;
+            /**
+             * Formal Snapshot Ready
+             * @default false
+             * @constant
+             */
+            formal_snapshot_ready: false;
+            /** Warnings */
+            warnings?: string[];
+        };
+        /** PortfolioCloseSecurity */
+        PortfolioCloseSecurity: {
+            /** Security Id */
+            security_id: string;
+            /** Symbol */
+            symbol: string;
+            /** Exchange */
+            exchange: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "CHECKED" | "LIMIT_EXCEEDED" | "TIME_BUDGET_EXCEEDED" | "IDENTITY_INVALID";
+            preview?: components["schemas"]["ClosePreviewResponse"] | null;
+            /** Reason */
+            reason?: string | null;
         };
         /** PortfolioEntry */
         PortfolioEntry: {
@@ -6378,6 +6607,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClosePreviewResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    portfolio_close_readiness_api_v1_portfolio_close_readiness_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortfolioCloseRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioCloseResponse"];
                 };
             };
             /** @description Unauthorized */
