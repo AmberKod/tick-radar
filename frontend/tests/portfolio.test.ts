@@ -49,6 +49,17 @@ describe('资产组合账本', () => {
     expect(api.getSummary).toHaveBeenCalledWith('a', expect.anything())
     expect(wrapper.text()).toContain('100'); wrapper.unmount()
   })
+  it('拆并股payload验证比例边界、证券与来源备注，并清零所有现金和成交字段', () => {
+    const base = { ...newDraft(), kind: 'SPLIT' as const, split_new_shares: '4', split_old_shares: '1', note: '来源：发行人公告', quantity: '9', price: '8', amount: '7', fee: '6', tax: '5' }
+    expect(entryPayload(base, security, account, 'split')).toMatchObject({ kind: 'SPLIT', security_id: 'security', split_new_shares: '4', split_old_shares: '1', quantity: '0', price: '0', amount: '0', fee: '0', tax: '0', note: '来源：发行人公告' })
+    expect(() => entryPayload({ ...base, split_new_shares: '0' }, security, account, 'r')).toThrow('非零整数')
+    expect(() => entryPayload({ ...base, split_old_shares: '1000000000' }, security, account, 'r')).toThrow('非零整数')
+    expect(() => entryPayload({ ...base, split_new_shares: '01' }, security, account, 'r')).toThrow('非零整数')
+    expect(() => entryPayload({ ...base, split_new_shares: '1', split_old_shares: '1' }, security, account, 'r')).toThrow('不能相等')
+    expect(() => entryPayload({ ...base, note: '  ' }, security, account, 'r')).toThrow('来源备注')
+    expect(() => entryPayload(base, null, account, 'r')).toThrow('选择证券')
+    expect(() => entryPayload(base, { ...security, status: 'INACTIVE' }, account, 'r')).toThrow('有效证券')
+  })
   it('入出金与独立费用保持十进制字符串，时区不依赖系统', () => {
     for (const kind of ['DEPOSIT', 'WITHDRAWAL', 'FEE'] as const) {
       const body = entryPayload({ ...newDraft(), kind, amount: '123.12345678', occurred_at: '2026-01-01T12:30', fee: '99' }, null, account, 'same')
@@ -73,6 +84,49 @@ describe('资产组合账本', () => {
     expect(submit.mock.calls[0]![0]).toEqual(submit.mock.calls[1]![0])
     await wrapper.get('[aria-label="金额"]').setValue('101'); await wrapper.get('form').trigger('submit'); await flushPromises()
     expect(submit.mock.calls[2]![0].request_id).not.toBe(submit.mock.calls[0]![0].request_id); wrapper.unmount()
+  })
+  it('切换拆并股表单时仅提交当前类型字段，隐藏草稿值不泄漏', async () => {
+    const submit = vi.fn().mockResolvedValue(false)
+    const wrapper = mount(EntryForm, { props: { account, busy: false, submit }, global: { stubs: { SecuritySearch: searchStub } } })
+    await wrapper.get('[aria-label="金额"]').setValue('100')
+    await wrapper.get('[aria-label="流水类型"]').setValue('SPLIT')
+    expect(wrapper.find('[aria-label="金额"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="手续费"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('新股数'); expect(wrapper.text()).toContain('旧股数')
+    wrapper.findComponent(searchStub).vm.$emit('select', security)
+    await wrapper.get('[aria-label="新股数"]').setValue('4')
+    await wrapper.get('[aria-label="旧股数"]').setValue('1')
+    await wrapper.get('[aria-label="备注"]').setValue('来源：公告')
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    const splitPayload = submit.mock.calls[0]![0]
+    expect(splitPayload).toMatchObject({ kind: 'SPLIT', split_new_shares: '4', split_old_shares: '1', quantity: '0', amount: '0', note: '来源：公告' })
+    expect(splitPayload).not.toHaveProperty('null')
+    await wrapper.get('[aria-label="流水类型"]').setValue('DEPOSIT')
+    await wrapper.get('[aria-label="金额"]').setValue('25')
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(submit.mock.calls[1]![0]).toMatchObject({ kind: 'DEPOSIT', amount: '25', security_id: null })
+    expect(submit.mock.calls[1]![0]).not.toHaveProperty('split_new_shares')
+    expect(submit.mock.calls[1]![0]).not.toHaveProperty('split_old_shares')
+    wrapper.unmount()
+  })
+  it('流水展示拆并股正反向比例和精度，普通成交仍展示成交数量价格', () => {
+    const split: PortfolioEntry = { ...entry, kind: 'SPLIT', quantity: '2.50000000', split_new_shares: '1', split_old_shares: '10', split_quantity_step: '0.00000001' }
+    const reversal: PortfolioEntry = { ...entry, kind: 'REVERSAL', quantity: '2.50000000', split_new_shares: '1', split_old_shares: '10', split_quantity_step: '0.00000001', reversal_of_id: 'split-id' }
+    const trade: PortfolioEntry = { ...entry, kind: 'BUY', quantity: '0.5', price: '12.34' }
+    const wrapper = mount(LedgerPanel, { props: { ledger: { items: [split, reversal, trade], total: 3, page: 1, page_size: 20 }, busy: false, reverse: vi.fn() } })
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows[0]!.findAll('td')[2]!.text()).toContain('1 / 10（新股 / 旧股）')
+    expect(rows[0]!.findAll('td')[2]!.text()).toContain('数量精度 0.00000001股')
+    expect(rows[0]!.findAll('td')[2]!.text()).toContain('比例调整')
+    expect(rows[0]!.findAll('td')[2]!.text()).not.toContain('2.5')
+    expect(rows[1]!.findAll('td')[2]!.text()).toContain('1 / 10（新股 / 旧股）')
+    const cnSplit = { ...split, split_quantity_step: '1.00000000' }
+    const cnWrapper = mount(LedgerPanel, { props: { ledger: { items: [cnSplit], total: 1, page: 1, page_size: 20 }, busy: false, reverse: vi.fn() } })
+    expect(cnWrapper.get('tbody tr').findAll('td')[2]!.text()).toContain('比例调整')
+    expect(cnWrapper.get('tbody tr').findAll('td')[2]!.text()).toContain('数量精度 1股')
+    cnWrapper.unmount()
+    expect(rows[2]!.findAll('td')[2]!.text()).toContain('12.34')
+    wrapper.unmount()
   })
   it('冲正必须理由和明确确认，失败保留原流水、理由与key', async () => {
     const reverse = vi.fn().mockResolvedValue(false)

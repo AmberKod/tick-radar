@@ -2571,7 +2571,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "DEPOSIT" | "WITHDRAWAL" | "BUY" | "SELL" | "DIVIDEND" | "FEE" | "REVERSAL" | "TRANSFER_OUT" | "TRANSFER_IN";
+            kind: "DEPOSIT" | "WITHDRAWAL" | "BUY" | "SELL" | "DIVIDEND" | "FEE" | "REVERSAL" | "TRANSFER_OUT" | "TRANSFER_IN" | "SPLIT";
             /** Transfer Id */
             transfer_id?: string | null;
             /**
@@ -2597,6 +2597,12 @@ export interface components {
             fee: string;
             /** Tax */
             tax: string;
+            /** Split New Shares */
+            split_new_shares?: string | null;
+            /** Split Old Shares */
+            split_old_shares?: string | null;
+            /** Split Quantity Step */
+            split_quantity_step?: string | null;
             /** Gross Amount */
             gross_amount: string;
             /** Cash Delta */
@@ -2629,7 +2635,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "DEPOSIT" | "WITHDRAWAL" | "BUY" | "SELL" | "DIVIDEND" | "FEE";
+            kind: "DEPOSIT" | "WITHDRAWAL" | "BUY" | "SELL" | "DIVIDEND" | "FEE" | "SPLIT";
             /**
              * Occurred At
              * Format: date-time
@@ -2662,6 +2668,10 @@ export interface components {
              * @default 0.00000000
              */
             tax: string;
+            /** Split New Shares */
+            split_new_shares?: string | null;
+            /** Split Old Shares */
+            split_old_shares?: string | null;
             /**
              * Note
              * @default
