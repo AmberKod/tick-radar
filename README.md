@@ -178,6 +178,18 @@ SSE 使用 `fetch` 流和内存 Token 请求头，连接及重连先发送最新
 
 正式跨市场日终快照仍需目标日最终收市价、逐市场会话与沿用价格口径、历史账本重放/纠错版本、公司行为及相应历史存储许可；本批不启动自动日终调度。
 
+## 双时间原币历史账本
+
+资产组合页选择“历史账本”，选择账户（包括停用账户）、北京时间业务截止与历史视图，点击“查询历史账本”。此查询只重放原币现金、持仓数量和成本，不请求历史或当前市场价，不计算历史NAV；账户名、证券名和启停状态明确采用当前资料。
+
+- 鉴权只读`POST /api/v1/portfolio/accounts/{account_id}/as-of`接收`cutoff`、`view`和可选`known_at`，所有输入时点必须带时区且不在未来；知悉截止不得早于业务截止。无新迁移，数据库仍为`0010`。
+- `RECORDED`默认知悉截止等于业务截止，只纳入当时已录入的原始业务；可另设知悉截止，查询“对同一业务截止，在另一知悉时点已掌握什么”。业务日期早但录入更晚的补录不会混入原窗口。已有流水后来变为REVERSED时，仍按冲正的发生和录入时点恢复此前有效状态，不直接沿用当前status抹去历史。
+- `RESTATED`按当前已知的最新补录与纠错重述业务截止前账本；不接受`known_at`，响应明确返回本次查询的实际知悉时间。冲正只撤销原事实，不作为另一笔相反市场成交重放；缺失或冲突的审计关联、历史透支或超卖均拒绝生成，返回明确业务错误。
+- 重放沿用80位Decimal、八位HALF_EVEN和移动平均成本，显示纳入记录、纠错排除、晚录排除数量及SHA256审计摘要。未进入知悉窗口的后续冲正不改变旧窗口事实摘要。查询不改流水、现金流水、账户版本或持仓投影，也不回写观察快照。
+- 页面时间输入固定解释为北京时间，业务/知悉/核对三时点分别展示；变更账户、时点或视图会清除旧结果并使迟到请求失效。退出访问会清除私密查询条件和结果。
+
+2026-11-23验收：完整后端830/前端175项与Ruff/ESLint/类型/生产构建通过；独立Fraction参考250场景、2000时间窗口查询和26158条纳入事实检查通过，输入未修改。真实MySQL顺序录入、晚补录、冲正及指定知悉窗口的7次查询均通过，查询前后四张账本表摘要一致；API重建后3次查询、审计摘要及原币账本保持一致。真实浏览器北京时间含秒输入、最新纠错结果、1440/390布局、退出清空与无新增行情请求通过，页面错误0。证据：`artifacts/backend-asof-tests.xml`、`frontend-asof-tests.json`、`asof-domain-reference.json`、`asof-api.json`、`asof-browser.json`和`asof-1440.png`/`asof-390.png`；独立脚本位于外层`market-probe/scripts/verify_asof*`。
+
 ## 观察预警与站内通知
 
 打开 `http://127.0.0.1:18180/alerts`，验证Token后在“预警规则”新建规则、搜索证券，明确填写触发阈值、重置阈值和冷却秒数。默认停用，勾选“启用规则”后由Worker评估；支持价格上穿/下穿、日涨跌幅高于/低于四种规则，暂无指标交叉、窗口波动或持仓回撤规则；交易日尾盘提醒由独立配置与任务执行。
@@ -204,7 +216,9 @@ SSE 使用 `fetch` 流和内存 Token 请求头，连接及重连先发送最新
 - 今日预览仅读服务端当日判断，不接受客户端时间、不写执行记录或通知。管理接口全部鉴权，更新和删除带版本，409冲突保留表单草稿。
 - Worker独立运行`schedule_reminder`，不依赖行情观察开关；`TR_SCHEDULE_REMINDERS_ENABLED`控制扫描，`TR_SCHEDULE_SCAN_INTERVAL_SECONDS`默认5秒。开启扫描不自动创建或启用配置，API不注册定时调度。
 
-2026-11-23验收：后端660项、前端133项、规范/类型检查与构建通过（后端仅测试客户端依赖弃用警告1条）。独立领域时序6046例零差异；真实MySQL合成时钟7组均回滚，验证窗口内入队/同slot跨版本防重/边界错过/新启用不追溯/迟到投递EXPIRED/周末假日与覆盖外跳过。另用真实MySQL两个事务验证先建立旧快照、后等待行锁仍只一条执行记录与Outbox；本轮记录清理。真实时钟页面14项、桌面1440/手机390布局通过；API独立重建停用配置完整保留；资产11项、SSE7项回归通过。迁移`0007`，迁移前加密恢复点`20261123T002759_819381Z.trbk`认证通过。证据：`artifacts/backend-schedules-tests.xml`、`frontend-schedules-tests.json`、`schedule-domain-reference.json`、`schedules-mysql.json`、`schedule-concurrency.json`、`schedules-browser.json`、`schedule-persistence.json`与`schedules-1440.png`/`schedules-390.png`。**下午真实到点送达尚未验收**；合成时钟只用于领域/数据库验证，未修改服务端系统时钟，未预置启用用户计划。
+2026-11-23验收：后端660项、前端133项、规范/类型检查与构建通过（后端仅测试客户端依赖弃用警告1条）。独立领域时序6046例零差异；真实MySQL合成时钟7组均回滚，验证窗口内入队/同slot跨版本防重/边界错过/新启用不追溯/迟到投递EXPIRED/周末假日与覆盖外跳过。另用真实MySQL两个事务验证先建立旧快照、后等待行锁仍只一条执行记录与Outbox；本轮记录清理。真实时钟页面14项、桌面1440/手机390布局通过；API独立重建停用配置完整保留；资产11项、SSE7项回归通过。迁移`0007`，迁移前加密恢复点`20261123T002759_819381Z.trbk`认证通过。证据：`artifacts/backend-schedules-tests.xml`、`frontend-schedules-tests.json`、`schedule-domain-reference.json`、`schedules-mysql.json`、`schedule-concurrency.json`、`schedules-browser.json`、`schedule-persistence.json`与`schedules-1440.png`/`schedules-390.png`。合成时钟只用于领域/数据库验证，未修改服务端系统时钟，未预置启用用户计划；下午真实到点证据见下段。
+
+2026-11-23真实到点补验：13:41:44创建本轮唯一SSE QA计划，14:00计划由自然运行的Worker在14:00:00.709920建立执行记录，14:00:00.719211写Outbox，14:00:02.306864站内投递成功；首次投递且run/Outbox/delivery/inbox各一条，后续至少6秒复核无新增。浏览器收件箱和1440/390截图通过，页面错误0。Worker在整个触发窗口连续运行，没有人工调用评估函数或修改时钟。后台观察进程未持续产出报告，主任务在14:01接手读取数据库持久化时间戳并完成唯一性、页面与清理复核；不是逐毫秒客户端观测。测试配置已停用、归档并按已知ID精确清理，用户基线不变。此证据仅覆盖当日单次SSE→IN_APP，不代表外部渠道或长期送达率。证据：`artifacts/schedule-live-20261123.json`及同名前缀pending/inbox的1440/390截图；独立脚本`../market-probe/scripts/verify_schedule_live.cjs`。
 
 ## 迁移与接口契约
 
@@ -287,7 +301,7 @@ npm --prefix frontend run test
 npm --prefix frontend run build
 ```
 
-最新验证（2026-11-23）：含备份可选依赖时后端 823 项、前端 163 项测试通过，Ruff、ESLint、类型检查、生产构建和 pip check 通过。真实浏览器 9 项检查通过、页面运行错误 0，覆盖匿名查询、首次验证后保留报价、快捷加自选、美股交易所手选、四市场筛选、可读时间、自选页报价、退出与 Token 不落浏览器存储；桌面与 390px 布局已复验。既有业务证据位于忽略的 `artifacts/backend-market-tests.xml`、`frontend-market-tests.json`、`market-browser-validation.json`。本批日历验收 6 项通过、SSE 7 项回归通过，页面错误均为 0；最终测试与日历证据为 `backend-calendar-tests.xml`、`frontend-calendar-tests.json`、`market-calendar-validation.json`，含容器内午休、半日市、DST 和覆盖外 UNKNOWN 核验。
+最新验证（2026-11-23）：含备份可选依赖时后端 830 项、前端 175 项测试通过，Ruff、ESLint、类型检查、生产构建和 pip check 通过。真实浏览器 9 项检查通过、页面运行错误 0，覆盖匿名查询、首次验证后保留报价、快捷加自选、美股交易所手选、四市场筛选、可读时间、自选页报价、退出与 Token 不落浏览器存储；桌面与 390px 布局已复验。既有业务证据位于忽略的 `artifacts/backend-market-tests.xml`、`frontend-market-tests.json`、`market-browser-validation.json`。本批日历验收 6 项通过、SSE 7 项回归通过，页面错误均为 0；最终测试与日历证据为 `backend-calendar-tests.xml`、`frontend-calendar-tests.json`、`market-calendar-validation.json`，含容器内午休、半日市、DST 和覆盖外 UNKNOWN 核验。
 
 真实 Docker 链路也已通过：独立镜像构建、MySQL 8.4.13 迁移至 `0003`、Redis 心跳及实例锁、Nginx 静态页面与 API 代理。Nginx 使用 Docker DNS 动态解析 API 容器地址，API 独立重建后代理恢复已实测。关闭浏览器后的 35 秒无行情 HTTP 请求窗口中，两个自选的采集时间继续推进，采集任务为 success；证据为 `artifacts/market-worker-validation.json`。并发创建重复分组仅一次成功；不同分组并发写入序号连续；MySQL 重启后自选及备注保留。重复 Worker 被拒绝；Worker 停止时 API 仍为 200 并标记 `degraded/stale`，Redis 不可读时 Worker 为 `unknown`，恢复后整体 `healthy`。合成验证记录已清理。
 
