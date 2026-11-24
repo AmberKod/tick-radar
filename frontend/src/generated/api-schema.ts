@@ -1113,6 +1113,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/notifications/channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Channels */
+        get: operations["channels_api_v1_notifications_channels_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications/outbox": {
         parameters: {
             query?: never;
@@ -1214,7 +1231,7 @@ export interface components {
              * Rule Type
              * @enum {string}
              */
-            rule_type: "PRICE_CROSS_UP" | "PRICE_CROSS_DOWN" | "DAY_CHANGE_ABOVE" | "DAY_CHANGE_BELOW";
+            rule_type: "PRICE_CROSS_UP" | "PRICE_CROSS_DOWN" | "DAY_CHANGE_ABOVE" | "DAY_CHANGE_BELOW" | "POSITION_PNL_ABOVE" | "POSITION_PNL_BELOW";
             /**
              * Mode
              * @enum {string}
@@ -1227,6 +1244,7 @@ export interface components {
             /** Reason */
             reason: string;
             quote: components["schemas"]["QuoteDTO"];
+            position: components["schemas"]["AlertPositionSnapshot"] | null;
             /**
              * Created At
              * Format: date-time
@@ -1234,6 +1252,20 @@ export interface components {
             created_at: string;
             /** Outbox Id */
             outbox_id: string | null;
+        };
+        /**
+         * AlertPositionSnapshot
+         * @description 触发时的持仓成本摘要；金额为账户原币十进制字符串。
+         */
+        AlertPositionSnapshot: {
+            /** Account Id */
+            account_id: string;
+            /** Quantity */
+            quantity: string;
+            /** Total Cost */
+            total_cost: string;
+            /** Average Cost */
+            average_cost: string;
         };
         /** AlertPreviewResponse */
         AlertPreviewResponse: {
@@ -1250,6 +1282,7 @@ export interface components {
             /** Reason */
             reason: string;
             quote: components["schemas"]["QuoteDTO"] | null;
+            position: components["schemas"]["AlertPositionSnapshot"] | null;
             state_before: components["schemas"]["AlertStateResponse"];
             state_after: components["schemas"]["AlertStateResponse"];
             /**
@@ -1273,11 +1306,13 @@ export interface components {
              * Format: uuid
              */
             security_id: string;
+            /** Account Id */
+            account_id?: string | null;
             /**
              * Rule Type
              * @enum {string}
              */
-            rule_type: "PRICE_CROSS_UP" | "PRICE_CROSS_DOWN" | "DAY_CHANGE_ABOVE" | "DAY_CHANGE_BELOW";
+            rule_type: "PRICE_CROSS_UP" | "PRICE_CROSS_DOWN" | "DAY_CHANGE_ABOVE" | "DAY_CHANGE_BELOW" | "POSITION_PNL_ABOVE" | "POSITION_PNL_BELOW";
             /**
              * Mode
              * @default OBSERVATION
@@ -1307,6 +1342,8 @@ export interface components {
             name: string;
             /** Security Id */
             security_id: string;
+            /** Account Id */
+            account_id: string | null;
             /** Symbol */
             symbol: string;
             /** Security Name */
@@ -1315,7 +1352,7 @@ export interface components {
              * Rule Type
              * @enum {string}
              */
-            rule_type: "PRICE_CROSS_UP" | "PRICE_CROSS_DOWN" | "DAY_CHANGE_ABOVE" | "DAY_CHANGE_BELOW";
+            rule_type: "PRICE_CROSS_UP" | "PRICE_CROSS_DOWN" | "DAY_CHANGE_ABOVE" | "DAY_CHANGE_BELOW" | "POSITION_PNL_ABOVE" | "POSITION_PNL_BELOW";
             /**
              * Mode
              * @enum {string}
@@ -1352,11 +1389,13 @@ export interface components {
              * Format: uuid
              */
             security_id: string;
+            /** Account Id */
+            account_id?: string | null;
             /**
              * Rule Type
              * @enum {string}
              */
-            rule_type: "PRICE_CROSS_UP" | "PRICE_CROSS_DOWN" | "DAY_CHANGE_ABOVE" | "DAY_CHANGE_BELOW";
+            rule_type: "PRICE_CROSS_UP" | "PRICE_CROSS_DOWN" | "DAY_CHANGE_ABOVE" | "DAY_CHANGE_BELOW" | "POSITION_PNL_ABOVE" | "POSITION_PNL_BELOW";
             /**
              * Mode
              * @default OBSERVATION
@@ -2434,6 +2473,24 @@ export interface components {
             /** Modules */
             modules: components["schemas"]["ModuleInfo"][];
         };
+        /** NotificationChannel */
+        NotificationChannel: {
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "IN_APP" | "FEISHU" | "BARK" | "TELEGRAM";
+            /** Configured */
+            configured: boolean;
+        };
+        /**
+         * NotificationChannels
+         * @description 各渠道是否已配置凭据；不返回地址或凭据。
+         */
+        NotificationChannels: {
+            /** Items */
+            items: components["schemas"]["NotificationChannel"][];
+        };
         /** NotificationDelivery */
         NotificationDelivery: {
             /** Id */
@@ -2505,9 +2562,9 @@ export interface components {
             event_id: string;
             /**
              * Channel
-             * @constant
+             * @enum {string}
              */
-            channel: "IN_APP";
+            channel: "IN_APP" | "FEISHU" | "BARK" | "TELEGRAM";
             /** Title */
             title: string;
             /** Body */
@@ -9394,12 +9451,78 @@ export interface operations {
             };
         };
     };
+    channels_api_v1_notifications_channels_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationChannels"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     outbox_api_v1_notifications_outbox_get: {
         parameters: {
             query?: {
                 page?: number;
                 page_size?: number;
                 status?: ("PENDING" | "RETRY" | "SENT" | "DEAD" | "EXPIRED") | null;
+                channel?: ("IN_APP" | "FEISHU" | "BARK" | "TELEGRAM") | null;
             };
             header?: never;
             path?: never;

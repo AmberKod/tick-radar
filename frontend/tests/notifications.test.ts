@@ -1,15 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useAuthStore } from '../src/modules/auth'
 import { useNotifications, canRetry } from '../src/modules/notifications/composables/useNotifications'
+import NotificationsPanel from '../src/modules/notifications/components/NotificationsPanel.vue'
 import * as api from '../src/modules/notifications/api'
 import { ApiError } from '../src/shared/api/client'
-import type { NotificationOutbox, NotificationDeliveryList } from '../src/modules/notifications/types'
-vi.mock('../src/modules/notifications/api', () => ({ getInbox: vi.fn(), getOutbox: vi.fn(), markRead: vi.fn(), markAllRead: vi.fn(), getDeliveries: vi.fn(), retryOutbox: vi.fn(), testNotification: vi.fn() }))
-const queue = { id: 'o1', event_id: 'e1', channel: 'IN_APP', title: '站内通知测试', body: '投递测试', status: 'RETRY', attempts: 1, max_attempts: 5, next_attempt_at: '', created_at: '', sent_at: null, last_error: null } as NotificationOutbox
-beforeEach(() => { setActivePinia(createPinia()); useAuthStore().authenticated = true; vi.resetAllMocks(); vi.mocked(api.getInbox).mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20, unread_count: 0 }); vi.mocked(api.getOutbox).mockResolvedValue({ items: [queue], total: 1, page: 1, page_size: 20 }) })
+import type { NotificationOutbox, NotificationDeliveryList, NotificationChannels } from '../src/modules/notifications/types'
+vi.mock('../src/modules/notifications/api', () => ({ getInbox: vi.fn(), getOutbox: vi.fn(), markRead: vi.fn(), markAllRead: vi.fn(), getDeliveries: vi.fn(), retryOutbox: vi.fn(), testNotification: vi.fn(), getChannels: vi.fn() }))
+const queue = { id: 'o1', event_id: 'e1', channel: 'IN_APP', title: '通知投递测试', body: '投递测试', status: 'RETRY', attempts: 1, max_attempts: 5, next_attempt_at: '', created_at: '', sent_at: null, last_error: null } as NotificationOutbox
+const channelStatus = { items: [{ channel: 'IN_APP', configured: true }, { channel: 'FEISHU', configured: true }, { channel: 'BARK', configured: false }, { channel: 'TELEGRAM', configured: false }] } as NotificationChannels
+beforeEach(() => { setActivePinia(createPinia()); useAuthStore().authenticated = true; vi.resetAllMocks(); vi.mocked(api.getInbox).mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20, unread_count: 0 }); vi.mocked(api.getOutbox).mockResolvedValue({ items: [queue], total: 1, page: 1, page_size: 20 }); vi.mocked(api.getChannels).mockResolvedValue(channelStatus) })
 function setup() { let notifications!: ReturnType<typeof useNotifications>; const wrapper = mount(defineComponent({ setup() { notifications = useNotifications(); return () => null } })); return { notifications, wrapper } }
 describe('站内通知', () => {
   it('请求适配器使用规定路径且已读与重试无请求体', async () => {
@@ -50,6 +52,25 @@ describe('站内通知', () => {
     let list!: (value: Awaited<ReturnType<typeof api.getOutbox>>) => void
     vi.mocked(api.getOutbox).mockImplementationOnce(() => new Promise(done => { list = done }))
     const refresh = notifications.refresh(); useAuthStore().logout(); list({ items: [queue], total: 1, page: 1, page_size: 20 }); await refresh
-    expect(notifications.outbox.value).toBeNull(); expect(notifications.inbox.value).toBeNull(); expect(notifications.selected.value).toBe(''); wrapper.unmount()
+    expect(notifications.outbox.value).toBeNull(); expect(notifications.inbox.value).toBeNull(); expect(notifications.channels.value).toBeNull(); expect(notifications.selected.value).toBe(''); wrapper.unmount()
+  })
+  it('渠道筛选进入请求地址，状态接口不带凭据参数', async () => {
+    const adapter = await vi.importActual<typeof api>('../src/modules/notifications/api')
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}', { status: 200 }))
+    await adapter.getOutbox(2, 'DEAD', 'FEISHU'); expect(fetcher.mock.calls[0]![0]).toContain('/notifications/outbox?page=2&page_size=20&status=DEAD&channel=FEISHU')
+    await adapter.getOutbox(1, '', ''); expect(String(fetcher.mock.calls[1]![0])).not.toContain('channel=')
+    await adapter.getChannels(); expect(String(fetcher.mock.calls[2]![0])).toMatch(/\/notifications\/channels$/)
+    fetcher.mockRestore()
+  })
+  it('面板显示各渠道配置状态和投递渠道，按渠道筛选会重新读取', async () => {
+    vi.mocked(api.getOutbox).mockResolvedValue({ items: [queue, { ...queue, id: 'o2', channel: 'FEISHU', status: 'DEAD', last_error: 'FEISHU_HTTP_200_CODE_19021' }], total: 2, page: 1, page_size: 20 })
+    const panel = mount(NotificationsPanel); await flushPromises()
+    const state = panel.get('[data-testid="notification-channels"]').text()
+    expect(state).toContain('站内 已配置'); expect(state).toContain('飞书 已配置'); expect(state).toContain('Bark 未配置'); expect(state).toContain('Telegram 未配置')
+    expect(panel.get('[data-testid="notification-test"]').text()).toBe('发送测试通知')
+    await panel.findAll('button').find(button => button.text() === '投递状态')!.trigger('click')
+    expect(panel.text()).toContain('渠道：飞书'); expect(panel.text()).toContain('渠道：站内'); expect(panel.text()).toContain('FEISHU_HTTP_200_CODE_19021')
+    await panel.get('[aria-label="投递渠道筛选"]').setValue('FEISHU'); await flushPromises()
+    expect(vi.mocked(api.getOutbox).mock.calls.at(-1)!.slice(0, 3)).toEqual([1, '', 'FEISHU']); panel.unmount()
   })
 })
