@@ -1,12 +1,22 @@
 from functools import partial
 
-from cross_market.apps.worker.alert_tasks import alert_engine, notification_dispatcher
+from cross_market.apps.worker.alert_tasks import (
+    alert_engine,
+    notification_channel_dispatcher,
+    notification_dispatcher,
+)
 from cross_market.apps.worker.quote_collector import quote_collector
 from cross_market.apps.worker.schedule_tasks import schedule_reminder
 
 
 def registered_tasks(
-    *, session_factory=None, list_targets=None, quote_service=None, settings=None, calendar=None
+    *,
+    session_factory=None,
+    list_targets=None,
+    quote_service=None,
+    settings=None,
+    calendar=None,
+    channel_sender=None,
 ) -> tuple:
     if session_factory is None:
         return ()
@@ -33,5 +43,14 @@ def registered_tasks(
     if calendar is not None and getattr(settings, "schedule_reminders_enabled", True):
         tasks.append(
             partial(schedule_reminder, session_factory=session_factory, calendar=calendar)
+        )
+    # 仅在配置了外部渠道凭据时注册；未配置时系统只有站内通知。
+    if channel_sender is not None and getattr(settings, "notification_channels", ()):
+        tasks.append(
+            partial(
+                notification_channel_dispatcher,
+                session_factory=session_factory,
+                sender=channel_sender,
+            )
         )
     return tuple(tasks)

@@ -1,7 +1,11 @@
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
 
-from cross_market.modules.alerts.application.evaluation import evaluate_quote
+from cross_market.modules.alerts.application.evaluation import (
+    evaluate_quote,
+    position_snapshot,
+    rule_position,
+)
 from cross_market.modules.alerts.application.schemas import (
     AlertEventPage,
     AlertEventResponse,
@@ -12,6 +16,7 @@ from cross_market.modules.alerts.application.schemas import (
 from cross_market.modules.alerts.domain.engine import State, clear_baseline
 from cross_market.modules.alerts.infrastructure import repository as repo
 from cross_market.modules.alerts.infrastructure.models import AlertRule, AlertRuleState
+from cross_market.modules.portfolio.application.accounts import get_account
 from cross_market.modules.securities.application.service import get_securities, get_security
 from cross_market.shared.exceptions import AppError
 
@@ -19,6 +24,15 @@ from cross_market.shared.exceptions import AppError
 def verify_mode(body):
     if body.mode == "REALTIME" and body.enabled:
         raise AppError(422, "REALTIME_NOT_VERIFIED", "来源时效未经验证，不能启用实时提醒")
+
+
+async def verify_account(session, body, security):
+    """持仓盈亏规则要求账户存在且记账币种与证券一致；不要求当前已有持仓。"""
+    if body.account_id is None:
+        return
+    owner = await get_account(session, body.account_id)
+    if owner.currency != security.currency:
+        raise AppError(422, "ALERT_ACCOUNT_CURRENCY_MISMATCH", "账户币种与证券币种不一致")
 
 
 async def serialize_rule(session, row, *, security=None):
@@ -55,6 +69,7 @@ async def create_rule(session, body):
     security = await get_security(session, body.security_id)
     if security.status != "ACTIVE":
         raise AppError(422, "SECURITY_INACTIVE", "证券已停用，不能创建观察规则")
+    await verify_account(session, body, security)
     row = AlertRule(**body.model_dump())
     session.add(row)
     await session.flush()
@@ -79,6 +94,7 @@ async def update_rule(session, rule_id, body):
     security = await get_security(session, body.security_id)
     if body.enabled and security.status != "ACTIVE":
         raise AppError(422, "SECURITY_INACTIVE", "证券已停用，不能启用观察规则")
+    await verify_account(session, body, security)
     now = datetime.now(UTC)
     await repo.versioned_change(
         session, row, body.version, {**body.model_dump(exclude={"version"}), "updated_at": now}
@@ -132,7 +148,8 @@ async def preview_rule(session, rule_id, quote_service):
         # 缓存故障只模拟中断基线，不写入状态，也不回退到网络取价。
         pass
     now = datetime.now(UTC)
-    result = evaluate_quote(row, before, quote, security, now)
+    position = await rule_position(session, row)
+    result = evaluate_quote(row, before, quote, security, now, position)
     return AlertPreviewResponse(
         rule_id=row.id,
         eligible=result.eligible,
@@ -141,6 +158,7 @@ async def preview_rule(session, rule_id, quote_service):
         status=result.state.evaluation_status,
         reason=result.state.evaluation_reason,
         quote=quote,
+        position=position_snapshot(row.account_id, position),
         state_before=AlertStateResponse(**asdict(before)),
         state_after=AlertStateResponse(**asdict(result.state)),
     )

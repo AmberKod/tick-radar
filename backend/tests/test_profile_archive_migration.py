@@ -9,6 +9,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
+from migration_filters import later_alert_object
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.dialects import mysql
 from sqlalchemy.schema import CreateTable
@@ -148,7 +149,17 @@ def test_upgrade_archives_only_current_legacy_profile_and_matches_metadata(tmp_p
         )
         assert (
             compare_metadata(
-                MigrationContext.configure(connection, opts={"compare_type": True}), Base.metadata
+                MigrationContext.configure(
+                    connection,
+                    opts={
+                        "compare_type": True,
+                        # 此测试固定验收0012；后续批次的模型不属于该版本。
+                        "include_object": lambda obj, name, kind, reflected, compare_to: (
+                            not later_alert_object(obj, name, kind)
+                        ),
+                    },
+                ),
+                Base.metadata,
             )
             == []
         )

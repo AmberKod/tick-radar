@@ -76,6 +76,11 @@ async def run() -> int:
         client = await resources.enter_async_context(
             httpx.AsyncClient(timeout=5, follow_redirects=False, trust_env=False)
         )
+        channel_sender = None
+        if settings.notification_channels:
+            from cross_market.modules.notifications.infrastructure.channels import ChannelSender
+
+            channel_sender = await resources.enter_async_context(ChannelSender(settings))
         runtime.tasks = registered_tasks(
             session_factory=async_sessionmaker(engine, expire_on_commit=False),
             list_targets=list_collection_targets,
@@ -84,6 +89,7 @@ async def run() -> int:
             ),
             settings=settings,
             calendar=calendar,
+            channel_sender=channel_sender,
         )
         # signal.signal 同时兼容 Windows 和 Unix 主线程入口。
         for sig in (signal.SIGINT, signal.SIGTERM):

@@ -7154,6 +7154,82 @@
         ]
       }
     },
+    "/api/v1/notifications/channels": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Channels",
+        "operationId": "channels_api_v1_notifications_channels_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationChannels"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/notifications/outbox": {
       "get": {
         "tags": [
@@ -7212,6 +7288,28 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "name": "channel",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "IN_APP",
+                    "FEISHU",
+                    "BARK",
+                    "TELEGRAM"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Channel"
             }
           }
         ],
@@ -7607,7 +7705,9 @@
               "PRICE_CROSS_UP",
               "PRICE_CROSS_DOWN",
               "DAY_CHANGE_ABOVE",
-              "DAY_CHANGE_BELOW"
+              "DAY_CHANGE_BELOW",
+              "POSITION_PNL_ABOVE",
+              "POSITION_PNL_BELOW"
             ],
             "title": "Rule Type"
           },
@@ -7633,6 +7733,16 @@
           },
           "quote": {
             "$ref": "#/components/schemas/QuoteDTO"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlertPositionSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "created_at": {
             "type": "string",
@@ -7665,10 +7775,40 @@
           "threshold",
           "reason",
           "quote",
+          "position",
           "created_at",
           "outbox_id"
         ],
         "title": "AlertEventResponse"
+      },
+      "AlertPositionSnapshot": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "total_cost": {
+            "type": "string",
+            "title": "Total Cost"
+          },
+          "average_cost": {
+            "type": "string",
+            "title": "Average Cost"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_id",
+          "quantity",
+          "total_cost",
+          "average_cost"
+        ],
+        "title": "AlertPositionSnapshot",
+        "description": "触发时的持仓成本摘要；金额为账户原币十进制字符串。"
       },
       "AlertPreviewResponse": {
         "properties": {
@@ -7713,6 +7853,16 @@
               }
             ]
           },
+          "position": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlertPositionSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "state_before": {
             "$ref": "#/components/schemas/AlertStateResponse"
           },
@@ -7735,6 +7885,7 @@
           "status",
           "reason",
           "quote",
+          "position",
           "state_before",
           "state_after"
         ],
@@ -7768,13 +7919,27 @@
             "format": "uuid",
             "title": "Security Id"
           },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
           "rule_type": {
             "type": "string",
             "enum": [
               "PRICE_CROSS_UP",
               "PRICE_CROSS_DOWN",
               "DAY_CHANGE_ABOVE",
-              "DAY_CHANGE_BELOW"
+              "DAY_CHANGE_BELOW",
+              "POSITION_PNL_ABOVE",
+              "POSITION_PNL_BELOW"
             ],
             "title": "Rule Type"
           },
@@ -7833,6 +7998,17 @@
             "type": "string",
             "title": "Security Id"
           },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
           "symbol": {
             "type": "string",
             "title": "Symbol"
@@ -7847,7 +8023,9 @@
               "PRICE_CROSS_UP",
               "PRICE_CROSS_DOWN",
               "DAY_CHANGE_ABOVE",
-              "DAY_CHANGE_BELOW"
+              "DAY_CHANGE_BELOW",
+              "POSITION_PNL_ABOVE",
+              "POSITION_PNL_BELOW"
             ],
             "title": "Rule Type"
           },
@@ -7898,6 +8076,7 @@
           "id",
           "name",
           "security_id",
+          "account_id",
           "symbol",
           "security_name",
           "rule_type",
@@ -7926,13 +8105,27 @@
             "format": "uuid",
             "title": "Security Id"
           },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
           "rule_type": {
             "type": "string",
             "enum": [
               "PRICE_CROSS_UP",
               "PRICE_CROSS_DOWN",
               "DAY_CHANGE_ABOVE",
-              "DAY_CHANGE_BELOW"
+              "DAY_CHANGE_BELOW",
+              "POSITION_PNL_ABOVE",
+              "POSITION_PNL_BELOW"
             ],
             "title": "Rule Type"
           },
@@ -10664,6 +10857,47 @@
         ],
         "title": "ModulesResponse"
       },
+      "NotificationChannel": {
+        "properties": {
+          "channel": {
+            "type": "string",
+            "enum": [
+              "IN_APP",
+              "FEISHU",
+              "BARK",
+              "TELEGRAM"
+            ],
+            "title": "Channel"
+          },
+          "configured": {
+            "type": "boolean",
+            "title": "Configured"
+          }
+        },
+        "type": "object",
+        "required": [
+          "channel",
+          "configured"
+        ],
+        "title": "NotificationChannel"
+      },
+      "NotificationChannels": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotificationChannel"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "NotificationChannels",
+        "description": "各渠道是否已配置凭据；不返回地址或凭据。"
+      },
       "NotificationDelivery": {
         "properties": {
           "id": {
@@ -10837,7 +11071,12 @@
           },
           "channel": {
             "type": "string",
-            "const": "IN_APP",
+            "enum": [
+              "IN_APP",
+              "FEISHU",
+              "BARK",
+              "TELEGRAM"
+            ],
             "title": "Channel"
           },
           "title": {

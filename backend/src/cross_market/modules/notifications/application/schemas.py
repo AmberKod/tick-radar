@@ -4,6 +4,18 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, ConfigDict, field_validator
 
 OutboxStatus = Literal["PENDING", "RETRY", "SENT", "DEAD", "EXPIRED"]
+Channel = Literal["IN_APP", "FEISHU", "BARK", "TELEGRAM"]
+
+
+class NotificationChannel(BaseModel):
+    channel: Channel
+    configured: bool
+
+
+class NotificationChannels(BaseModel):
+    """各渠道是否已配置凭据；不返回地址或凭据。"""
+
+    items: list[NotificationChannel]
 
 
 class NotificationMessage(BaseModel):
@@ -30,7 +42,7 @@ class NotificationOutbox(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
     event_id: str
-    channel: Literal["IN_APP"]
+    channel: Channel
     title: str
     body: str
     status: OutboxStatus

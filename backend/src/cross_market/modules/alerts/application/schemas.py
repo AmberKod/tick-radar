@@ -6,10 +6,18 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from cross_market.modules.alerts.domain.engine import UPWARD
 from cross_market.modules.market_data.application.schemas import QuoteDTO
 from cross_market.shared.identifiers import EntityId
 
-RuleType = Literal["PRICE_CROSS_UP", "PRICE_CROSS_DOWN", "DAY_CHANGE_ABOVE", "DAY_CHANGE_BELOW"]
+RuleType = Literal[
+    "PRICE_CROSS_UP",
+    "PRICE_CROSS_DOWN",
+    "DAY_CHANGE_ABOVE",
+    "DAY_CHANGE_BELOW",
+    "POSITION_PNL_ABOVE",
+    "POSITION_PNL_BELOW",
+]
 Mode = Literal["OBSERVATION", "REALTIME"]
 Version = Annotated[int, Field(strict=True, ge=1)]
 
@@ -18,6 +26,7 @@ class AlertRuleCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=80, strict=True)
     security_id: EntityId
+    account_id: EntityId | None = None
     rule_type: RuleType
     mode: Mode = "OBSERVATION"
     threshold: str
@@ -36,6 +45,8 @@ class AlertRuleCreate(BaseModel):
 
     @model_validator(mode="after")
     def thresholds(self):
+        if self.rule_type.startswith("POSITION") != (self.account_id is not None):
+            raise ValueError("持仓盈亏规则必须指定账户，其他规则不能指定账户")
         price = self.rule_type.startswith("PRICE")
         pattern = r"[0-9]{1,16}(?:\.[0-9]{1,8})?" if price else r"-?[0-9]{1,16}(?:\.[0-9]{1,8})?"
         if not all(
@@ -45,7 +56,7 @@ class AlertRuleCreate(BaseModel):
         threshold, reset = Decimal(self.threshold), Decimal(self.reset_threshold)
         if price and (threshold <= 0 or reset <= 0):
             raise ValueError("价格阈值必须大于零")
-        upward = self.rule_type in {"PRICE_CROSS_UP", "DAY_CHANGE_ABOVE"}
+        upward = self.rule_type in UPWARD
         if (upward and reset >= threshold) or (not upward and reset <= threshold):
             raise ValueError("复位阈值方向不正确")
         return self
@@ -88,6 +99,7 @@ class AlertRuleResponse(UTCResponse):
     id: str
     name: str
     security_id: str
+    account_id: str | None
     symbol: str
     security_name: str
     rule_type: RuleType
@@ -106,6 +118,15 @@ class AlertRulesResponse(BaseModel):
     items: list[AlertRuleResponse]
 
 
+class AlertPositionSnapshot(BaseModel):
+    """触发时的持仓成本摘要；金额为账户原币十进制字符串。"""
+
+    account_id: str
+    quantity: str
+    total_cost: str
+    average_cost: str
+
+
 class AlertEventResponse(UTCResponse):
     id: str
     rule_id: str
@@ -119,6 +140,7 @@ class AlertEventResponse(UTCResponse):
     threshold: str
     reason: str
     quote: QuoteDTO
+    position: AlertPositionSnapshot | None
     created_at: AwareDatetime
     outbox_id: str | None
 
@@ -138,6 +160,7 @@ class AlertPreviewResponse(BaseModel):
     status: str
     reason: str
     quote: QuoteDTO | None
+    position: AlertPositionSnapshot | None
     state_before: AlertStateResponse
     state_after: AlertStateResponse
     observation_only: Literal[True] = True

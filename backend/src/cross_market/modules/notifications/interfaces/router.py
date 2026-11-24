@@ -1,9 +1,11 @@
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 
 from cross_market.modules.notifications.application import service
 from cross_market.modules.notifications.application.schemas import (
+    Channel,
+    NotificationChannels,
     NotificationDeliveryList,
     NotificationInboxPage,
     NotificationMessage,
@@ -49,11 +51,27 @@ async def read_all(session: Session):
     return await service.read_all(session)
 
 
+@router.get("/channels", response_model=NotificationChannels)
+async def channels(request: Request):
+    configured = getattr(request.app.state.settings, "notification_channels", ())
+    return {
+        "items": [{"channel": service.IN_APP, "configured": True}]
+        + [
+            {"channel": name, "configured": name in configured}
+            for name in service.EXTERNAL_CHANNELS
+        ]
+    }
+
+
 @router.get("/outbox", response_model=NotificationOutboxPage)
 async def outbox(
-    session: Session, page: Page = 1, page_size: PageSize = 20, status: OutboxStatus | None = None
+    session: Session,
+    page: Page = 1,
+    page_size: PageSize = 20,
+    status: OutboxStatus | None = None,
+    channel: Channel | None = None,
 ):
-    return await service.list_outbox(session, page, page_size, status)
+    return await service.list_outbox(session, page, page_size, status, channel)
 
 
 @router.get("/outbox/{outbox_id}/deliveries", response_model=NotificationDeliveryList)
@@ -71,7 +89,7 @@ async def test_notification(body: NotificationTestRequest, session: Session):
     outbox_id = await service.enqueue(
         session,
         body.request_id,
-        "站内通知测试",
+        "通知投递测试",
         "这是一条投递测试，不代表行情触发。",
         {"kind": "DELIVERY_TEST"},
     )

@@ -31,6 +31,12 @@ NOTIFICATION_DETAILS = {
     "error": "站内通知投递失败",
     "idle": "暂无待投递的站内通知",
 }
+CHANNEL_DETAILS = {
+    "success": "外部渠道通知已投递",
+    "partial": "部分外部渠道通知投递失败，将按退避重试",
+    "error": "外部渠道通知投递任务失败",
+    "idle": "暂无待投递的外部渠道通知",
+}
 
 
 def parse_status(raw, interval: int, name="quote_collector", details=None) -> TaskStatus:
@@ -85,11 +91,21 @@ async def task_statuses(redis, settings) -> list[TaskStatus]:
             getattr(settings, "schedule_scan_interval_seconds", 5),
             SCHEDULE_DETAILS,
         ),
+        (
+            "notification_channel_dispatcher",
+            bool(getattr(settings, "notification_channels", ())),
+            getattr(settings, "notification_dispatch_interval_seconds", 2),
+            CHANNEL_DETAILS,
+        ),
     )
+    disabled = {
+        "schedule_reminder": "定时提醒任务已关闭",
+        "notification_channel_dispatcher": "未配置外部通知渠道",
+    }
     tasks = []
     for name, enabled, interval, details in specs:
         if not enabled:
-            detail = "定时提醒任务已关闭" if name == "schedule_reminder" else "观察任务已关闭"
+            detail = disabled.get(name, "观察任务已关闭")
             tasks.append(TaskStatus(name=name, status="disabled", detail=detail))
             continue
         try:

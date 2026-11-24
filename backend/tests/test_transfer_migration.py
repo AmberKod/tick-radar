@@ -9,6 +9,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
+from migration_filters import later_alert_object
 from sqlalchemy import MetaData, create_engine, event, inspect, select, text
 from sqlalchemy.dialects import mysql
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -122,6 +123,7 @@ def assert_upgraded_schema(engine, original):
                                 }
                             )
                             and not (kind == "column" and name.startswith("split_"))
+                            and not later_alert_object(obj, name, kind)
                         ),
                     },
                 ),

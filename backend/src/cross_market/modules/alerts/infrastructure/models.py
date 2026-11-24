@@ -24,6 +24,8 @@ class AlertRule(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     name: Mapped[str] = mapped_column(String(80))
     security_id: Mapped[str] = mapped_column(ForeignKey("t_security.id"), index=True)
+    # 仅持仓盈亏规则使用；其余规则保持空值。
+    account_id: Mapped[str | None] = mapped_column(ForeignKey("t_account.id"), index=True)
     rule_type: Mapped[str] = mapped_column(String(24))
     mode: Mapped[str] = mapped_column(String(16))
     threshold: Mapped[str] = mapped_column(String(34))
@@ -75,5 +77,7 @@ class AlertEvent(Base):
     sample_key: Mapped[str] = mapped_column(String(64))
     rule_snapshot: Mapped[dict] = mapped_column(JSON)
     quote: Mapped[dict] = mapped_column(JSON)
+    # none_as_null：无持仓快照时写数据库 NULL，而不是 JSON null。
+    position: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     created_at: Mapped[datetime] = mapped_column(TIMESTAMP, default=utcnow)
     outbox_id: Mapped[str | None] = mapped_column(String(36))

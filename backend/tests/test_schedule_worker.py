@@ -187,14 +187,18 @@ async def test_schedule_status_is_readonly_independent_and_hides_counts():
     })))
     settings = Settings(market_observation_enabled=False)
     tasks = await task_statuses(redis, settings)
-    assert len(tasks) == 4
-    schedule = tasks[-1]
-    assert schedule.name == "schedule_reminder" and schedule.status == "partial"
+    # 第五个外部渠道任务未配置凭据时禁用，不读取 Redis。
+    assert len(tasks) == 5
+    schedule = next(task for task in tasks if task.name == "schedule_reminder")
+    assert schedule.status == "partial"
     assert "日历不可用" in schedule.detail
     assert schedule.symbol_count is None and "secret" not in schedule.model_dump_json()
     assert redis.get.await_count == 2
+    assert tasks[-1].name == "notification_channel_dispatcher"
+    assert tasks[-1].status == "disabled"
     settings.schedule_reminders_enabled = False
-    assert (await task_statuses(redis, settings))[-1].status == "disabled"
+    again = await task_statuses(redis, settings)
+    assert next(task for task in again if task.name == "schedule_reminder").status == "disabled"
 
 
 def test_schedule_migration_roundtrip_and_metadata(tmp_path):

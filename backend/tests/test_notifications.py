@@ -303,7 +303,7 @@ async def test_http_inbox_and_read_idempotence(client, factory):
     first = await client.post(PREFIX + "/test", json=request, headers=TOKEN)
     assert first.status_code == 201, first.text
     row = first.json()
-    assert row["title"] == "站内通知测试" and row["channel"] == "IN_APP"
+    assert row["title"] == "通知投递测试" and row["channel"] == "IN_APP"
     again = await client.post(PREFIX + "/test", json=request, headers=TOKEN)
     assert again.json()["id"] == row["id"]
     async with factory() as session, session.begin():

@@ -41,10 +41,14 @@ def new_id():
 
 class NotificationOutbox(Base):
     __tablename__ = "t_alert_outbox"
-    __table_args__ = (Index("ix_alert_outbox_due", "status", "next_attempt_at"),)
+    # 同一事件每个渠道一行；站内行由业务事务创建，外部渠道行在首次站内投递时派生。
+    __table_args__ = (
+        UniqueConstraint("event_id", "channel", name="uq_alert_outbox_event_channel"),
+        Index("ix_alert_outbox_due", "status", "next_attempt_at"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
-    event_id: Mapped[str] = mapped_column(String(36), unique=True)
+    event_id: Mapped[str] = mapped_column(String(36))
     channel: Mapped[str] = mapped_column(String(16), default="IN_APP")
     title: Mapped[str] = mapped_column(String(160))
     body: Mapped[str] = mapped_column(String(2000))

@@ -13,6 +13,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
+from migration_filters import later_alert_object
 from sqlalchemy import create_engine, inspect, text
 from test_portfolio import ROOT, TOKEN, URL, accepted, account, post, security
 from test_portfolio import client as client  # noqa: F401
@@ -422,12 +423,15 @@ def test_split_migration_preserves_legacy_and_blocks_lossy_downgrade(tmp_path):
                     opts={
                         "compare_type": True,
                         "include_object": lambda obj, name, kind, reflected, compare_to: (
-                            kind != "table"
-                            or name
-                            not in {
-                                "t_indicator_profile_revision",
-                                "t_indicator_profile_default",
-                            }
+                            (
+                                kind != "table"
+                                or name
+                                not in {
+                                    "t_indicator_profile_revision",
+                                    "t_indicator_profile_default",
+                                }
+                            )
+                            and not later_alert_object(obj, name, kind)
                         ),
                     },
                 ),

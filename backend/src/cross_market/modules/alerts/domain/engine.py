@@ -5,6 +5,8 @@ from datetime import datetime
 from decimal import Decimal
 
 OBSERVATION = "观察提醒，非实时风控；日涨跌幅不会按交易日自动重置"
+# 向上方向的规则：达到或高于阈值触发，回落到复位阈值及以下才复位。
+UPWARD = frozenset({"PRICE_CROSS_UP", "DAY_CHANGE_ABOVE", "POSITION_PNL_ABOVE"})
 
 
 @dataclass(frozen=True)
@@ -78,7 +80,8 @@ def evaluate(
         return finish(clear_baseline(state), "REALTIME_NOT_VERIFIED", "实时来源未经验证")
     if sample is None:
         return finish(clear_baseline(state), "SKIPPED", invalid_reason)
-    value = str(sample.value)
+    # 定点格式：量化后的零值用 str() 会得到 "0E-8"。
+    value = format(sample.value, "f")
     if state.last_received_at and sample.received_at <= state.last_received_at:
         return finish(state, "OLD_SAMPLE", "接收时间未前进", value=value)
     if sample.key == state.last_sample_key:
@@ -97,7 +100,7 @@ def evaluate(
         last_sample_key=sample.key,
         last_received_at=sample.received_at,
     )
-    upward = rule.rule_type in {"PRICE_CROSS_UP", "DAY_CHANGE_ABOVE"}
+    upward = rule.rule_type in UPWARD
     if current.phase == "TRIGGERED":
         reset = (
             sample.value <= rule.reset_threshold if upward else sample.value >= rule.reset_threshold

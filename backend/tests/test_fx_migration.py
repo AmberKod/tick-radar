@@ -8,6 +8,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
+from migration_filters import later_alert_object
 from sqlalchemy import create_engine, inspect, text
 
 from cross_market.shared.database import Base
@@ -53,6 +54,7 @@ def test_fx_upgrade_downgrade_preserves_existing_account(tmp_path):
                                     }
                                 )
                                 and not (kind == "column" and name.startswith("split_"))
+                                and not later_alert_object(obj, name, kind)
                             ),
                         },
                     ),

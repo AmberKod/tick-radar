@@ -53,7 +53,11 @@ async def dispatch_once(runtime, *, session_factory):
     async with session_factory() as session:
         async with session.begin():
             await require_owner(runtime)
-            result = await dispatch_pending(session, limit=50)
+            result = await dispatch_pending(
+                session,
+                limit=50,
+                channels=getattr(runtime.settings, "notification_channels", ()),
+            )
             await require_owner(runtime)
     sent, failed, pending = result["sent"], result["failed"], result["pending"]
     return (
@@ -61,6 +65,36 @@ async def dispatch_once(runtime, *, session_factory):
         sent,
         failed,
         "DELIVERY_INCOMPLETE" if failed or pending else "DELIVERED" if sent else "NO_PENDING",
+    )
+
+
+async def dispatch_channels_once(runtime, *, session_factory, sender, channels):
+    """每个外部渠道每轮最多投递一条，各自独占事务并发执行，以控制各渠道的发送频率。"""
+    from cross_market.modules.notifications.application.service import dispatch_channel_one
+
+    async def one(channel):
+        async with session_factory() as session:
+            async with session.begin():
+                await require_owner(runtime)
+                outcome = await dispatch_channel_one(session, channel, sender.send)
+                # 失锁时回滚本条记录；消息若已发出，新实例会再发一次。
+                await require_owner(runtime)
+        return outcome
+
+    outcomes = await asyncio.gather(*(one(channel) for channel in channels), return_exceptions=True)
+    for outcome in outcomes:
+        if isinstance(outcome, OwnerLost):
+            raise outcome
+    for outcome in outcomes:
+        if isinstance(outcome, BaseException):
+            raise outcome
+    sent = sum(outcome == "sent" for outcome in outcomes)
+    failed = sum(outcome == "failed" for outcome in outcomes)
+    return (
+        "partial" if failed else "success" if sent else "idle",
+        sent,
+        failed,
+        "DELIVERY_INCOMPLETE" if failed else "DELIVERED" if sent else "NO_PENDING",
     )
 
 
@@ -126,6 +160,22 @@ async def notification_dispatcher(runtime, *, session_factory):
     await run_periodic(
         runtime,
         name="notification_dispatcher",
+        interval=getattr(runtime.settings, "notification_dispatch_interval_seconds", 2),
+        callback=callback,
+    )
+
+
+async def notification_channel_dispatcher(runtime, *, session_factory, sender):
+    channels = tuple(runtime.settings.notification_channels)
+
+    async def callback():
+        return await dispatch_channels_once(
+            runtime, session_factory=session_factory, sender=sender, channels=channels
+        )
+
+    await run_periodic(
+        runtime,
+        name="notification_channel_dispatcher",
         interval=getattr(runtime.settings, "notification_dispatch_interval_seconds", 2),
         callback=callback,
     )

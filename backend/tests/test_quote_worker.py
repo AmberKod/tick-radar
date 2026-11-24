@@ -21,6 +21,7 @@ def settings(**overrides):
         quote_refresh_interval_seconds=0.01,
         quote_max_symbols=50,
         worker_heartbeat_interval_seconds=0.01,
+        notification_channels=(),
     )
     values.update(overrides)
     return SimpleNamespace(**values)
@@ -397,6 +398,7 @@ async def test_main_closes_all_resources_without_real_database(
     monkeypatch.setattr(main.signal, "signal", lambda *a: None)
 
     async def run(runtime):
+        # 未配置外部渠道凭据时不注册第 5 个任务。
         assert len(runtime.tasks) == (4 if market_enabled else 2)
         assert runtime.tasks[-1].func.__name__ == "schedule_reminder"
         if failure:

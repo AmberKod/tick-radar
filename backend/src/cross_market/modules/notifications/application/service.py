@@ -15,6 +15,8 @@ from cross_market.modules.notifications.infrastructure.models import (
 from cross_market.shared.exceptions import AppError
 
 Adapter = Callable[..., Awaitable[None]]
+IN_APP = "IN_APP"
+EXTERNAL_CHANNELS = ("FEISHU", "BARK", "TELEGRAM")
 
 
 async def _write_lock(session):
@@ -53,7 +55,9 @@ def _snapshot(event_id, title, body, payload):
 async def enqueue(session, event_id, title, body, payload) -> str:
     event_id, title, body, payload = _snapshot(event_id, title, body, payload)
     await _write_lock(session)
-    statement = select(NotificationOutbox).where(NotificationOutbox.event_id == event_id)
+    statement = select(NotificationOutbox).where(
+        NotificationOutbox.event_id == event_id, NotificationOutbox.channel == IN_APP
+    )
     existing = await session.scalar(statement)
     if existing is None:
         row = NotificationOutbox(event_id=event_id, title=title, body=body, payload=payload)
@@ -101,8 +105,74 @@ async def deliver_in_app(session, outbox, now):
         await session.flush()
 
 
-async def dispatch_pending(session, now=None, limit=50, *, adapter: Adapter | None = None) -> dict:
-    """站内写入在调用者事务中执行；Worker提交前再次核对所有权。"""
+async def _expire(session, row, now, code):
+    row.status, row.last_error = "EXPIRED", code
+    row.attempts += 1
+    session.add(
+        NotificationDelivery(
+            outbox_id=row.id,
+            attempt=row.attempts,
+            status="EXPIRED",
+            error_code=code,
+            created_at=now,
+        )
+    )
+    await session.flush()
+
+
+async def _record(session, row, now, error):
+    """记录一次投递尝试；失败按指数退避，用尽次数后进入 DEAD。"""
+    row.attempts += 1
+    if error is None:
+        row.status, row.sent_at, row.last_error = "SENT", now, None
+    else:
+        row.last_error = error
+        row.status = "DEAD" if row.attempts >= row.max_attempts else "RETRY"
+        row.next_attempt_at = now + timedelta(seconds=min(300, 2 ** min(row.attempts, 9)))
+    session.add(
+        NotificationDelivery(
+            outbox_id=row.id,
+            attempt=row.attempts,
+            status="SENT" if error is None else "FAILED",
+            error_code=error,
+            created_at=now,
+        )
+    )
+    await session.flush()
+
+
+async def _fan_out(session, row, channels):
+    """为已配置的外部渠道派生发件箱行；唯一约束保证同一事件每渠道至多一行。"""
+    for channel in channels:
+        if channel not in EXTERNAL_CHANNELS:
+            raise ValueError("未知的外部通知渠道")
+        exists = await session.scalar(
+            select(NotificationOutbox.id).where(
+                NotificationOutbox.event_id == row.event_id, NotificationOutbox.channel == channel
+            )
+        )
+        if exists is None:
+            session.add(
+                NotificationOutbox(
+                    event_id=row.event_id,
+                    channel=channel,
+                    title=row.title,
+                    body=row.body,
+                    payload=row.payload,
+                    next_attempt_at=row.next_attempt_at,
+                )
+            )
+    await session.flush()
+
+
+async def dispatch_pending(
+    session, now=None, limit=50, *, adapter: Adapter | None = None, channels=()
+) -> dict:
+    """站内写入在调用者事务中执行；Worker提交前再次核对所有权。
+
+    只处理站内行。首次处理某事件时为 channels 中的外部渠道派生发件箱行，
+    之后配置变化或人工重试都不再派生。
+    """
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
         raise ValueError("limit 必须为 1 到 500 的整数")
     supplied_now = now
@@ -112,6 +182,7 @@ async def dispatch_pending(session, now=None, limit=50, *, adapter: Adapter | No
         await session.scalars(
             select(NotificationOutbox)
             .where(
+                NotificationOutbox.channel == IN_APP,
                 NotificationOutbox.status.in_(("PENDING", "RETRY")),
                 NotificationOutbox.next_attempt_at <= now,
             )
@@ -127,19 +198,10 @@ async def dispatch_pending(session, now=None, limit=50, *, adapter: Adapter | No
         now = _time(supplied_now)
         expiry_error = schedule_expiry_error(row.payload, now)
         if expiry_error:
-            row.status, row.last_error = "EXPIRED", expiry_error
-            row.attempts += 1
-            session.add(
-                NotificationDelivery(
-                    outbox_id=row.id,
-                    attempt=row.attempts,
-                    status="EXPIRED",
-                    error_code=expiry_error,
-                    created_at=now,
-                )
-            )
-            await session.flush()
+            await _expire(session, row, now, expiry_error)
             continue
+        if row.attempts == 0 and channels:
+            await _fan_out(session, row, channels)
         error = None
         try:
             async with session.begin_nested():
@@ -148,31 +210,57 @@ async def dispatch_pending(session, now=None, limit=50, *, adapter: Adapter | No
         except Exception as exc:
             # 不保留异常正文，避免把驱动参数或敏感内容写入公开接口。
             error = type(exc).__name__[:160]
-        row.attempts += 1
-        if error is None:
-            row.status, row.sent_at, row.last_error = "SENT", now, None
-            result["sent"] += 1
-        else:
-            row.last_error = error
-            row.status = "DEAD" if row.attempts >= row.max_attempts else "RETRY"
-            row.next_attempt_at = now + timedelta(seconds=min(300, 2 ** min(row.attempts, 9)))
-            result["failed"] += 1
-        session.add(
-            NotificationDelivery(
-                outbox_id=row.id,
-                attempt=row.attempts,
-                status="SENT" if error is None else "FAILED",
-                error_code=error,
-                created_at=now,
-            )
-        )
-        await session.flush()
+        await _record(session, row, now, error)
+        result["sent" if error is None else "failed"] += 1
     result["pending"] = await session.scalar(
         select(func.count())
         .select_from(NotificationOutbox)
-        .where(NotificationOutbox.status.in_(("PENDING", "RETRY")))
+        .where(
+            NotificationOutbox.channel == IN_APP,
+            NotificationOutbox.status.in_(("PENDING", "RETRY")),
+        )
     )
     return result
+
+
+async def dispatch_channel_one(session, channel, send, now=None) -> str | None:
+    """投递一条到期的外部渠道通知，返回 sent / failed / expired；无到期记录返回 None。
+
+    调用者应让每条独占一个事务。外部发送不可回滚：发送成功后若事务未能提交，
+    下次会再发一次，所以外部渠道是“至少一次”，可能重复。
+    """
+    if channel not in EXTERNAL_CHANNELS:
+        raise ValueError("未知的外部通知渠道")
+    supplied_now = now
+    now = _time(now)
+    await _write_lock(session)
+    row = await session.scalar(
+        select(NotificationOutbox)
+        .where(
+            NotificationOutbox.channel == channel,
+            NotificationOutbox.status.in_(("PENDING", "RETRY")),
+            NotificationOutbox.next_attempt_at <= now,
+        )
+        .order_by(NotificationOutbox.next_attempt_at, NotificationOutbox.id)
+        .limit(1)
+        .with_for_update(skip_locked=True)
+        .execution_options(populate_existing=True)
+    )
+    if row is None:
+        return None
+    now = _time(supplied_now)
+    expiry_error = schedule_expiry_error(row.payload, now)
+    if expiry_error:
+        await _expire(session, row, now, expiry_error)
+        return "expired"
+    error = None
+    try:
+        await send(channel, row.title, row.body, row.payload)
+    except Exception as exc:
+        # 渠道适配器只给出固定格式的代码；其他异常只保留类型名。
+        error = str(getattr(exc, "code", "") or type(exc).__name__)[:160]
+    await _record(session, row, now, error)
+    return "sent" if error is None else "failed"
 
 
 async def get_outbox(session, outbox_id, *, lock=False):
@@ -242,8 +330,10 @@ async def read_all(session):
     return {"updated": result.rowcount}
 
 
-async def list_outbox(session, page, page_size, status=None):
+async def list_outbox(session, page, page_size, status=None, channel=None):
     filters = [NotificationOutbox.status == status] if status else []
+    if channel:
+        filters.append(NotificationOutbox.channel == channel)
     total = await session.scalar(
         select(func.count()).select_from(NotificationOutbox).where(*filters)
     )

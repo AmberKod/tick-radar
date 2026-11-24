@@ -8,6 +8,7 @@ from cross_market.modules.alerts.infrastructure import repository as repo
 from cross_market.modules.alerts.infrastructure.models import AlertEvent
 from cross_market.modules.market_data.application.schemas import QuoteDTO
 from cross_market.modules.market_data.application.service import source_time_age
+from cross_market.modules.portfolio.application.summary import position_basis
 from cross_market.modules.securities.application.service import get_security
 from cross_market.shared.exceptions import AppError
 
@@ -23,9 +24,32 @@ def domain_rule(row):
     )
 
 
-def sample_for(quote, security, rule_type, now):
+def position_snapshot(account_id, position):
+    """持仓成本摘要：随触发事件留存，均价按总成本除以数量的八位舍入展示。"""
+    if position is None:
+        return None
+    quantity, total_cost = position
+    with localcontext() as context:
+        context.prec = 80
+        average = (total_cost / quantity).quantize(
+            Decimal("0.00000001"), rounding=ROUND_HALF_EVEN
+        )
+    return {
+        "account_id": account_id,
+        "quantity": format(quantity, "f"),
+        "total_cost": format(total_cost, "f"),
+        "average_cost": format(average, "f"),
+    }
+
+
+def sample_for(quote, security, rule_type, now, position=None):
     if getattr(security, "status", "ACTIVE") != "ACTIVE":
         return None, "证券已停用"
+    held = rule_type.startswith("POSITION")
+    if held and position is None:
+        return None, "账户当前没有该证券持仓"
+    if held and position[1] <= 0:
+        return None, "持仓成本必须大于零"
     if quote is None:
         return None, "缓存快照缺少报价"
     if (
@@ -65,19 +89,33 @@ def sample_for(quote, security, rule_type, now):
                 value = ((price - previous) / previous * 100).quantize(
                     Decimal("0.00000001"), rounding=ROUND_HALF_EVEN
                 )
+        if held:
+            # 浮动盈亏百分比按总成本计算，不用舍入后的均价反推。
+            quantity, total_cost = position
+            with localcontext() as context:
+                context.prec = 80
+                value = ((price * quantity - total_cost) / total_cost * 100).quantize(
+                    Decimal("0.00000001"), rounding=ROUND_HALF_EVEN
+                )
     except (InvalidOperation, ValueError, OverflowError):
         return None, "报价数值无效"
-    canonical = json.dumps(
-        [quote.symbol, quote.source, quote.source_time_raw, quote.price, quote.prev_close],
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
+    identity = [quote.symbol, quote.source, quote.source_time_raw, quote.price, quote.prev_close]
+    if held:
+        # 成本或数量变化也构成新样本，否则补录流水后要等报价变动才重新评估。
+        identity += [format(position[0], "f"), format(position[1], "f")]
+    canonical = json.dumps(identity, ensure_ascii=False, separators=(",", ":"))
     return Sample(value, hashlib.sha256(canonical.encode()).hexdigest(), received), ""
 
 
-def evaluate_quote(row, state, quote, security, now):
-    sample, reason = sample_for(quote, security, row.rule_type, now)
+def evaluate_quote(row, state, quote, security, now, position=None):
+    sample, reason = sample_for(quote, security, row.rule_type, now, position)
     return evaluate(domain_rule(row), state, sample, now, reason)
+
+
+async def rule_position(session, row):
+    if row.account_id is None:
+        return None
+    return await position_basis(session, row.account_id, row.security_id)
 
 
 async def evaluate_rules(session, quotes: list[QuoteDTO], now: datetime) -> dict:
@@ -111,7 +149,8 @@ async def evaluate_rules(session, quotes: list[QuoteDTO], now: datetime) -> dict
         before = repo.state_value(stored)
         security = await get_security(session, row.security_id)
         quote = by_symbol.get(security.symbol)
-        result = evaluate_quote(row, before, quote, security, now)
+        position = await rule_position(session, row)
+        result = evaluate_quote(row, before, quote, security, now, position)
         counts["evaluated"] += 1
         if not result.eligible:
             counts["skipped"] += 1
@@ -137,6 +176,7 @@ async def evaluate_rules(session, quotes: list[QuoteDTO], now: datetime) -> dict
                 sample_key=result.state.last_sample_key,
                 rule_snapshot=snapshot.model_dump(mode="json"),
                 quote=quote.model_dump(mode="json"),
+                position=position_snapshot(row.account_id, position),
                 created_at=now,
             )
             session.add(event)

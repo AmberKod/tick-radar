@@ -2,6 +2,7 @@ from hashlib import sha256
 from unicodedata import normalize
 
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
 
 from cross_market.modules.portfolio.application.schemas import PortfolioAccount
 from cross_market.modules.portfolio.infrastructure.models import Account, Entry
@@ -73,5 +74,12 @@ async def delete_account(session, account_id):
     )
     if count:
         raise AppError(409, "ACCOUNT_NOT_EMPTY", "存在账本事实的账户不能删除")
-    await session.delete(row)
-    await session.flush()
+    try:
+        # 保存点内删除：账户仍被持仓盈亏规则（含已归档）等记录引用时由外键拒绝。
+        async with session.begin_nested():
+            await session.delete(row)
+            await session.flush()
+    except IntegrityError as error:
+        raise AppError(
+            409, "ACCOUNT_REFERENCED", "账户仍被预警规则等记录引用，不能删除；可改为停用"
+        ) from error

@@ -1,6 +1,11 @@
+import re
+from urllib.parse import urlsplit
+
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
+
+FEISHU_HOSTS = frozenset({"open.feishu.cn", "open.larksuite.com"})
 
 
 class Settings(BaseSettings):
@@ -29,6 +34,15 @@ class Settings(BaseSettings):
     quote_max_symbols: int = Field(default=50, ge=1, le=50)
     # 按交易所本地日期配置临时全日闭市；不用于单证券停牌。
     calendar_closed_dates: dict[str, str] = Field(default_factory=dict, max_length=100)
+    # 外部通知渠道：凭据只在后端读取；留空表示不启用该渠道。
+    notify_feishu_webhook_url: SecretStr = SecretStr("")
+    notify_feishu_secret: SecretStr = SecretStr("")
+    notify_bark_server_url: str = "https://api.day.app"
+    notify_bark_device_key: SecretStr = SecretStr("")
+    notify_telegram_bot_token: SecretStr = SecretStr("")
+    notify_telegram_chat_id: str = ""
+    # 仅 Telegram 使用的 HTTP(S) 代理；不设全局代理，其余渠道始终直连。
+    notify_telegram_proxy_url: SecretStr = SecretStr("")
     worker_name: str = "main"
     worker_lock_key: str = "lock:worker:main"
     worker_heartbeat_key: str = "health:worker:main"
@@ -43,6 +57,50 @@ class Settings(BaseSettings):
         ):
             raise ValueError("心跳间隔必须小于心跳和锁的 TTL")
         return self
+
+    @model_validator(mode="after")
+    def validate_notification_channels(self):
+        # 错误信息不得包含地址或凭据本身。
+        feishu = self.notify_feishu_webhook_url.get_secret_value()
+        if feishu:
+            url = urlsplit(feishu)
+            if (
+                url.scheme != "https"
+                or url.hostname not in FEISHU_HOSTS
+                or url.port not in (None, 443)
+                or url.username
+                or not url.path.startswith("/open-apis/bot/v2/hook/")
+            ):
+                raise ValueError("飞书 Webhook 必须是官方域名下的 HTTPS 自定义机器人地址")
+        elif self.notify_feishu_secret.get_secret_value():
+            raise ValueError("配置了飞书签名密钥但缺少 Webhook 地址")
+        if self.notify_bark_device_key.get_secret_value():
+            url = urlsplit(self.notify_bark_server_url)
+            if url.scheme != "https" or not url.hostname or url.username or url.query:
+                raise ValueError("Bark 服务地址必须是不含凭据和查询参数的 HTTPS 地址")
+        token = self.notify_telegram_bot_token.get_secret_value()
+        if bool(token) != bool(self.notify_telegram_chat_id):
+            raise ValueError("Telegram 的 Bot Token 与 Chat ID 必须同时配置")
+        if token and not re.fullmatch(r"[0-9]{3,20}:[A-Za-z0-9_-]{20,80}", token):
+            raise ValueError("Telegram Bot Token 格式无效")
+        if self.notify_telegram_chat_id and not re.fullmatch(
+            r"-?[0-9]{1,20}|@[A-Za-z0-9_]{4,64}", self.notify_telegram_chat_id
+        ):
+            raise ValueError("Telegram Chat ID 须为数字 ID 或 @频道名")
+        proxy = urlsplit(self.notify_telegram_proxy_url.get_secret_value())
+        if proxy.geturl() and (proxy.scheme not in ("http", "https") or not proxy.hostname):
+            raise ValueError("Telegram 代理必须是 HTTP 或 HTTPS 代理地址")
+        return self
+
+    @property
+    def notification_channels(self) -> tuple[str, ...]:
+        """已配置凭据的外部渠道名；不含凭据，可安全用于接口和日志。"""
+        enabled = (
+            ("FEISHU", self.notify_feishu_webhook_url),
+            ("BARK", self.notify_bark_device_key),
+            ("TELEGRAM", self.notify_telegram_bot_token),
+        )
+        return tuple(name for name, secret in enabled if secret.get_secret_value())
 
     @property
     def database_url(self) -> URL:

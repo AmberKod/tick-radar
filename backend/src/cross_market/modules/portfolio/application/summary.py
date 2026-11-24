@@ -57,6 +57,19 @@ async def summary(session, account_id):
     }
 
 
+async def position_basis(session, account_id, security_id):
+    """返回账户内单一证券的当前数量与总成本；无持仓或已清仓返回 None。"""
+    row = await session.scalar(
+        select(PositionProjection).where(
+            PositionProjection.account_id == account_id,
+            PositionProjection.security_id == security_id,
+        )
+    )
+    if row is None or Decimal(row.quantity) <= 0:
+        return None
+    return Decimal(row.quantity), Decimal(row.total_cost)
+
+
 async def list_quote_targets(session, limit=50):
     if not 1 <= limit <= 50:
         raise ValueError("报价目标数量必须在1至50之间")
