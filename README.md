@@ -13,18 +13,18 @@
 
 ## 本地运行
 
-以下命令在仓库根目录执行。Windows Git Bash 使用 `backend/.venv/Scripts/python.exe`；其他系统改为 `backend/.venv/bin/python`。
+以下命令在仓库根目录执行。前端使用 pnpm，版本由 `frontend/package.json` 的 `packageManager` 字段固定。Windows Git Bash 使用 `backend/.venv/Scripts/python.exe`；其他系统改为 `backend/.venv/bin/python`。
 
 ```bash
 python -m venv backend/.venv
 backend/.venv/Scripts/python.exe -m pip install -c backend/constraints.txt -e "./backend[dev]"
-npm --prefix frontend ci
+pnpm --dir frontend install --frozen-lockfile
 
 # API：与其他项目隔离使用 18100 端口。
 backend/.venv/Scripts/python.exe -m uvicorn cross_market.apps.api.main:app --host 127.0.0.1 --port 18100
 
 # 新终端启动前端，默认端口 15173，/api 请求代理至 18100。
-npm --prefix frontend run dev
+pnpm --dir frontend run dev
 
 # MySQL / Redis 可用时，在独立终端启动 Worker。
 backend/.venv/Scripts/python.exe -m cross_market.apps.worker.main
@@ -120,7 +120,7 @@ SSE 使用 `fetch` 流和内存 Token 请求头，连接及重连先发送最新
 
 配置列表按当前周期、复权和市场兼容性筛选；日线配置不会出现在15分钟列表。不把供应商未核实的分钟复权口径改称raw/qfq/hfq。名称去首尾空白后1至80字，按Unicode NFKC与casefold判同名；同参数不同名称允许保存。返回UUID、版本、算法版本、参数SHA-256及UTC创建/更新时间，更新和删除使用数据库版本条件，失败不会部分写入。
 
-命名配置仍显式保存/载入，固定版本默认与不可变历史已接入，见下节；指标结果缓存、回测及预警规则引用仍待实施。原配置表迁移为`0004`，当前迁移为`0012`。计算请求继续携带完整参数快照，不通过公开接口读取私有配置。共享HTTP与SSE客户端按会话代数校验迟到401，即使新旧登录使用相同Token也不会错误注销新会话；响应体读取期间取消保留取消语义。
+命名配置仍显式保存/载入，固定版本默认与不可变历史已接入，见下节；指标结果缓存、回测及预警规则引用仍待实施。原配置表迁移为`0004`，归档与默认迁移为`0012`。计算请求继续携带完整参数快照，不通过公开接口读取私有配置。共享HTTP与SSE客户端按会话代数校验迟到401，即使新旧登录使用相同Token也不会错误注销新会话；响应体读取期间取消保留取消语义。
 
 2026-11-22验收：真实MySQL接口12项检查通过，覆盖Unicode同名、4并发同名仅1成功、2并发同版本更新仅1成功、旧版本写删冲突、重命名失败原子性、API独立重建后完整配置不变及仅清本轮记录。真实浏览器10项通过、页面错误0，覆盖保存/覆盖/显式载入再查询、刷新重登、外部更新冲突保留草稿、分钟上下文过滤、删除确认、退出清理和桌面/390px布局；证据 `artifacts/indicator-profiles-api.json`、`indicator-profiles-browser.json`、`profiles-desktop.png`、`profiles-mobile.png`，独立验收脚本在外层 `market-probe/scripts/verify_indicator_profiles.cjs`、`verify_profiles_browser.cjs`。
 
@@ -239,7 +239,7 @@ SSE 使用 `fetch` 流和内存 Token 请求头，连接及重连先发送最新
 
 ## 观察预警与站内通知
 
-打开 `http://127.0.0.1:18180/alerts`，验证Token后在“预警规则”新建规则、搜索证券，明确填写触发阈值、重置阈值和冷却秒数。默认停用，勾选“启用规则”后由Worker评估；支持价格上穿/下穿、日涨跌幅高于/低于四种规则，暂无指标交叉、窗口波动或持仓回撤规则；交易日尾盘提醒由独立配置与任务执行。
+打开 `http://127.0.0.1:18180/alerts`，验证Token后在“预警规则”新建规则、搜索证券，明确填写触发阈值、重置阈值和冷却秒数。默认停用，勾选“启用规则”后由Worker评估；支持价格上穿/下穿、日涨跌幅高于/低于，以及绑定账户的持仓盈亏率高于/低于（见下节）共六种规则，暂无指标交叉、窗口波动或组合回撤规则；交易日尾盘提醒由独立配置与任务执行。
 
 - `OBSERVATION`允许有效观察快照：身份/币种匹配、价格有限正数、接收时间不在未来且不超过180秒、质量为UNKNOWN或MARKET_CLOSED。来源实际延迟和源端时间语义仍未经验证，不适合作实时止损；`REALTIME`可以保存停用规则，但启用固定拒绝`REALTIME_NOT_VERIFIED`，没有开关绕过。
 - 价格穿越首个有效样本只建基线，随后从阈值另一侧跨到阈值或外侧触发一次；首次就在阈值外侧不补造穿越。日涨跌幅按真实价格/昨收重新计算，首次满足水平条件可触发，不按交易日自动复位。
@@ -247,10 +247,37 @@ SSE 使用 `fetch` 流和内存 Token 请求头，连接及重连先发送最新
 - 规则、状态和事件保存在MySQL。每次修改/重置/删除携当前版本，冲突保留页面草稿，需刷新并重选；删除是软归档，旧触发事件保留完整规则及报价快照。事件按触发轮次唯一，复位后同内容可成为新一轮；事件和Outbox与状态在同一事务写入。
 - “只读试算”使用已保存规则和共享缓存，展示模拟前后状态；不更新规则状态、不写事件或通知、不请求供应商。未保存草稿不会参与试算。
 - 最多200条未归档规则；评估默认5秒扫描，缓存快照每批50标的。供应商采集每轮最多50，饱和时最多预留10个规则轮转名额，含主目标被截断的规则标的；轮转可能造成数据断档，不保证完整穿越捕获。关闭`TR_ALERT_OBSERVATION_ENABLED`停止评估；间隔配置为`TR_ALERT_SCAN_INTERVAL_SECONDS`与`TR_NOTIFICATION_DISPATCH_INTERVAL_SECONDS`。
-- 站内通知仅用`IN_APP`通道。Worker默认2秒投递事务Outbox，失败退避最多5次后DEAD，保存每次投递尝试；手动重试增加5次额度并保留历史。收件箱与事件/Outbox有唯一约束，崩溃或并发重试不重复入箱，已投递不能重试。Worker事务进入及提交前核对实例owner，失锁或取消回滚。
-- “站内通知测试”是独立投递测试，明确不代表行情触发；同请求UUID重试不重复创建。页面可刷新收件箱、单条或全部已读、筛选投递状态和查看投递尝试。未配置外部邮件、Webhook或聊天渠道，也不执行自动交易。
+- `IN_APP`站内通道默认且必配，外部渠道见下节。Worker默认2秒投递事务Outbox，失败退避最多5次后DEAD，保存每次投递尝试；手动重试增加5次额度并保留历史。收件箱与事件/Outbox有唯一约束，崩溃或并发重试不重复入箱，已投递不能重试。Worker事务进入及提交前核对实例owner，失锁或取消回滚。
+- “通知投递测试”是独立投递测试，明确不代表行情触发；同请求UUID重试不重复创建。页面可刷新收件箱、单条或全部已读、按状态与渠道筛选投递记录、查看投递尝试及渠道配置状态。外部渠道凭据只在服务端配置，当前未配置真实凭据，也不执行自动交易。
 
 2026-11-22验收：后端593项、前端124项及规范/类型/构建通过；独立状态机参考32场景、20,228步零差异。真实MySQL/API11项通过，包含并发版本冲突、只读试算、真实缓存触发、事件/投递/入箱一一对应、测试UUID幂等、已读与重建持久化、仅清合成记录；真实MySQL额外验证连续5次失败保存点回滚、DEAD手动恢复第6次仅入箱一次。真实预警浏览器8项通过、页面错误0，桌面及390px布局核对；初次截图暴露与概览alert-panel样式冲突，已改专用类并增加标题/表格实际宽度断言后复验。原资产11项、SSE7项回归通过。迁移`0006`，迁移前0005加密备份为`artifacts/backups/20261122T144021_006980Z.trbk`。证据：`artifacts/backend-alerts-tests.xml`、`frontend-alerts-tests.json`、`alert-domain-reference.json`、`alerts-api.json`、`alerts-browser.json`、`notification-recovery-validation.json`及`alerts-desktop.png`/`alerts-mobile.png`；独立验收脚本仍在外层`market-probe/scripts/`。
+
+## 持仓盈亏观察规则（止盈/止损观察）
+
+在预警规则中把规则类型选为“持仓盈亏率高于（止盈观察）”或“持仓盈亏率低于（止损观察）”，再选择持仓账户并填写百分比阈值，例如触发 `-5`、重置 `-3` 表示浮亏达到 5% 时提醒一次，回升到浮亏 3% 以内后才重新待命。仍是观察提醒，不是实时止损，也不会下单。
+
+- 持仓盈亏率 =（观察价 × 持仓数量 − 持仓总成本）÷ 持仓总成本 × 100，精度 80、八位 `ROUND_HALF_EVEN`；直接用总成本计算，不用舍入后的均价反推。数量和成本取该账户当前账本投影，买入费税已计入成本，分红和已实现盈亏不计入。
+- 规则必须绑定一个账户，且账户记账币种与证券币种一致，否则返回 `422 ALERT_ACCOUNT_CURRENCY_MISMATCH`；价格类和涨跌幅类规则不能带账户。创建时不要求已有持仓。
+- 账户内没有该证券持仓（未买入或已清仓）时规则跳过并打断基线，不触发、不沿用旧成本；重新买入后按新成本重新评估。补录、冲正或拆并股改变数量或成本后，即使报价没变也会作为新样本重新评估。
+- 条件首次满足即可触发，之后须进入重置区才再次待命；冷却、报价质量门禁（接收不超过 180 秒、常规时段源端超龄拒绝等）与其他观察规则相同。`REALTIME` 模式同样不能启用。
+- 触发事件除规则和报价快照外，另存当时的持仓数量、总成本和均价；只读试算也返回这份摘要。普通规则的事件该列为数据库空值。
+- 被规则引用的账户不能删除（含已归档规则，以保留事件追溯），返回 `409 ACCOUNT_REFERENCED`；可改为停用。
+- 迁移 `0013` 为 `t_alert_rule` 增加可空的 `account_id`（外键、索引），为 `t_alert_log` 增加可空的 `position`；存在持仓盈亏规则或其触发事实时拒绝降级，离线降级也拒绝。
+
+2026-11-24验收：后端1061、前端241项测试及Ruff/ESLint/类型检查/生产构建通过。迁移前0012加密恢复点`artifacts/backups/20261124T010013_265418Z.trbk`已在禁网临时MySQL恢复并验证重导出摘要一致。真实API+MySQL+自然运行的Worker六组通过：币种不一致与缺账户被拒、真实外键下被引用空账户删除返回409、Worker触发一次且事件盈亏率与按事件报价独立复算一致、持续满足不重复触发且站内通知恰好一条、试算返回持仓摘要且不写入、无持仓规则被跳过；合成数据按已知ID清理后各表行数与验收前一致。合成规则阈值为-99%，只用于验证链路，不代表交易信号；验收时美股休市，用的是休市观察价。持仓规则UI在下一批真实预警页浏览器回归中作只读检查，不提交规则数据。证据：`artifacts/position-alerts-api.json`；脚本位于外层`market-probe/scripts/verify_position_alerts.py`。
+
+## 外部通知渠道（可选）
+
+通知模块在站内 `IN_APP` 之外提供飞书自定义机器人（`FEISHU`）、Bark（`BARK`）和 Telegram Bot（`TELEGRAM`）三个适配器；不引入 Apprise，也不改变预警规则与状态机。凭据只由后端从 `TR_NOTIFY_*` 环境变量读取，不写入日志、异常、接口响应或前端配置；`GET /api/v1/notifications/channels` 只返回渠道名和是否已配置。格式不合法时配置校验直接拒绝启动，示例见 `.env.example`，Compose 只把这些变量注入 API 与 Worker 容器。
+
+- 迁移 `0014` 把 `t_alert_outbox` 的唯一约束从 `event_id` 改为 `(event_id, channel)`，同一事件每个渠道各一条记录；MySQL 在线先建新唯一约束再删旧索引，SQLite 走批处理迁移。存在外部渠道行时拒绝降级，离线升降级均拒绝。
+- `IN_APP` 记录首次投递（`attempts == 0`）且当时配置了外部渠道时，才按该时点的渠道集合派生外部记录；后续增删渠道不追溯补发历史事件。每渠道独立事务、独立退避、5 次失败转 DEAD、手动续试与窗口过期 EXPIRED 门禁；外部发送不可回滚，发送成功后事务若未提交会重发，因此外部渠道是“至少一次”语义，可能重复。
+- Worker 新增第 5 个任务 `notification_channel_dispatcher`，每轮每个外部渠道最多取一条到期记录；未配置任何外部渠道时不注册该任务，健康页把它标为 `disabled`。发送超时固定 4 秒（连接 2 秒），响应体最多读取 64 KiB，失败只落固定错误码，不回显凭据。
+- 飞书 Webhook 限定官方 HTTPS 域名，启用签名校验时按时间戳和密钥生成签名；Bark 设备密钥与服务端地址分离；Telegram 的 Bot Token 只进请求 URL，可选 HTTP(S) 代理。三者均校验上游成功标记，不把任意 2xx 当成功。
+
+当前本地 `.env` 未配置任何真实凭据，`/channels` 返回 `IN_APP` 已配置、三个外部渠道未配置，健康页第 5 个任务为 `disabled`。代码与链路已用 `httpx.MockTransport` 全量拦截外部 HTTP 验收，未向真实外部服务发送过任何通知；真实外网发送、送达率与长期稳定性仍待用户配置凭据后验证。阶段 1 的“至少一个外部通知渠道”按设计本意仍以真实可用为准，不能把适配器就绪算作完成。
+
+2026-11-24验收：完整后端1104项、前端241项测试通过（本机 pnpm 链接受 Windows junction 限制，前端测试/类型/规范/构建改在 `frontend-build` 容器内执行）；新增外部渠道专项39项和`0014`迁移专项4项。迁移前`0013`加密恢复点在禁网临时MySQL恢复并核对重导出摘要一致；真实MySQL由`0013`在线升级到`0014`后，`(event_id, channel)`唯一索引、首次派生、生产路径“配置变化不追溯补发”、成功发送、失败固定错误码、过期不发送、五次失败DEAD与人工续试共9组检查通过，所有外部HTTP均被MockTransport拦截，凭据不入库，结束时比对了三张受影响表的状态摘要。部署后`/health/ready`为healthy、未知渠道422、匿名401；11个后端模块与运行容器哈希一致。真实预警页浏览器9项通过、页面错误0，其中 `position_rule_ui` 只读检查持仓盈亏规则显示账户选择与百分比口径、切回价格规则后隐藏账户字段且不写入。验收后业务表为空、`t_fx_rate_batch=2`、9个默认上下文保持原始空指针。证据：`artifacts/notification-channels-api.json`、`frontend-final-tests.json`、`backend-final-tests.xml`、`backend-channels-full.xml`、`alerts-browser.json`；脚本位于外层`market-probe/scripts/verify_notification_channels.py`、`verify_alerts_browser.cjs`。
 
 ## 交易日尾盘提醒
 
@@ -276,7 +303,7 @@ backend/.venv/Scripts/python.exe -m alembic -c backend/alembic.ini upgrade head
 
 # 导出契约无需启动 API；前端只消费契约 JSON，不导入 Python 源码。
 backend/.venv/Scripts/python.exe scripts/export_openapi.py --output backend/openapi.json
-npm --prefix frontend run generate:api
+pnpm --dir frontend run generate:api
 ```
 
 ## 加密备份与隔离恢复验收
@@ -322,12 +349,13 @@ backend/.venv/Scripts/python.exe -m cross_market.operations.backup restore-check
 - `POST /api/v1/indicators/minute`：公共只读15分钟指标；body为`{symbol,limit,parameters}`，展示最多250根，不接受Bar或复权参数。
 - `GET/POST /api/v1/indicators/profiles`：鉴权配置列表/创建；创建body为`{name,timeframe,price_adjustment,market_scope,parameters}`。
 - `GET/PUT/DELETE /api/v1/indicators/profiles/{profile_id}`：鉴权配置读取/覆盖/删除；PUT需附当前`version`，DELETE需`?version=...`。旧版本冲突409，不自动覆盖。
-- `GET/POST /api/v1/alerts/rules`、`GET/PUT/DELETE .../{rule_id}`：鉴权观察规则管理，修改及删除须当前版本。
+- `GET/POST /api/v1/alerts/rules`、`GET/PUT/DELETE .../{rule_id}`：鉴权观察规则管理，修改及删除须当前版本；持仓盈亏规则另传 `account_id`。
 - `POST /api/v1/alerts/rules/{rule_id}/reset`：带版本重置基线；`POST .../preview`为纯缓存只读试算。
 - `GET /api/v1/alerts/events`：分页触发快照，可按规则过滤，包含归档规则事件。
 - `GET /api/v1/notifications/inbox`、`PUT .../{message_id}/read`、`POST .../read-all`：站内收件箱及已读。
+- `GET /api/v1/notifications/channels`：渠道名与是否已配置，不返回凭据；`GET /api/v1/notifications/outbox?channel=...`可按渠道筛选。
 - `GET /api/v1/notifications/outbox`、`GET .../{outbox_id}/deliveries`、`POST .../{outbox_id}/retry`：投递记录与手动重试。
-- `POST /api/v1/notifications/test`：带请求UUID的显式站内投递测试，不代表行情事件。
+- `POST /api/v1/notifications/test`：带请求UUID的显式通知投递测试，不代表行情事件。
 - `GET/POST /api/v1/portfolio/accounts`：鉴权账户列表/创建，币种CNY/HKD/USD。
 - `GET/PUT/DELETE /api/v1/portfolio/accounts/{account_id}`：鉴权读取、重命名/启停、删除无流水空账户。
 - `GET /api/v1/portfolio/accounts/{account_id}/ledger`：分页审计账本；`POST .../entries`录入六类流水，必传唯一`request_id`。
@@ -343,12 +371,12 @@ backend/.venv/Scripts/python.exe -m cross_market.operations.backup restore-check
 ```bash
 backend/.venv/Scripts/python.exe -m pytest -c backend/pyproject.toml backend/tests
 backend/.venv/Scripts/python.exe -m ruff check backend
-npm --prefix frontend run lint
-npm --prefix frontend run test
-npm --prefix frontend run build
+pnpm --dir frontend run lint
+pnpm --dir frontend run test
+pnpm --dir frontend run build
 ```
 
-最新验证（2026-11-23）：含备份可选依赖时后端 953 项、前端 194 项测试通过，Ruff、ESLint、类型检查、生产构建和 pip check 通过。真实浏览器 9 项检查通过、页面运行错误 0，覆盖匿名查询、首次验证后保留报价、快捷加自选、美股交易所手选、四市场筛选、可读时间、自选页报价、退出与 Token 不落浏览器存储；桌面与 390px 布局已复验。既有业务证据位于忽略的 `artifacts/backend-market-tests.xml`、`frontend-market-tests.json`、`market-browser-validation.json`。本批日历验收 6 项通过、SSE 7 项回归通过，页面错误均为 0；最终测试与日历证据为 `backend-calendar-tests.xml`、`frontend-calendar-tests.json`、`market-calendar-validation.json`，含容器内午休、半日市、DST 和覆盖外 UNKNOWN 核验。
+最新验证（2026-11-24，迁移 `0014`）：后端 1104 项、前端 241 项测试通过，Ruff、ESLint、类型检查、生产构建和 Compose 镜像构建通过；前端已由 npm 切换到 pnpm（锁定 `pnpm@12.6.0`），本机 junction 受限时测试与构建在 `frontend-build` 容器内执行。新增外部渠道专项 39 项、`0014` 迁移专项 4 项；真实 MySQL 由 `0013` 在线升级到 `0014`，迁移前加密恢复点禁网恢复通过，MockTransport 拦截全部外部 HTTP 的 9 组渠道检查通过；部署后 `/health/ready` healthy、`/channels` 中三个外部渠道均未配置、健康页第 5 任务 `disabled`，11 个后端模块与运行容器哈希一致。真实预警页浏览器 9 项通过、页面错误 0（含持仓盈亏规则 UI 只读检查）。行情页真实浏览器 9 项检查通过、页面运行错误 0，覆盖匿名查询、首次验证后保留报价、快捷加自选、美股交易所手选、四市场筛选、可读时间、自选页报价、退出与 Token 不落浏览器存储；桌面与 390px 布局已复验。既有业务证据位于忽略的 `artifacts/backend-market-tests.xml`、`frontend-market-tests.json`、`market-browser-validation.json`。本批日历验收 6 项通过、SSE 7 项回归通过，页面错误均为 0；最终测试与日历证据为 `backend-calendar-tests.xml`、`frontend-calendar-tests.json`、`market-calendar-validation.json`，含容器内午休、半日市、DST 和覆盖外 UNKNOWN 核验。
 
 真实 Docker 链路也已通过：独立镜像构建、MySQL 8.4.13 迁移至 `0003`、Redis 心跳及实例锁、Nginx 静态页面与 API 代理。Nginx 使用 Docker DNS 动态解析 API 容器地址，API 独立重建后代理恢复已实测。关闭浏览器后的 35 秒无行情 HTTP 请求窗口中，两个自选的采集时间继续推进，采集任务为 success；证据为 `artifacts/market-worker-validation.json`。并发创建重复分组仅一次成功；不同分组并发写入序号连续；MySQL 重启后自选及备注保留。重复 Worker 被拒绝；Worker 停止时 API 仍为 200 并标记 `degraded/stale`，Redis 不可读时 Worker 为 `unknown`，恢复后整体 `healthy`。合成验证记录已清理。
 
