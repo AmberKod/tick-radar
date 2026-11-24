@@ -1,9 +1,11 @@
 FROM node:22-alpine AS frontend-build
 WORKDIR /workspace/frontend
-COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci
+# pnpm 版本由 package.json 的 packageManager 字段固定。
+RUN corepack enable
+COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
 COPY frontend/ ./
-RUN npm run build
+RUN pnpm run build
 
 FROM nginx:1.28-alpine
 COPY --from=frontend-build /workspace/frontend/dist/ /usr/share/nginx/html/
