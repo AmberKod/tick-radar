@@ -10,6 +10,7 @@ import { useAuthStore } from '../../auth'
 import { errorMessage } from '../../../shared/api/client'
 import * as api from '../api'
 import ExchangeQuoteTable from '../components/ExchangeQuoteTable.vue'
+import ExchangeCandlePanel from '../components/ExchangeCandlePanel.vue'
 import type { ExchangeQuoteDTO } from '../types'
 
 const DEFAULT_SYMBOLS = 'CX:BINANCE:PERP:NVDAUSDT,CX:BITGET:PERP:NVDAUSDT'
@@ -24,6 +25,7 @@ const auth = useAuthStore()
 const input = ref(DEFAULT_SYMBOLS)
 const token = ref('')
 const quotes = ref<ExchangeQuoteDTO[]>([])
+const selected = ref('')
 const checkedAt = ref('')
 const error = ref('')
 const loading = ref(false)
@@ -74,6 +76,7 @@ async function load(forceRefresh = false) {
     }
     quotes.value = response.quotes
     checkedAt.value = response.checked_at
+    if (selected.value && !parsed.symbols.includes(selected.value)) selected.value = ''
   } catch (cause) {
     if (current !== revision) return
     quotes.value = []
@@ -85,6 +88,8 @@ async function load(forceRefresh = false) {
 }
 
 function useExample(value: string) { input.value = value; void load() }
+// 同一页内联展开 K 线；再次点击同一标的收起，不新增路由、不改现有看板。
+function toggleCandles(symbol: string) { selected.value = selected.value === symbol ? '' : symbol }
 async function submitToken() {
   const value = token.value
   token.value = ''
@@ -148,8 +153,16 @@ onBeforeUnmount(() => { window.removeEventListener('auth:cleared', clearPrivate)
       <ul v-if="warnings.length" class="cx-warnings">
         <li v-for="warning in warnings" :key="warning">{{ warning }}</li>
       </ul>
-      <ExchangeQuoteTable :quotes="quotes" empty-text="尚未查询。可点击上方示例或使用默认组合查询。" />
+      <ExchangeQuoteTable
+        :quotes="quotes"
+        :selected-symbol="selected"
+        empty-text="尚未查询。可点击上方示例或使用默认组合查询。"
+        @select="toggleCandles"
+      />
+      <p class="muted">点击每行的「K 线」可在下方展开该标的的独立观察 K 线。</p>
     </section>
+
+    <ExchangeCandlePanel v-if="selected" :symbol="selected" :authenticated="auth.authenticated" />
   </div>
 </template>
 

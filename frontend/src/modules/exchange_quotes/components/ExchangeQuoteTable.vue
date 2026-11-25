@@ -11,7 +11,8 @@ import {
   type FieldStatus,
 } from '../types'
 
-const props = defineProps<{ quotes: ExchangeQuoteDTO[]; emptyText?: string }>()
+const props = defineProps<{ quotes: ExchangeQuoteDTO[]; emptyText?: string; selectedSymbol?: string }>()
+const emit = defineEmits<{ select: [symbol: string] }>()
 
 function text(value?: string | null): string {
   return value == null || value === '' ? '—' : value
@@ -58,6 +59,16 @@ function changeClass(value?: string | null): string {
             <td>
               <strong>{{ quote.symbol }}</strong>
               <small>{{ assetClassLabels[quote.asset_class] }} · {{ sourceLabels[quote.source] }}</small>
+              <button
+                type="button"
+                class="cx-kline-link"
+                :class="{ active: props.selectedSymbol === quote.symbol }"
+                :data-testid="`cx-kline-${quote.symbol}`"
+                :aria-label="`查看 ${quote.symbol} 的 K 线`"
+                @click="emit('select', quote.symbol)"
+              >
+                {{ props.selectedSymbol === quote.symbol ? '收起 K 线' : 'K 线' }}
+              </button>
             </td>
             <td>{{ venueLabels[quote.venue] }}<small>{{ productLabels[quote.product] }} · {{ quote.venue_symbol }}</small></td>
             <td class="price-cell" data-testid="exchange-price">{{ text(quote.price) }}<small v-if="missingNote(quote, 'price')">{{ missingNote(quote, 'price') }}</small></td>
@@ -113,6 +124,8 @@ function changeClass(value?: string | null): string {
 .availability-title { font-weight: 600; color: #5f6c81; }
 .availability-item { white-space: nowrap; }
 .quote-error { color: #b54b41; overflow-wrap: anywhere; }
+.cx-kline-link { display: inline-block; margin-top: 6px; padding: 3px 9px; border: 1px solid #2f6fd0; border-radius: 3px; background: #fff; color: #2f6fd0; font-size: 11px; cursor: pointer; }
+.cx-kline-link.active { background: #2f6fd0; color: #fff; }
 .price-up { color: #d03050; }
 .price-down { color: #16804a; }
 </style>

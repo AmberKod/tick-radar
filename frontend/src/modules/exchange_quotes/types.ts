@@ -58,6 +58,74 @@ export interface ExchangeQuoteRequest {
   symbols: string[]
 }
 
+/** 币股 K 线契约：与后端 ExchangeCandlesResponse 逐字段镜像，仍不依赖生成类型。 */
+export type CandleInterval = '1m' | '5m' | '15m' | '1h' | '1d'
+
+export interface ExchangeCandleBar {
+  open_time_raw: string
+  open_time_utc: string
+  open: string
+  high: string
+  low: string
+  close: string
+  volume?: string | null
+  close_time_raw?: string | null
+  confirmed?: boolean | null
+}
+
+export interface ExchangeCandlesResponse {
+  symbol: string
+  venue: Venue
+  product: Product
+  venue_symbol: string
+  source: ExchangeSource
+  interval: CandleInterval
+  interval_parameter: string
+  limit: number
+  source_time_field: string
+  bars: ExchangeCandleBar[]
+  field_availability: Record<string, FieldStatus>
+  timestamp_semantics: 'VENDOR_RAW_UNVERIFIED'
+  last_bar_status: 'UNCONFIRMED_UNVERIFIED'
+  market_status: 'ALWAYS_OPEN'
+  delay_status: 'UNKNOWN'
+  quality_status: ExchangeQualityStatus
+  observation_only: true
+  received_at?: string | null
+  attempted_at?: string | null
+  cache_age_seconds?: number | null
+  disclosure: string
+  error?: ExchangeQuoteError | null
+  warnings?: string[]
+  checked_at: string
+}
+
+export interface ExchangeCandleRequest {
+  symbol: string
+  interval: CandleInterval
+  limit: number
+}
+
+/** 周期白名单与根数上限与后端一致；两所的实际参数映射由后端负责。 */
+export const candleIntervals: { value: CandleInterval; label: string }[] = [
+  { value: '1m', label: '1 分钟' },
+  { value: '5m', label: '5 分钟' },
+  { value: '15m', label: '15 分钟' },
+  { value: '1h', label: '1 小时' },
+  { value: '1d', label: '日线' },
+]
+export const candleLimits = [60, 120, 200]
+export const candleFieldLabels: Record<string, string> = {
+  open_time: '开盘时点',
+  open: '开盘价',
+  high: '最高价',
+  low: '最低价',
+  close: '收盘价',
+  volume: '成交量',
+  close_time: '收盘时点',
+  confirmed: '已收盘确认',
+}
+
 export const venueLabels: Record<Venue, string> = { BINANCE: '币安', BITGET: 'Bitget' }
 export const productLabels: Record<Product, string> = { PERP: '股票永续', SPOT: '代币化现货' }
 export const assetClassLabels: Record<ExchangeAssetClass, string> = {

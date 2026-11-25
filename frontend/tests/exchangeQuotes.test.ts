@@ -8,6 +8,8 @@ vi.mock('../src/modules/exchange_quotes/api', () => ({
   getExchangeQuote: vi.fn(),
   getExchangeQuotes: vi.fn(),
   refreshExchangeQuotes: vi.fn(),
+  getExchangeCandles: vi.fn(),
+  refreshExchangeCandles: vi.fn(),
 }))
 vi.mock('naive-ui', () => ({
   NButton: { props: ['disabled', 'attrType', 'loading'], template: '<button :disabled="disabled" :type="attrType || \'button\'"><slot /></button>' },
