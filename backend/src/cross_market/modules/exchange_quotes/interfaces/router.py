@@ -5,7 +5,11 @@
 """
 
 from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BaseModel, ConfigDict, Field
 
+from cross_market.modules.exchange_quotes.application.candle_schemas import (
+    ExchangeCandlesResponse,
+)
 from cross_market.modules.exchange_quotes.application.schemas import (
     ExchangeQuoteDTO,
     ExchangeQuoteRequest,
@@ -56,3 +60,45 @@ async def quotes(
 )
 async def refresh_quotes(request: Request, body: ExchangeQuoteRequest):
     return await lookup(request, body.symbols, True)
+
+
+class ExchangeCandleRequest(BaseModel):
+    """强制重取 K 线；与报价刷新一样必须走鉴权 POST。"""
+
+    model_config = ConfigDict(extra="forbid")
+    symbol: str = Field(max_length=64)
+    interval: str = "1m"
+    limit: int = 120
+
+
+async def lookup_candles(request: Request, symbol: str, interval: str, limit: int, refresh: bool):
+    try:
+        return await request.app.state.exchange_candle_service.get_candles(
+            symbol, interval, limit, refresh=refresh
+        )
+    except ValueError as exc:
+        raise AppError(
+            422,
+            "INVALID_EXCHANGE_CANDLES",
+            "加密平台 K 线标的代码、周期或根数无效；CX 标的请使用本端点",
+        ) from exc
+
+
+@router.get("/candles", response_model=ExchangeCandlesResponse)
+async def candles(
+    request: Request,
+    symbol: str = Query(max_length=64),
+    interval: str = Query(default="1m"),
+    limit: int = Query(default=120, ge=1, le=200),
+):
+    """按需只读 K 线快照，匿名可访问；30 秒内同参数复用独立缓存。"""
+    return await lookup_candles(request, symbol, interval, limit, False)
+
+
+@router.post(
+    "/candles/refresh",
+    response_model=ExchangeCandlesResponse,
+    dependencies=[Depends(require_token)],
+)
+async def refresh_candles(request: Request, body: ExchangeCandleRequest):
+    return await lookup_candles(request, body.symbol, body.interval, body.limit, True)

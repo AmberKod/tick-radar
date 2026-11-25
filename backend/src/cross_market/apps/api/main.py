@@ -8,6 +8,9 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from cross_market.apps.api.bootstrap import register_modules
 from cross_market.apps.api.middleware import register_middleware
+from cross_market.modules.exchange_quotes.application.candle_service import (
+    ExchangeCandleService,
+)
 from cross_market.modules.exchange_quotes.application.service import ExchangeQuoteService
 from cross_market.modules.indicators.application.minute import MinuteIndicatorService
 from cross_market.modules.indicators.application.service import IndicatorService
@@ -70,6 +73,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     proxy=exchange_proxy or None,
                 ) as exchange_client:
                     app.state.exchange_quote_service = ExchangeQuoteService(
+                        exchange_client, redis, settings
+                    )
+                    # CX K 线：复用同一专用 client，但独立缓存/预算键与 DTO。
+                    app.state.exchange_candle_service = ExchangeCandleService(
                         exchange_client, redis, settings
                     )
                     try:
