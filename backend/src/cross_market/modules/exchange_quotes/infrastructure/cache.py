@@ -6,7 +6,8 @@
 
 from uuid import uuid4
 
-LEASE_SECONDS = 15
+# 租约必须大于 sources.REQUEST_TIMEOUT（15 秒），防请求进行中租约过期导致同标的并发双刷新。
+LEASE_SECONDS = 20
 BUDGET_KEY = "exchange:upstream:budget"
 
 # 与 market_data 一致：租约 owner 校验通过才允许覆盖，防并发迟到写覆盖新值。

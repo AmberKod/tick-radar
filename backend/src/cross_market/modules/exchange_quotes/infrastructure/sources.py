@@ -28,7 +28,9 @@ from cross_market.modules.exchange_quotes.domain.quotes import (
 BINANCE_HOST = "https://fapi.binance.com"
 BITGET_HOST = "https://api.bitget.com"
 MAX_BODY = 64 * 1024
-REQUEST_TIMEOUT = 6
+# 经代理出口实测响应 5-7 秒、connect 偶发 >6 秒，总超时放宽到 15 / connect 10；
+# 租约 TTL 必须大于本值，防同一标的并发双刷新（见 cache.LEASE_SECONDS）。
+REQUEST_TIMEOUT = 15
 
 
 class ExchangeSourceFailure(Exception):
@@ -49,7 +51,7 @@ async def _get_json(
                 "GET",
                 url,
                 params=params,
-                timeout=httpx.Timeout(REQUEST_TIMEOUT, connect=2),
+                timeout=httpx.Timeout(REQUEST_TIMEOUT, connect=10),
                 follow_redirects=False,
             ) as response:
                 if response.status_code == 429:

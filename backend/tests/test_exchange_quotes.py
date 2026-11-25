@@ -428,3 +428,20 @@ async def test_endpoints_read_only_and_auth():
             )
             assert with_token.status_code == 200
             assert with_token.json()["observation_only"] is True
+
+
+def test_exchange_quote_proxy_is_optional_secret():
+    """代理配置仅作用于观察域：默认空（直连），值按密文读取不进日志。"""
+    assert Settings().exchange_quote_proxy_url.get_secret_value() == ""
+    configured = Settings(exchange_quote_proxy_url=SecretStr("http://host.docker.internal:7890"))
+    assert configured.exchange_quote_proxy_url.get_secret_value() == (
+        "http://host.docker.internal:7890"
+    )
+
+
+def test_refresh_lease_outlives_request_timeout():
+    """租约 TTL 必须大于请求超时，防请求进行中租约过期导致同标的并发双刷新。"""
+    from cross_market.modules.exchange_quotes.infrastructure.cache import LEASE_SECONDS
+    from cross_market.modules.exchange_quotes.infrastructure.sources import REQUEST_TIMEOUT
+
+    assert LEASE_SECONDS > REQUEST_TIMEOUT

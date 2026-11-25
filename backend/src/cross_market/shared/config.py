@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     exchange_quote_max_symbols: int = Field(default=20, ge=1, le=50)
     exchange_quote_budget_per_minute: int = Field(default=30, ge=1, le=300)
     exchange_quote_stale_seconds: int = Field(default=180, ge=10, le=3600)
+    # 仅加密平台观察域使用的 HTTP(S) 代理；不设全局代理，腾讯/新浪主备链路始终直连
+    # （新浪经代理实测 403）。容器内填 http://host.docker.internal:7890，留空直连。
+    exchange_quote_proxy_url: SecretStr = SecretStr("")
     # 按交易所本地日期配置临时全日闭市；不用于单证券停牌。
     calendar_closed_dates: dict[str, str] = Field(default_factory=dict, max_length=100)
     # 外部通知渠道：凭据只在后端读取；留空表示不启用该渠道。
