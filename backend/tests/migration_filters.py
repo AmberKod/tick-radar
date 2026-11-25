@@ -2,10 +2,22 @@
 
 
 def later_alert_object(obj, name, kind):
-    """0013 的持仓盈亏规则列、索引与外键，以及 0014 的发件箱按渠道唯一约束。"""
+    """0013 持仓规则、0014 发件箱按渠道唯一、0015 证券资产类别列之后才加入的对象。
+
+    include_object 回调返回 True 表示「排除该差异」。
+    """
     table = getattr(getattr(obj, "table", None), "name", None)
     if kind == "column":
-        return (table, name) in {("t_alert_rule", "account_id"), ("t_alert_log", "position")}
+        if (table, name) in {
+            ("t_alert_rule", "account_id"),
+            ("t_alert_log", "position"),
+            ("t_security", "asset_class"),
+            ("t_security", "venue_symbol"),
+            ("t_security", "underlying_symbol"),
+            ("t_security", "settle_asset"),
+        }:
+            return True
+        return False
     if kind == "index":
         return name == "ix_t_alert_rule_account_id"
     if kind == "foreign_key_constraint":

@@ -331,7 +331,7 @@ def test_downgrade_refuses_to_drop_position_rule_facts(tmp_path):
     command.upgrade(config, "head")
     engine = create_engine(f"sqlite:///{path}")
     with engine.begin() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0014"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0015"
         # 最新迁移后的真实结构必须与模型完全一致。
         assert (
             compare_metadata(

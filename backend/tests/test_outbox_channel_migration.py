@@ -8,6 +8,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
+from migration_filters import later_alert_object
 from sqlalchemy import create_engine, text
 
 from cross_market.shared.database import Base
@@ -62,10 +63,19 @@ def test_upgrade_keeps_legacy_rows_and_allows_multi_channel(tmp_path):
         assert connection.scalar(text("SELECT count(*) FROM t_alert_outbox")) == 1
     command.upgrade(config, "0014")
     with engine.begin() as connection:
-        # 升级后元数据与模型一致；旧行还在，且同一事件可新增外部渠道行。
+        # 升级到 0014 后元数据与模型一致；0015 才加入的证券资产类别列应排除。
         assert (
             compare_metadata(
-                MigrationContext.configure(connection, opts={"compare_type": True}), Base.metadata
+                MigrationContext.configure(
+                    connection,
+                    opts={
+                        "compare_type": True,
+                        "include_object": lambda obj, name, kind, reflected, compare_to: (
+                            not later_alert_object(obj, name, kind)
+                        ),
+                    },
+                ),
+                Base.metadata,
             )
             == []
         )
@@ -82,7 +92,7 @@ def test_upgrade_keeps_legacy_rows_and_allows_multi_channel(tmp_path):
     # 二次升级是幂等的，不破坏已有数据。
     command.upgrade(config, "head")
     with engine.begin() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0014"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0015"
         assert connection.scalar(text("SELECT count(*) FROM t_alert_outbox")) == 3
     engine.dispose()
 
@@ -135,5 +145,5 @@ def test_empty_database_upgrade_and_downgrade_roundtrip(tmp_path):
         assert ("event_id",) in unique_indexes(connection)
     command.upgrade(config, "head")
     with engine.begin() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0014"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0015"
     engine.dispose()

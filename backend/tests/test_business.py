@@ -374,7 +374,7 @@ def test_openapi_error_and_enum_contract(client):
     assert dto["id"]["type"] == "string"
     for field in ("market", "exchange", "security_type", "status"):
         assert dto[field]["enum"]
-    assert dto["source"]["enum"] == ["MANUAL", "TENCENT_LOOKUP"]
+    assert dto["source"]["enum"] == ["MANUAL", "TENCENT_LOOKUP", "EXCHANGE_MANUAL"]
     for path in ("/api/v1/securities", "/api/v1/watchlists"):
         responses = schema["paths"][path]["get"]["responses"]
         for status in ("401", "404", "409", "422", "503"):

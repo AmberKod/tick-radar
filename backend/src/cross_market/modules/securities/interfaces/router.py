@@ -1,9 +1,11 @@
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request
 
 from cross_market.modules.securities.application import service
 from cross_market.modules.securities.application.schemas import (
+    AssetClass,
+    Market,
     SecurityCreate,
     SecurityDTO,
     SecurityFromQuote,
@@ -33,12 +35,18 @@ async def create_security(body: SecurityCreate, session: Session):
 async def list_securities(
     session: Session,
     q: str = Query(default="", max_length=120),
-    market: Literal["CN", "HK", "US"] | None = None,
+    market: Market | None = None,
+    asset_class: AssetClass | None = None,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
 ):
     return await service.list_securities(
-        session, q=q, market=market, page=page, page_size=page_size
+        session,
+        q=q,
+        market=market,
+        asset_class=asset_class,
+        page=page,
+        page_size=page_size,
     )
 
 

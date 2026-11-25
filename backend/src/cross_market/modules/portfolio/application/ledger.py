@@ -88,6 +88,9 @@ async def create_entry(session, account_id, body):
         security = await get_security(session, body.security_id)
         if security.status != "ACTIVE":
             raise AppError(409, "SECURITY_INACTIVE", "证券已停用")
+        # CX 标的的 currency 是 USD，同币种校验会误放行；必须按资产类别显式拒绝。
+        if security.asset_class != "EQUITY":
+            raise AppError(422, "ASSET_CLASS_NOT_LEDGER_ELIGIBLE", "加密平台标的不可进入原币账本")
         if security.currency != owner.currency:
             raise AppError(409, "CURRENCY_MISMATCH", "证券与账户币种不匹配")
         if body.kind == "SPLIT":

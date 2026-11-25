@@ -1,9 +1,23 @@
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from cross_market.modules.securities.application.schemas import SecurityDTO, SecurityPage
+from cross_market.modules.securities.application.schemas import (
+    ASSET_CLASS_BY_TYPE,
+    SecurityDTO,
+    SecurityPage,
+)
 from cross_market.modules.securities.infrastructure.models import Security
 from cross_market.shared.exceptions import AppError
+
+# CX 标的价格以美元数值表示，保证金/结算资产另存 settle_asset=USDT；
+# 三法币映射保持原样，不改变任何既有证券的币种。
+CURRENCY_BY_MARKET = {"CN": "CNY", "HK": "HKD", "US": "USD", "CX": "USD"}
+
+
+def venue_symbol_of(symbol: str) -> str | None:
+    """从 CX 四段式 symbol 取平台原始符号，其余市场返回 None。"""
+    parts = symbol.split(":")
+    return parts[3] if len(parts) == 4 and parts[0] == "CX" else None
 
 
 async def get_security(session: AsyncSession, security_id: str) -> SecurityDTO:
@@ -20,11 +34,15 @@ async def get_securities(session: AsyncSession, ids: list[str]) -> dict[str, Sec
 
 async def create_security(session, body):
     market = body.symbol.split(":")[0]
+    is_exchange = market == "CX"
     row = Security(
         **body.model_dump(),
         market=market,
-        currency={"CN": "CNY", "HK": "HKD", "US": "USD"}[market],
-        source="MANUAL",
+        currency=CURRENCY_BY_MARKET[market],
+        asset_class=ASSET_CLASS_BY_TYPE[body.security_type],
+        venue_symbol=venue_symbol_of(body.symbol),
+        settle_asset="USDT" if is_exchange else None,
+        source="EXCHANGE_MANUAL" if is_exchange else "MANUAL",
     )
     session.add(row)
     await session.flush()
@@ -34,6 +52,8 @@ async def create_security(session, body):
 async def create_from_quote(session, body, quote_service):
     from cross_market.modules.market_data.application.symbols import resolve_exchange
 
+    if body.symbol.split(":")[0] == "CX":
+        raise AppError(422, "EXCHANGE_MANUAL_ONLY", "加密平台标的须显式登记，不走公开报价查询")
     response = await quote_service.get_quotes([body.symbol], refresh=True)
     quote = response.quotes[0]
     if not quote.name or not quote.price or not quote.provider_symbol or quote.error:
@@ -53,6 +73,10 @@ async def create_from_quote(session, body, quote_service):
         market=quote.market,
         currency=quote.currency,
         name=quote.name,
+        asset_class="EQUITY",
+        venue_symbol=None,
+        underlying_symbol=None,
+        settle_asset=None,
         source="TENCENT_LOOKUP",
     )
     session.add(row)
@@ -60,10 +84,12 @@ async def create_from_quote(session, body, quote_service):
     return SecurityDTO.model_validate(row)
 
 
-async def list_securities(session, *, q="", market=None, page=1, page_size=20):
+async def list_securities(session, *, q="", market=None, asset_class=None, page=1, page_size=20):
     statement = select(Security)
     if market is not None:
         statement = statement.where(Security.market == market)
+    if asset_class is not None:
+        statement = statement.where(Security.asset_class == asset_class)
     if q.strip():
         statement = statement.where(
             or_(
