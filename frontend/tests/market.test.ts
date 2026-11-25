@@ -15,7 +15,7 @@ import type { QuoteDTO } from '../src/modules/market/types'
 import { streamQuotes } from '../src/modules/market/api/stream'
 vi.mock('../src/modules/market/api/stream', () => ({ streamQuotes: vi.fn() }))
 vi.mock('../src/modules/market/api', () => ({ getQuote: vi.fn(), getQuotes: vi.fn(), refreshQuotes: vi.fn(), getGroups: vi.fn(), getItems: vi.fn(), createGroup: vi.fn(), createSecurityFromQuote: vi.fn(), addItem: vi.fn() }))
-const quote: QuoteDTO = { symbol: 'US:AAPL', name: null, market: 'US', currency: 'USD', currency_basis: 'MARKET_METADATA', timestamp_semantics: 'VENDOR_UPDATE_UNVERIFIED', timestamp_timezone_basis: 'UNVERIFIED', source: 'tencent_public', provider_symbol: 'usAAPL', price: null, prev_close: null, change: null, change_percent: null, market_timestamp: null, source_time_raw: null, received_at: null, cache_age_seconds: null, source_time_status: 'UNKNOWN', market_status: 'UNKNOWN', market_state: 'UNKNOWN', market_state_reason: '日历未知', market_state_basis: 'UNAVAILABLE', delay_status: 'UNKNOWN', quality_status: 'UNKNOWN', error: null, observation_only: true, warnings: [] }
+const quote: QuoteDTO = { symbol: 'US:AAPL', name: null, market: 'US', currency: 'USD', currency_basis: 'MARKET_METADATA', timestamp_semantics: 'VENDOR_UPDATE_UNVERIFIED', timestamp_timezone_basis: 'UNVERIFIED', source: 'tencent_public', fallback_used: false, provider_symbol: 'usAAPL', price: null, prev_close: null, change: null, change_percent: null, market_timestamp: null, source_time_raw: null, received_at: null, cache_age_seconds: null, source_time_status: 'UNKNOWN', market_status: 'UNKNOWN', market_state: 'UNKNOWN', market_state_reason: '日历未知', market_state_basis: 'UNAVAILABLE', delay_status: 'UNKNOWN', quality_status: 'UNKNOWN', error: null, observation_only: true, warnings: [] }
 const group = { id: 'g1', name: '自选', position: 0 }
 const usable = { ...quote, name: 'Apple', price: '100' }
 vi.mock('naive-ui', () => ({
@@ -33,6 +33,16 @@ describe('行情观察', () => {
     expect(wrapper.text()).toContain('历史K线')
     expect(link.props('to')).toEqual({ path: '/market/history', query: { symbol: 'US:AAPL' } })
     wrapper.unmount()
+  })
+  it('报价来源显示中文源名，备用源降级时额外标注', () => {
+    const primary = mount(QuoteTable, { props: { quotes: [{ ...quote }] } })
+    expect(primary.find('[data-testid="quote-source"]').text()).toBe('腾讯公开')
+    expect(primary.find('[data-testid="quote-fallback"]').exists()).toBe(false)
+    primary.unmount()
+    const fallback = mount(QuoteTable, { props: { quotes: [{ ...quote, source: 'sina_public', fallback_used: true }] } })
+    expect(fallback.find('[data-testid="quote-source"]').text()).toBe('新浪公开')
+    expect(fallback.find('[data-testid="quote-fallback"]').text()).toBe('备用源')
+    fallback.unmount()
   })
   it('旧分组迟到成员和流事件均不能覆盖新分组', async () => {
     const store = useMarketStore()

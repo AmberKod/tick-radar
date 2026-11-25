@@ -3493,9 +3493,14 @@ export interface components {
             /**
              * Source
              * @default tencent_public
-             * @constant
+             * @enum {string}
              */
-            source: "tencent_public";
+            source: "tencent_public" | "sina_public";
+            /**
+             * Fallback Used
+             * @default false
+             */
+            fallback_used: boolean;
             /** Provider Symbol */
             provider_symbol: string;
             /** Provider Exchange */

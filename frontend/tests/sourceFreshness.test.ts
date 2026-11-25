@@ -6,7 +6,7 @@ import { collectionAgeLabel, sourceAgeLabel, sourceStatusLabel, sourceTimeText, 
 
 const baseQuote: QuoteDTO = {
   symbol: 'HK:00700', name: 'Tencent', market: 'HK', currency: 'HKD', currency_basis: 'MARKET_METADATA',
-  source: 'tencent_public', provider_symbol: 'hk00700', timestamp_semantics: 'VENDOR_UPDATE_UNVERIFIED',
+  source: 'tencent_public', fallback_used: false, provider_symbol: 'hk00700', timestamp_semantics: 'VENDOR_UPDATE_UNVERIFIED',
   timestamp_timezone_basis: 'UNVERIFIED', market_status: 'UNKNOWN', market_state: 'UNKNOWN',
   market_state_reason: '日历未知', market_state_basis: 'UNAVAILABLE', delay_status: 'UNKNOWN',
   quality_status: 'UNKNOWN', source_time_status: 'UNKNOWN', observation_only: true,
