@@ -7660,6 +7660,158 @@
           }
         ]
       }
+    },
+    "/api/v1/exchange-quotes/quote": {
+      "get": {
+        "tags": [
+          "exchange-quotes"
+        ],
+        "summary": "Quote",
+        "operationId": "quote_api_v1_exchange_quotes_quote_get",
+        "parameters": [
+          {
+            "name": "symbol",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "title": "Symbol"
+            }
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Refresh"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeQuoteDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/exchange-quotes/quotes": {
+      "get": {
+        "tags": [
+          "exchange-quotes"
+        ],
+        "summary": "Quotes",
+        "operationId": "quotes_api_v1_exchange_quotes_quotes_get",
+        "parameters": [
+          {
+            "name": "symbols",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 1400,
+              "title": "Symbols"
+            }
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Refresh"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeQuotesResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/exchange-quotes/refresh": {
+      "post": {
+        "tags": [
+          "exchange-quotes"
+        ],
+        "summary": "Refresh Quotes",
+        "operationId": "refresh_quotes_api_v1_exchange_quotes_refresh_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExchangeQuoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeQuotesResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -14964,6 +15116,334 @@
           "dividend_income"
         ],
         "title": "ValuedPortfolioPosition"
+      },
+      "ExchangeQuoteDTO": {
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "venue": {
+            "type": "string",
+            "enum": [
+              "BINANCE",
+              "BITGET"
+            ],
+            "title": "Venue"
+          },
+          "product": {
+            "type": "string",
+            "enum": [
+              "PERP",
+              "SPOT"
+            ],
+            "title": "Product"
+          },
+          "venue_symbol": {
+            "type": "string",
+            "title": "Venue Symbol"
+          },
+          "asset_class": {
+            "type": "string",
+            "enum": [
+              "EXCHANGE_DERIVATIVE",
+              "TOKENIZED_EQUITY"
+            ],
+            "title": "Asset Class"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "binance_usdm_public",
+              "bitget_usdt_futures_public"
+            ],
+            "title": "Source"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "index_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index Price"
+          },
+          "mark_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mark Price"
+          },
+          "funding_rate_raw": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Funding Rate Raw"
+          },
+          "change_24h_raw": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change 24H Raw"
+          },
+          "high_24h": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High 24H"
+          },
+          "low_24h": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low 24H"
+          },
+          "source_time_raw": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Time Raw"
+          },
+          "source_time_field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Time Field"
+          },
+          "timestamp_semantics": {
+            "type": "string",
+            "const": "VENDOR_RAW_UNVERIFIED",
+            "title": "Timestamp Semantics",
+            "default": "VENDOR_RAW_UNVERIFIED"
+          },
+          "field_availability": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "AVAILABLE",
+                "LOCATION_RESTRICTED",
+                "NOT_PROVIDED_BY_SOURCE"
+              ]
+            },
+            "type": "object",
+            "title": "Field Availability"
+          },
+          "market_status": {
+            "type": "string",
+            "const": "ALWAYS_OPEN",
+            "title": "Market Status",
+            "default": "ALWAYS_OPEN"
+          },
+          "location_restricted": {
+            "type": "boolean",
+            "title": "Location Restricted",
+            "default": false
+          },
+          "received_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received At"
+          },
+          "attempted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempted At"
+          },
+          "cache_age_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Age Seconds"
+          },
+          "delay_status": {
+            "type": "string",
+            "const": "UNKNOWN",
+            "title": "Delay Status",
+            "default": "UNKNOWN"
+          },
+          "quality_status": {
+            "type": "string",
+            "enum": [
+              "UNKNOWN",
+              "STALE",
+              "UNAVAILABLE",
+              "INVALID"
+            ],
+            "title": "Quality Status",
+            "default": "UNAVAILABLE"
+          },
+          "observation_only": {
+            "type": "boolean",
+            "const": true,
+            "title": "Observation Only",
+            "default": true
+          },
+          "disclosure": {
+            "type": "string",
+            "title": "Disclosure",
+            "default": "加密平台公开接口标的，非真实股票；无股权、无投票权，永续合约无股息；美元数值报价、USDT 保证金与结算；7×24 交易，价格可能显著偏离正股；含杠杆与资金费率（永续）或发行方/托管方信用风险（代币化现货）。未核实展示/缓存授权，仅供观察。"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExchangeQuoteError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbol",
+          "venue",
+          "product",
+          "venue_symbol",
+          "asset_class",
+          "source",
+          "field_availability"
+        ],
+        "title": "ExchangeQuoteDTO"
+      },
+      "ExchangeQuoteError": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ExchangeQuoteError"
+      },
+      "ExchangeQuoteRequest": {
+        "properties": {
+          "symbols": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Symbols"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "symbols"
+        ],
+        "title": "ExchangeQuoteRequest"
+      },
+      "ExchangeQuotesResponse": {
+        "properties": {
+          "quotes": {
+            "items": {
+              "$ref": "#/components/schemas/ExchangeQuoteDTO"
+            },
+            "type": "array",
+            "title": "Quotes"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked At"
+          },
+          "observation_only": {
+            "type": "boolean",
+            "const": true,
+            "title": "Observation Only",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "quotes",
+          "checked_at"
+        ],
+        "title": "ExchangeQuotesResponse"
       }
     },
     "securitySchemes": {
