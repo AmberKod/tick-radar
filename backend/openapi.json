@@ -254,7 +254,8 @@
                   "enum": [
                     "CN",
                     "HK",
-                    "US"
+                    "US",
+                    "CX"
                   ],
                   "type": "string"
                 },
@@ -263,6 +264,27 @@
                 }
               ],
               "title": "Market"
+            }
+          },
+          {
+            "name": "asset_class",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "EQUITY",
+                    "EXCHANGE_DERIVATIVE",
+                    "TOKENIZED_EQUITY"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Asset Class"
             }
           },
           {
@@ -14083,7 +14105,7 @@
         "properties": {
           "symbol": {
             "type": "string",
-            "maxLength": 40,
+            "maxLength": 64,
             "title": "Symbol"
           },
           "exchange": {
@@ -14095,7 +14117,9 @@
               "HKEX",
               "NASDAQ",
               "NYSE",
-              "AMEX"
+              "AMEX",
+              "BINANCE",
+              "BITGET"
             ],
             "title": "Exchange"
           },
@@ -14104,7 +14128,9 @@
             "enum": [
               "STOCK",
               "ETF",
-              "ADR"
+              "ADR",
+              "STOCK_PERP",
+              "TOKEN_SPOT"
             ],
             "title": "Security Type"
           },
@@ -14113,6 +14139,18 @@
             "maxLength": 120,
             "minLength": 1,
             "title": "Name"
+          },
+          "underlying_symbol": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Underlying Symbol"
           }
         },
         "additionalProperties": false,
@@ -14140,7 +14178,8 @@
             "enum": [
               "CN",
               "HK",
-              "US"
+              "US",
+              "CX"
             ],
             "title": "Market"
           },
@@ -14153,7 +14192,9 @@
               "HKEX",
               "NASDAQ",
               "NYSE",
-              "AMEX"
+              "AMEX",
+              "BINANCE",
+              "BITGET"
             ],
             "title": "Exchange"
           },
@@ -14162,7 +14203,9 @@
             "enum": [
               "STOCK",
               "ETF",
-              "ADR"
+              "ADR",
+              "STOCK_PERP",
+              "TOKEN_SPOT"
             ],
             "title": "Security Type"
           },
@@ -14179,6 +14222,48 @@
             ],
             "title": "Currency"
           },
+          "asset_class": {
+            "type": "string",
+            "enum": [
+              "EQUITY",
+              "EXCHANGE_DERIVATIVE",
+              "TOKENIZED_EQUITY"
+            ],
+            "title": "Asset Class"
+          },
+          "venue_symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Venue Symbol"
+          },
+          "underlying_symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Underlying Symbol"
+          },
+          "settle_asset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settle Asset"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -14191,7 +14276,8 @@
             "type": "string",
             "enum": [
               "MANUAL",
-              "TENCENT_LOOKUP"
+              "TENCENT_LOOKUP",
+              "EXCHANGE_MANUAL"
             ],
             "title": "Source"
           },
@@ -14215,6 +14301,10 @@
           "security_type",
           "name",
           "currency",
+          "asset_class",
+          "venue_symbol",
+          "underlying_symbol",
+          "settle_asset",
           "status",
           "source",
           "created_at",
@@ -14226,7 +14316,7 @@
         "properties": {
           "symbol": {
             "type": "string",
-            "maxLength": 40,
+            "maxLength": 64,
             "title": "Symbol"
           },
           "exchange": {
