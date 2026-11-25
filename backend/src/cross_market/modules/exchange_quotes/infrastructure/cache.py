@@ -1,0 +1,64 @@
+"""加密平台股票类标的的独立缓存与预算键。
+
+键前缀 `exchange:` 与现有 `market:` 完全隔离：不共用 50 标的槽位、30 次/分预算、
+报价缓存与 SSE 通道。本模块只做缓存与租约，不发布事件（CX 不进现有 SSE）。
+"""
+
+from uuid import uuid4
+
+LEASE_SECONDS = 15
+BUDGET_KEY = "exchange:upstream:budget"
+
+# 与 market_data 一致：租约 owner 校验通过才允许覆盖，防并发迟到写覆盖新值。
+PUBLISH = """
+if redis.call('get', KEYS[1]) ~= ARGV[1] then return 0 end
+redis.call('set', KEYS[2], ARGV[2], 'EX', ARGV[3])
+return 1
+"""
+
+BUDGET = """
+local window = math.floor(tonumber(redis.call('TIME')[1]) / 60)
+local key = KEYS[1] .. ':' .. window
+local count = tonumber(redis.call('get', key) or '0')
+if count >= tonumber(ARGV[1]) then return 0 end
+redis.call('incr', key)
+redis.call('expire', key, 120)
+return 1
+"""
+
+
+class ExchangeQuoteCache:
+    """独立 Redis 键空间；接口与 RedisQuoteCache 相似但前缀与预算完全分离。"""
+
+    def __init__(self, redis):
+        self.redis = redis
+
+    @staticmethod
+    def _key(symbol: str) -> str:
+        return f"exchange:quote:{symbol}"
+
+    @staticmethod
+    def _lease_key(symbol: str) -> str:
+        return f"exchange:refresh:{symbol}"
+
+    async def read(self, symbol: str) -> str | None:
+        return await self.redis.get(self._key(symbol))
+
+    async def read_many(self, symbols: list[str]) -> list[str | None]:
+        return await self.redis.mget([self._key(symbol) for symbol in symbols])
+
+    async def write(self, symbol: str, payload: str, owner: str, ttl: int = 3600) -> bool:
+        keys = [self._lease_key(symbol), self._key(symbol)]
+        return bool(await self.redis.eval(PUBLISH, len(keys), *keys, owner, payload, ttl))
+
+    async def preload(self, symbol: str, payload: str, ttl: int = 3600) -> None:
+        """仅供测试预置旧值；生产刷新始终走租约写入。"""
+        await self.redis.set(self._key(symbol), payload, ex=ttl)
+
+    async def acquire(self, symbol: str) -> str | None:
+        owner = uuid4().hex
+        acquired = await self.redis.set(self._lease_key(symbol), owner, nx=True, ex=LEASE_SECONDS)
+        return owner if acquired else None
+
+    async def take_budget(self, limit: int) -> bool:
+        return bool(await self.redis.eval(BUDGET, 1, BUDGET_KEY, limit))

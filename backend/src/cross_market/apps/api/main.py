@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from cross_market.apps.api.bootstrap import register_modules
 from cross_market.apps.api.middleware import register_middleware
+from cross_market.modules.exchange_quotes.application.service import ExchangeQuoteService
 from cross_market.modules.indicators.application.minute import MinuteIndicatorService
 from cross_market.modules.indicators.application.service import IndicatorService
 from cross_market.modules.market_calendar.application.service import CalendarService
@@ -60,6 +61,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.quote_stream = QuoteStreamService(
                     app.state.quote_service, RedisQuoteEvents(redis)
                 )
+                # 独立观察域：不注入交易日历、不接 SSE、不共用报价预算。
+                app.state.exchange_quote_service = ExchangeQuoteService(client, redis, settings)
                 try:
                     yield
                 finally:
