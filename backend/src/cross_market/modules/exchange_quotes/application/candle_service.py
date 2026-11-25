@@ -150,37 +150,46 @@ class ExchangeCandleService:
             return self._failure(
                 identity, old, now, "REFRESH_IN_PROGRESS", ERROR_MESSAGES["REFRESH_IN_PROGRESS"]
             )
-        if not await self.cache.take_budget(self.budget_limit):
-            return self._failure(
-                identity, old, now, "BUDGET_EXHAUSTED", ERROR_MESSAGES["BUDGET_EXHAUSTED"]
-            )
         try:
-            bars, received_at = await self.sources[venue].fetch(
-                product, venue_symbol, interval, limit
-            )
-        except ExchangeSourceFailure as exc:
-            return self._failure(
-                identity,
-                old,
-                now,
-                exc.code,
-                ERROR_MESSAGES.get(exc.code, "公开接口请求失败"),
-            )
+            if not await self.cache.take_budget(self.budget_limit):
+                return self._failure(
+                    identity, old, now, "BUDGET_EXHAUSTED", ERROR_MESSAGES["BUDGET_EXHAUSTED"]
+                )
+            try:
+                bars, received_at = await self.sources[venue].fetch(
+                    product, venue_symbol, interval, limit
+                )
+            except ExchangeSourceFailure as exc:
+                return self._failure(
+                    identity,
+                    old,
+                    now,
+                    exc.code,
+                    ERROR_MESSAGES.get(exc.code, "公开接口请求失败"),
+                )
 
-        response = ExchangeCandlesResponse(
-            **identity,
-            bars=[ExchangeCandleBar(**bar) for bar in bars],
-            received_at=received_at,
-            attempted_at=now,
-            cache_age_seconds=0.0,
-            quality_status="UNKNOWN",
-            checked_at=now,
-        )
-        try:
-            await self.cache.write(symbol, interval, limit, response.model_dump_json(), owner=owner)
-        except Exception:  # noqa: BLE001 - Redis 故障时降级为直连，不影响已取得的快照
-            pass
-        return response
+            response = ExchangeCandlesResponse(
+                **identity,
+                bars=[ExchangeCandleBar(**bar) for bar in bars],
+                received_at=received_at,
+                attempted_at=now,
+                cache_age_seconds=0.0,
+                quality_status="UNKNOWN",
+                checked_at=now,
+            )
+            try:
+                await self.cache.write(
+                    symbol, interval, limit, response.model_dump_json(), owner=owner
+                )
+            except Exception:  # noqa: BLE001 - Redis 故障时降级为直连，不影响已取得的快照
+                pass
+            return response
+        finally:
+            # 租约只保护请求进行中；结束即按 owner 释放，避免紧接的强制刷新被 20 秒 TTL 阻塞。
+            try:
+                await self.cache.release(symbol, interval, limit, owner)
+            except Exception:  # noqa: BLE001 - Redis 故障不影响已完成的响应
+                pass
 
     @staticmethod
     def _is_fresh(old: ExchangeCandlesResponse, now: datetime) -> bool:

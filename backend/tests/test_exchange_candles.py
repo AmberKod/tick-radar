@@ -316,6 +316,20 @@ async def test_upstream_failure_returns_empty_bars_then_stale_snapshot():
     await redis.aclose()
 
 
+async def test_refresh_right_after_get_is_not_blocked_by_lease():
+    redis = fakeredis.aioredis.FakeRedis()
+    seen: list[str] = []
+    async with httpx.AsyncClient(transport=httpx.MockTransport(make_handler(seen=seen))) as client:
+        service = ExchangeCandleService(client, redis, Settings())
+        first = await service.get_candles(BINANCE_SYMBOL, "1m", 2)
+        second = await service.get_candles(BINANCE_SYMBOL, "1m", 2, refresh=True)
+    assert first.error is None and second.error is None
+    assert len(first.bars) == len(second.bars) == 2
+    assert len(seen) == 2, "强制刷新应重新取数，而不是被上一次 GET 的租约挡住"
+    assert await redis.get(f"exchange:candle:lease:{BINANCE_SYMBOL}:1m:2") is None
+    await redis.aclose()
+
+
 async def test_missing_old_snapshot_failure_has_no_fabricated_bars():
     redis = fakeredis.aioredis.FakeRedis()
     async with httpx.AsyncClient(transport=httpx.MockTransport(make_handler(binance=[]))) as client:
