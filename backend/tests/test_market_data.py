@@ -324,7 +324,8 @@ async def test_negative_cache_expires_and_get_recovers():
 
     redis = fakeredis.aioredis.FakeRedis()
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        service = QuoteService(client, redis, Settings())
+        # 本例验证单源负缓存与过期重试；关闭备用源，避免降级后第一次就成功。
+        service = QuoteService(client, redis, Settings(quote_fallback_enabled=False))
         failed = (await service.get_quotes(["CN:600519"])).quotes[0]
         assert failed.received_at is None
         assert failed.attempted_at is not None

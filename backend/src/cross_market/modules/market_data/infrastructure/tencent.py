@@ -4,17 +4,23 @@ from datetime import UTC, datetime
 
 import httpx
 
-from cross_market.modules.market_data.domain.quotes import provider_symbol
-
-
-class ProviderFailure(Exception):
-    def __init__(self, code: str):
-        self.code = code
+from cross_market.modules.market_data.application.ports import ProviderFailure
+from cross_market.modules.market_data.domain.quotes import parse_record, provider_symbol
 
 
 class TencentSource:
+    """腾讯公开行情；`~` 分隔记录，字段布局见 domain.quotes.parse_record。"""
+
+    name = "tencent_public"
+
     def __init__(self, client: httpx.AsyncClient):
         self.client = client
+
+    def symbol_key(self, symbol: str) -> str | None:
+        return provider_symbol(symbol)
+
+    def parse(self, symbol: str, raw: str) -> dict:
+        return parse_record(symbol, raw)
 
     async def fetch(self, symbols: list[str]) -> tuple[dict[str, str], datetime]:
         if not 1 <= len(symbols) <= 50:

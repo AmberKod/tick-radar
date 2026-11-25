@@ -117,3 +117,97 @@ def parse_record(symbol: str, raw: str) -> dict:
         "market_timestamp": timestamp,
         "timestamp_timezone_basis": "MARKET_INFERRED" if timestamp else "UNVERIFIED",
     }
+
+
+def sina_symbol_key(symbol: str) -> str | None:
+    """新浪公开行情代码；未验证覆盖的证券返回 None，不猜测。
+
+    北交所（4/8/92 开头）与带点划线的美股代码尚未验证新浪覆盖，明确不映射。
+    """
+    market, _, ticker = symbol.partition(":")
+    if market == "CN" and re.fullmatch(r"[0-9]{6}", ticker):
+        if ticker.startswith(("4", "8", "92")):
+            return None
+        if ticker.startswith(("6", "5")):
+            return "sh" + ticker
+        if ticker.startswith(("0", "3", "15")):
+            return "sz" + ticker
+        return None
+    if market == "HK" and re.fullmatch(r"0[0-9]{4}", ticker):
+        return "rt_hk" + ticker
+    if market == "US" and re.fullmatch(r"[A-Z][A-Z0-9]*", ticker):
+        return "gb_" + ticker.lower()
+    return None
+
+
+# 新浪三市场字段布局：价格、昨收、名称、日期、时刻、时区。
+# 美股 parts[3] 只是未核验语义的更新标记，与腾讯 US 一致只保留原文、不转 UTC。
+_SINA_LAYOUT = {
+    "CN": (3, 2, 0, 30, 31, "Asia/Shanghai"),
+    "HK": (6, 3, 1, 17, 18, "Asia/Hong_Kong"),
+    "US": (1, 26, 0, 3, None, None),
+}
+
+
+def parse_sina_record(symbol: str, raw: str) -> dict:
+    """解析新浪逗号分隔记录，输出与 parse_record 相同的字段集合。
+
+    CN 昨收 parts[2]、HK 昨收 parts[3]、US 昨收 parts[26] 已与腾讯同标的昨收
+    逐项对照；不把美股更新标记当作行情时点，也不为停牌零价编造报价。
+    """
+    if sina_symbol_key(symbol) is None:
+        raise ValueError("新浪源未覆盖该证券代码")
+    market = symbol.split(":")[0]
+    price_index, previous_index, name_index, date_index, time_index, zone = _SINA_LAYOUT[market]
+    parts = raw.split(",")
+    needed = max(
+        index
+        for index in (price_index, previous_index, name_index, date_index, time_index)
+        if index is not None
+    )
+    if len(parts) <= needed:
+        raise ValueError("报价记录不完整")
+    # 新浪记录内不含证券代码或币种字段，身份由 fetch 的 key 白名单保证（见 sina.py）；
+    # CN/HK 再按市场校验日期指纹，防止把其他市场的记录错位解析成行情。
+    # 美股时间语义未核验、也不转 UTC，不用它做格式门槛。
+    if zone and not re.fullmatch(
+        r"\d{4}-\d{2}-\d{2}" if market == "CN" else r"\d{4}/\d{2}/\d{2}",
+        parts[date_index].strip(),
+    ):
+        raise ValueError("供应商记录布局与市场不匹配")
+    price_text = parts[price_index].strip()
+    previous_text = parts[previous_index].strip()
+    price = positive_decimal(price_text)
+    previous = positive_decimal(previous_text)
+    with localcontext() as context:
+        context.prec = 80
+        change = price - previous
+        percent = (change / previous * 100).quantize(Decimal("0.0001"))
+    source_time = (
+        f"{parts[date_index].strip()} {parts[time_index].strip()}"
+        if time_index is not None
+        else parts[date_index].strip()
+    )
+    timestamp = None
+    if zone:
+        for pattern in ("%Y%m%d%H%M%S", "%Y/%m/%d %H:%M:%S", "%Y-%m-%d %H:%M:%S"):
+            try:
+                timestamp = (
+                    datetime.strptime(source_time, pattern)
+                    .replace(tzinfo=ZoneInfo(zone))
+                    .astimezone(UTC)
+                )
+                break
+            except ValueError:
+                continue
+    return {
+        "name": parts[name_index].strip()[:120] or None,
+        "provider_exchange": infer_exchange(symbol),
+        "price": price_text,
+        "prev_close": previous_text,
+        "change": format(change, "f"),
+        "change_percent": format(percent, ".4f"),
+        "source_time_raw": source_time or None,
+        "market_timestamp": timestamp,
+        "timestamp_timezone_basis": "MARKET_INFERRED" if timestamp else "UNVERIFIED",
+    }

@@ -13256,9 +13256,17 @@
           },
           "source": {
             "type": "string",
-            "const": "tencent_public",
+            "enum": [
+              "tencent_public",
+              "sina_public"
+            ],
             "title": "Source",
             "default": "tencent_public"
+          },
+          "fallback_used": {
+            "type": "boolean",
+            "title": "Fallback Used",
+            "default": false
           },
           "provider_symbol": {
             "type": "string",

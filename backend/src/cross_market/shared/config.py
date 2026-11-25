@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     notification_dispatch_interval_seconds: int = Field(default=2, ge=1, le=60)
     quote_refresh_interval_seconds: int = Field(default=30, ge=10, le=300)
     quote_max_symbols: int = Field(default=50, ge=1, le=50)
+    # 主源技术失败时按标的降级到新浪公开候选源；关闭后维持单源行为。
+    quote_fallback_enabled: bool = True
     # 按交易所本地日期配置临时全日闭市；不用于单证券停牌。
     calendar_closed_dates: dict[str, str] = Field(default_factory=dict, max_length=100)
     # 外部通知渠道：凭据只在后端读取；留空表示不启用该渠道。

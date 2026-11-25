@@ -1,9 +1,11 @@
 import asyncio
+import logging
 from datetime import UTC, datetime
 from time import monotonic
 
 from cross_market.modules.market_calendar.application.schemas import Exchange
 from cross_market.modules.market_calendar.application.service import CalendarService
+from cross_market.modules.market_data.application.ports import ProviderFailure
 from cross_market.modules.market_data.application.schemas import (
     QuoteDTO,
     QuoteError,
@@ -12,13 +14,13 @@ from cross_market.modules.market_data.application.schemas import (
 from cross_market.modules.market_data.domain.quotes import (
     CURRENCIES,
     infer_exchange,
-    parse_record,
     provider_symbol,
     source_time_age,
     source_time_status,
 )
 from cross_market.modules.market_data.infrastructure.cache import LEASE_SECONDS, RedisQuoteCache
-from cross_market.modules.market_data.infrastructure.tencent import ProviderFailure, TencentSource
+from cross_market.modules.market_data.infrastructure.sina import SinaSource
+from cross_market.modules.market_data.infrastructure.tencent import TencentSource
 
 # Redis故障时，同进程所有服务实例共享保守预算。
 _local_budget_window = -1
@@ -38,7 +40,9 @@ def take_local_budget() -> bool:
 
 class QuoteService:
     def __init__(self, client, redis, settings, calendar: CalendarService | None = None):
+        # 主源保持不变；备用源只在主源技术失败时按标的补位，不改变主源选择口径。
         self.source = TencentSource(client)
+        self.fallback_source = SinaSource(client)
         self.calendar = calendar
         self.cache = RedisQuoteCache(redis)
         self.settings = settings
@@ -68,6 +72,11 @@ class QuoteService:
 
     def present(self, quote: QuoteDTO, checked_at: datetime) -> QuoteDTO:
         quote = quote.model_copy(deep=True)
+        # 降级说明按本轮标记动态生成，避免旧价降级为 STALE 后仍带着误导性的 warning。
+        if quote.fallback_used:
+            quote.warnings.append(
+                "主源未返回可用报价，已降级到新浪公开候选源；授权与实时时效仍未核验"
+            )
         quote.source_age_seconds = source_time_age(
             quote.market, quote.market_timestamp, checked_at
         )
@@ -158,6 +167,34 @@ class QuoteService:
         interval = LEASE_SECONDS if quote.error else self.settings.quote_refresh_interval_seconds
         return stamp is None or (datetime.now(UTC) - stamp).total_seconds() >= interval
 
+    @staticmethod
+    def _parse_attempt(source, symbol, records, received_at, failure):
+        """尝试用指定源解析一个标的；失败返回 None，由调用方决定是否降级。"""
+        if failure is not None or received_at is None:
+            return None
+        try:
+            key = source.symbol_key(symbol)
+        except ValueError:
+            return None
+        if key is None or key not in records or not records[key]:
+            return None
+        try:
+            fields = source.parse(symbol, records[key])
+        except ValueError:
+            return None
+        return source.name, fields, received_at, key
+
+    @staticmethod
+    def _has_record(source, symbol, records, failure) -> bool:
+        """主源确有记录但解析失败时保留 INVALID 分类，不与无记录混为一谈。"""
+        if failure is not None:
+            return False
+        try:
+            key = source.symbol_key(symbol)
+        except ValueError:
+            return False
+        return key is not None and key in records and bool(records[key])
+
     async def get_quotes(
         self,
         symbols: list[str],
@@ -225,45 +262,115 @@ class QuoteService:
                     except Exception:
                         cache_failed = True
                         allowed = take_local_budget()
+                    # 主源与必要时的备用源各申请一次预算，两次请求都计入共享上限。
+                    failure = None if allowed else "UPSTREAM_BUDGET_EXCEEDED"
+                    primary_records: dict[str, str] = {}
+                    primary_received: datetime | None = None
                     if allowed:
                         try:
-                            records, received_at = await self.source.fetch(list(pending))
-                            failure = None
+                            primary_records, primary_received = await self.source.fetch(
+                                list(pending)
+                            )
                         except ProviderFailure as exc:
-                            records, received_at, failure = {}, None, exc.code
-                    else:
-                        records, received_at, failure = {}, None, "UPSTREAM_BUDGET_EXCEEDED"
+                            failure = exc.code
+                    parsed: dict[str, tuple] = {}
+                    invalid: set[str] = set()
+                    unresolved: list[str] = []
+                    for symbol in pending:
+                        outcome = self._parse_attempt(
+                            self.source, symbol, primary_records, primary_received, failure
+                        )
+                        if outcome is not None:
+                            parsed[symbol] = outcome
+                        else:
+                            unresolved.append(symbol)
+                            if self._has_record(
+                                self.source, symbol, primary_records, failure
+                            ):
+                                invalid.add(symbol)
+                    # 仅主源请求失败、缺记录或记录无效时降级；不按源龄/质量择优选源，
+                    # 避免把「主备切换状态机」的语义提前混入观察版。
+                    # 先确定确实有可降级标的，再申请预算；无标的时不发请求也不扣费。
+                    # 备用源请求单独占用预算，防止一轮采集发出两次请求却只扣一次。
+                    supported = [
+                        symbol
+                        for symbol in unresolved
+                        if self.fallback_source.symbol_key(symbol) is not None
+                    ]
+                    fallback_allowed = False
+                    if supported and self.settings.quote_fallback_enabled and allowed:
+                        try:
+                            fallback_allowed = await self.cache.take_budget()
+                        except Exception:
+                            cache_failed = True
+                            fallback_allowed = take_local_budget()
+                    fallback_records: dict[str, str] = {}
+                    fallback_received: datetime | None = None
+                    fallback_failure = None
+                    if fallback_allowed:
+                        try:
+                            fallback_records, fallback_received = (
+                                await self.fallback_source.fetch(supported)
+                            )
+                        except ProviderFailure as exc:
+                            fallback_failure = exc.code
+                        rescued = 0
+                        for symbol in unresolved:
+                            outcome = self._parse_attempt(
+                                self.fallback_source,
+                                symbol,
+                                fallback_records,
+                                fallback_received,
+                                fallback_failure,
+                            )
+                            if outcome is not None:
+                                parsed[symbol] = outcome
+                                rescued += 1
+                        if rescued:
+                            logging.getLogger(__name__).warning(
+                                "", extra={"event": "quote_source_fallback", "rescued": rescued}
+                            )
                     attempted_at = datetime.now(UTC)
                     for symbol, owner in pending.items():
                         old = quotes[symbol]
-                        key = provider_symbol(symbol)
+                        outcome = parsed.get(symbol)
                         quote = self.empty(
                             symbol, failure or "SYMBOL_UNAVAILABLE", "供应商未返回可用报价"
                         )
                         quote.attempted_at = attempted_at
-                        if failure is None and key in records:
-                            try:
-                                fields = parse_record(symbol, records[key])
-                                quote = quote.model_copy(
-                                    update={
-                                        **fields,
-                                        "received_at": received_at,
-                                        "quality_status": "UNKNOWN",
-                                        "error": None,
-                                    }
-                                )
-                            except ValueError:
-                                quote.quality_status = "INVALID"
-                                quote.error = QuoteError(
-                                    code="INVALID_PROVIDER_RECORD", message="供应商报价无效"
-                                )
+                        if outcome is not None:
+                            source_name, fields, received_at, provider_key = outcome
+                            used_fallback = source_name != self.source.name
+                            quote = quote.model_copy(
+                                update={
+                                    **fields,
+                                    "source": source_name,
+                                    "provider_symbol": provider_key,
+                                    "fallback_used": used_fallback,
+                                    "received_at": received_at,
+                                    "quality_status": "UNKNOWN",
+                                    "error": None,
+                                }
+                            )
+                        elif symbol in invalid:
+                            quote.quality_status = "INVALID"
+                            quote.error = QuoteError(
+                                code="INVALID_PROVIDER_RECORD", message="供应商报价无效"
+                            )
                         if quote.error and old and old.price:
+                            # 本轮两源均未取到报价：保留旧价但清除本轮不成立的降级标记。
                             quote = old.model_copy(
                                 deep=True,
                                 update={
                                     "quality_status": "STALE",
                                     "error": quote.error,
                                     "attempted_at": attempted_at,
+                                    "fallback_used": False,
+                                    "warnings": [
+                                        warning
+                                        for warning in old.warnings
+                                        if "已降级到新浪公开候选源" not in warning
+                                    ],
                                 },
                             )
                         published = owner is None
