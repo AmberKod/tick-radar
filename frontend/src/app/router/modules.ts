@@ -13,8 +13,6 @@ export const workspaceModules: WorkspaceModule[] = [
     description: '查询公共历史日线与原始成交量。', scope: ['历史日线', '复权选择', '原始成交量'] },
   { key: 'exchange_quotes', path: '/exchange-quotes', label: '币股观察', english: 'Exchange Quotes', icon: ChartNoAxesCombined, enabled: true,
     description: '币安 / Bitget 股票永续与代币化现货的独立观察报价。', scope: ['股票永续', '代币化现货', '字段可用性'] },
-  { key: 'overview', path: '/system', label: '系统概览', english: 'Overview', icon: LayoutDashboard, enabled: true,
-    description: '基础服务状态与模块接入进度', scope: [] },
   { key: 'securities', path: '/securities', label: '证券主数据', english: 'Securities', icon: ScanSearch, enabled: true,
     description: '手工维护证券身份与基础资料。', scope: ['证券查询', '手工录入', '资料维护'] },
   { key: 'watchlist', path: '/watchlist', label: '自选股', english: 'Watchlist', icon: Star, enabled: true,
@@ -29,4 +27,6 @@ export const workspaceModules: WorkspaceModule[] = [
     description: '基于真实数据开展证券与组合分析。', scope: ['证券分析', '组合分析', '分析结果'] },
   { key: 'system', path: '/settings', label: '系统设置', english: 'Settings', icon: Settings2, enabled: false,
     description: '查看并管理数据接入与系统运行配置。', scope: ['数据源配置', '任务配置', '通知设置'] },
+  { key: 'overview', path: '/system', label: '系统概览', english: 'Overview', icon: LayoutDashboard, enabled: true,
+    description: '基础服务状态与模块接入进度', scope: [] },
 ]
