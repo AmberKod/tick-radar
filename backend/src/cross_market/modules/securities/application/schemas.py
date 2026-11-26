@@ -29,7 +29,7 @@ UNDERLYING_SYMBOL = re.compile(r"(?:CN:[0-9]{6}|HK:[0-9]{5}|US:[A-Z][A-Z0-9]*(?:
 
 class SecurityCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    symbol: str = Field(max_length=64)
+    symbol: str = Field(max_length=40)
     exchange: ExchangeName
     security_type: SecurityType
     name: str = Field(min_length=1, max_length=120)
@@ -62,11 +62,17 @@ class SecurityCreate(BaseModel):
                     or (self.exchange == "BSE" and ticker.startswith(("4", "8", "92")))
                 )
         elif market == "HK":
-            valid = bool(re.fullmatch(r"[0-9]{5}", ticker)) and self.exchange == "HKEX"
+            valid = (
+                bool(re.fullmatch(r"[0-9]{5}", ticker))
+                and self.exchange == "HKEX"
+                and self.security_type in {"STOCK", "ETF", "ADR"}
+            )
         elif market == "US":
-            valid = bool(
-                re.fullmatch(r"[A-Z][A-Z0-9]*(?:[.-][A-Z0-9]+)*", ticker)
-            ) and self.exchange in {"NASDAQ", "NYSE", "AMEX"}
+            valid = (
+                bool(re.fullmatch(r"[A-Z][A-Z0-9]*(?:[.-][A-Z0-9]+)*", ticker))
+                and self.exchange in {"NASDAQ", "NYSE", "AMEX"}
+                and self.security_type in {"STOCK", "ETF", "ADR"}
+            )
         elif market == "CX":
             match = CX_SYMBOL.fullmatch(self.symbol)
             if match:
@@ -87,7 +93,7 @@ class SecurityCreate(BaseModel):
 
 class SecurityFromQuote(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    symbol: str = Field(max_length=64)
+    symbol: str = Field(max_length=40)
     exchange: Literal["SSE", "SZSE", "BSE", "HKEX", "NASDAQ", "NYSE", "AMEX"] | None = None
     security_type: Literal["STOCK", "ETF", "ADR"] = "STOCK"
 

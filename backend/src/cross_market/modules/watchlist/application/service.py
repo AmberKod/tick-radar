@@ -136,7 +136,13 @@ async def list_items(session, group_id):
 async def create_item(session, body):
     await groups(session, lock=True)
     await group(session, body.group_id)
-    await get_security(session, body.security_id)
+    security = await get_security(session, body.security_id)
+    if security.asset_class != "EQUITY":
+        raise AppError(
+            422,
+            "ASSET_CLASS_NOT_WATCHLIST_ELIGIBLE",
+            "非股票资产请使用独立币股观察，不纳入股票自选的50标的报价槽与SSE推送",
+        )
     rows = await items(session, body.group_id)
     capacity(rows, 500)
     row = WatchlistItem(**body.model_dump(), position=len(rows))
