@@ -46,6 +46,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             socket_connect_timeout=settings.probe_timeout_seconds,
             socket_timeout=settings.probe_timeout_seconds,
         )
+        app.state.redis = redis
         app.state.health_service = HealthService(
             InfrastructureProbes(engine, redis, settings), settings.version
         )
@@ -96,6 +97,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
+        allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["X-Request-ID", "Authorization", "Content-Type"],
         expose_headers=["X-Request-ID"],

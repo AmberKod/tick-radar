@@ -13,6 +13,11 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="TR_", extra="ignore", hide_input_in_errors=True)
 
     api_token: SecretStr = SecretStr("")
+    # 单用户账号密码登录（与 api_token 二选一或同时配置）；签发 HttpOnly Cookie 会话。
+    auth_username: str = ""
+    auth_password: SecretStr = SecretStr("")
+    auth_session_ttl_seconds: int = Field(default=7 * 24 * 3600, ge=300, le=30 * 24 * 3600)
+    auth_cookie_secure: bool = False
     environment: str = "local"
     log_level: str = "INFO"
     version: str = "0.1.0"
