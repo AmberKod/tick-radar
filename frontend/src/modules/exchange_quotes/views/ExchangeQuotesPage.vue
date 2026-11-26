@@ -11,6 +11,7 @@ import { errorMessage } from '../../../shared/api/client'
 import * as api from '../api'
 import ExchangeQuoteTable from '../components/ExchangeQuoteTable.vue'
 import ExchangeCandlePanel from '../components/ExchangeCandlePanel.vue'
+import ExchangeRegistryPanel from '../components/ExchangeRegistryPanel.vue'
 import type { ExchangeQuoteDTO } from '../types'
 
 const DEFAULT_SYMBOLS = 'CX:BINANCE:PERP:NVDAUSDT,CX:BITGET:PERP:NVDAUSDT'
@@ -26,6 +27,7 @@ const input = ref(DEFAULT_SYMBOLS)
 const token = ref('')
 const quotes = ref<ExchangeQuoteDTO[]>([])
 const selected = ref('')
+let selectionFromRegistry = false
 const checkedAt = ref('')
 const error = ref('')
 const loading = ref(false)
@@ -87,7 +89,15 @@ async function load(forceRefresh = false) {
   }
 }
 
-function useExample(value: string) { input.value = value; void load() }
+function useExample(value: string) { selectionFromRegistry = false; input.value = value; void load() }
+// 私有清单只在显式操作后查询一个标的，不拉取全页报价、不加入股票自选。
+function observeRegistered(symbol: string, kline: boolean) {
+  if (!auth.authenticated) return
+  selectionFromRegistry = true
+  input.value = symbol
+  selected.value = kline ? symbol : ''
+  void load()
+}
 // 同一页内联展开 K 线；再次点击同一标的收起，不新增路由、不改现有看板。
 function toggleCandles(symbol: string) { selected.value = selected.value === symbol ? '' : symbol }
 async function submitToken() {
@@ -102,6 +112,8 @@ function clearPrivate() {
   controller?.abort()
   loading.value = false
   refreshing.value = false
+  token.value = ''
+  if (selectionFromRegistry) { selected.value = ''; input.value = DEFAULT_SYMBOLS; selectionFromRegistry = false }
 }
 watch(() => auth.authenticated, value => { if (!value) refreshing.value = false })
 onMounted(() => { window.addEventListener('auth:cleared', clearPrivate) })
@@ -138,14 +150,16 @@ onBeforeUnmount(() => { window.removeEventListener('auth:cleared', clearPrivate)
     </section>
 
     <section class="panel business-panel">
-      <h2>访问 Token <small>仅「强制刷新」需要，Token 只存浏览器内存</small></h2>
+      <h2>访问 Token <small>登记、私有清单和强制刷新需要；Token 只存浏览器内存</small></h2>
       <form v-if="!auth.authenticated" class="toolbar" @submit.prevent="submitToken">
         <NInput v-model:value="token" type="password" autocomplete="off" aria-label="访问 Token" placeholder="输入访问 Token" />
         <NButton attr-type="submit" :loading="auth.loading" :disabled="auth.loading || !token.trim()">验证</NButton>
       </form>
-      <p v-else class="muted">已验证访问 Token，可使用强制刷新（POST /exchange-quotes/refresh）。</p>
+      <p v-else class="muted">已验证访问 Token，可登记标的、加载私有清单及强制刷新（POST /exchange-quotes/refresh）。</p>
       <NAlert v-if="auth.error" type="error">{{ auth.error }}</NAlert>
     </section>
+
+    <ExchangeRegistryPanel @observe="observeRegistered" />
 
     <section class="panel business-panel">
       <h2>观察报价 <small>本次检查 {{ checkedAtLabel }}</small></h2>
