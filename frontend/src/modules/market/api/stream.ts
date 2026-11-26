@@ -63,7 +63,8 @@ export async function streamQuotes(symbols: string[], options: {
       signal.throwIfAborted(); arm()
       const response = await fetch(`${baseUrl}/events/stream?${new URLSearchParams({ symbols: codes.join(',') })}`, {
         signal: controller.signal,
-        headers: { Authorization: `Bearer ${token}`, 'X-Request-ID': requestId, Accept: 'text/event-stream' },
+        credentials: 'same-origin',
+        headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), 'X-Request-ID': requestId, Accept: 'text/event-stream' },
       })
       if (!response.ok) throw await responseError(response, requestId, token, generation, controller.signal)
       if (!response.headers.get('Content-Type')?.includes('text/event-stream') || !response.body) throw new Error('行情流响应格式无效')

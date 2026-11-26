@@ -9,7 +9,7 @@ import { TokenGate, useAuthStore } from '../../modules/auth'
 const auth = useAuthStore()
 const route = useRoute()
 const system = useSystemStore()
-onMounted(() => { void system.refresh() })
+onMounted(() => { void system.refresh(); void auth.restore() })
 onUnmounted(() => system.cancel())
 </script>
 
@@ -37,6 +37,7 @@ onUnmounted(() => system.cancel())
       <header class="topbar">
         <div class="breadcrumb"><span>工作空间</span><NIcon :component="ChevronRight" size="14" /><strong>{{ route.meta.title }}</strong></div>
         <div class="topbar-actions">
+          <span v-if="auth.authenticated && auth.username" class="auth-user-badge" data-testid="auth-user-badge">已登录：{{ auth.username }}</span>
           <NButton v-if="auth.authenticated" size="small" @click="auth.logout()">退出访问</NButton>
           <span class="connection"><span class="status-dot" :class="system.loading ? 'amber' : system.connected ? 'green' : 'gray'"></span>{{ system.loading ? '正在检查' : system.connected ? 'API 已连接' : 'API 未连接' }}</span>
           <NButton size="small" :loading="system.loading" :disabled="system.loading" @click="system.refresh()"><template #icon><NIcon :component="RefreshCw" /></template>刷新状态</NButton>

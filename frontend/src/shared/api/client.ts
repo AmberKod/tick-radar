@@ -10,13 +10,13 @@ export class ApiError extends Error {
     this.name = 'ApiError'
   }
 }
-export interface RequestOptions { signal?: AbortSignal; timeoutMs?: number }
+export interface RequestOptions { signal?: AbortSignal; timeoutMs?: number; silentUnauthorized?: boolean }
 let accessToken = '', sessionGeneration = 0
 export const getAccessToken = () => accessToken
 export const getSessionGeneration = () => sessionGeneration
 export const setAccessToken = (token: string) => { accessToken = token; sessionGeneration++ }
 export const baseUrl = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '')
-export async function responseError(response: Response, requestId: string, requestToken: string, requestGeneration: number, signal?: AbortSignal): Promise<ApiError> {
+export async function responseError(response: Response, requestId: string, requestToken: string, requestGeneration: number, signal?: AbortSignal, silentUnauthorized = false): Promise<ApiError> {
   signal?.throwIfAborted()
   const body = await response.json().catch(cause => {
     signal?.throwIfAborted()
@@ -26,7 +26,7 @@ export async function responseError(response: Response, requestId: string, reque
   signal?.throwIfAborted()
   const id = response.headers.get('X-Request-ID') || body.trace_id || requestId
   // Token值可重复使用，会话代数仍必须一致才允许旧请求注销当前会话。
-  if (response.status === 401 && sessionGeneration === requestGeneration && accessToken === requestToken) {
+  if (!silentUnauthorized && response.status === 401 && sessionGeneration === requestGeneration && accessToken === requestToken) {
     setAccessToken('')
     window.dispatchEvent(new CustomEvent('api:unauthorized'))
   }
@@ -44,12 +44,12 @@ export async function apiRequest<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', p
   try {
     controller.signal.throwIfAborted()
     const response = await fetch(`${baseUrl}${path}`, {
-      method, signal: controller.signal,
+      method, signal: controller.signal, credentials: 'same-origin',
       headers: { Accept: 'application/json', 'X-Request-ID': requestId, ...(requestToken ? { Authorization: `Bearer ${requestToken}` } : {}), ...(data !== undefined ? { 'Content-Type': 'application/json' } : {}) },
       ...(data !== undefined ? { body: JSON.stringify(data) } : {}),
     })
     if (!response.ok) {
-      throw await responseError(response, requestId, requestToken, requestGeneration, controller.signal)
+      throw await responseError(response, requestId, requestToken, requestGeneration, controller.signal, options.silentUnauthorized)
     }
     if (response.status === 204) return undefined as T
     return await response.json() as T

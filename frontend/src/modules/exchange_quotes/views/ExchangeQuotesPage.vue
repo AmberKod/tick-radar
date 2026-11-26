@@ -24,6 +24,9 @@ const examples = [
 
 const auth = useAuthStore()
 const input = ref(DEFAULT_SYMBOLS)
+const authMode = ref<'password' | 'token'>('password')
+const loginUsername = ref('')
+const loginPassword = ref('')
 const token = ref('')
 const quotes = ref<ExchangeQuoteDTO[]>([])
 const selected = ref('')
@@ -105,6 +108,12 @@ async function submitToken() {
   token.value = ''
   await auth.login(value)
 }
+async function submitPassword() {
+  const user = loginUsername.value.trim()
+  const pass = loginPassword.value
+  loginPassword.value = ''
+  await auth.loginPassword(user, pass)
+}
 // 会话代数变化时取消在途请求并阻止迟到响应回填；公共只读报价不属私有数据，予以保留
 // （登录流程内部也会派发 auth:cleared，清空报价会让刚验证完的强制刷新按钮一直禁用）。
 function clearPrivate() {
@@ -112,6 +121,7 @@ function clearPrivate() {
   controller?.abort()
   loading.value = false
   refreshing.value = false
+  loginPassword.value = ''
   token.value = ''
   if (selectionFromRegistry) { selected.value = ''; input.value = DEFAULT_SYMBOLS; selectionFromRegistry = false }
 }
@@ -150,12 +160,25 @@ onBeforeUnmount(() => { window.removeEventListener('auth:cleared', clearPrivate)
     </section>
 
     <section class="panel business-panel">
-      <h2>访问 Token <small>登记、私有清单和强制刷新需要；Token 只存浏览器内存</small></h2>
-      <form v-if="!auth.authenticated" class="toolbar" @submit.prevent="submitToken">
-        <NInput v-model:value="token" type="password" autocomplete="off" aria-label="访问 Token" placeholder="输入访问 Token" />
-        <NButton attr-type="submit" :loading="auth.loading" :disabled="auth.loading || !token.trim()">验证</NButton>
-      </form>
-      <p v-else class="muted">已验证访问 Token，可登记标的、加载私有清单及强制刷新（POST /exchange-quotes/refresh）。</p>
+      <h2>访问认证 <small>登记、私有清单和强制刷新需要；账号密码登录刷新不掉线，也兼容 API Token</small></h2>
+      <template v-if="!auth.authenticated">
+        <div v-if="auth.passwordEnabled && auth.tokenEnabled" class="toolbar">
+          <NButton size="tiny" :type="authMode === 'password' ? 'primary' : 'default'" @click="authMode = 'password'; auth.error = ''">账号密码登录</NButton>
+          <NButton size="tiny" :type="authMode === 'token' ? 'primary' : 'default'" @click="authMode = 'token'; auth.error = ''">API Token</NButton>
+        </div>
+        <form v-if="authMode === 'password' && auth.passwordEnabled" class="toolbar" @submit.prevent="submitPassword">
+          <NInput v-model:value="loginUsername" name="username" :input-props="{ autocomplete: 'username' }" aria-label="登录账号" placeholder="输入账号" />
+          <NInput v-model:value="loginPassword" name="password" type="password" show-password-on="click" :input-props="{ autocomplete: 'current-password' }" aria-label="登录密码" placeholder="输入密码" />
+          <NButton type="primary" attr-type="submit" :loading="auth.loading" :disabled="auth.loading || !loginUsername.trim() || !loginPassword">登录</NButton>
+        </form>
+        <form v-else class="toolbar" @submit.prevent="submitToken">
+          <NInput v-model:value="token" type="password" autocomplete="off" aria-label="访问 Token" placeholder="输入访问 Token" />
+          <NButton attr-type="submit" :loading="auth.loading" :disabled="auth.loading || !token.trim()">验证</NButton>
+        </form>
+      </template>
+      <p v-else class="muted">
+        {{ auth.username ? `已登录账号 ${auth.username}（安全会话）` : '已验证访问 Token' }}，可登记标的、加载私有清单及强制刷新（POST /exchange-quotes/refresh）。
+      </p>
       <NAlert v-if="auth.error" type="error">{{ auth.error }}</NAlert>
     </section>
 
