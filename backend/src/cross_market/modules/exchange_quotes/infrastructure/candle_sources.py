@@ -45,6 +45,9 @@ async def _get_payload(
             ) as response:
                 if response.status_code == 429:
                     raise ExchangeSourceFailure("PROVIDER_RATE_LIMIT")
+                if response.status_code == 451:
+                    # 法律/地域限制：只明确披露，不重试或改用其他场所数据补数。
+                    raise ExchangeSourceFailure("LOCATION_RESTRICTED")
                 if response.status_code != 200:
                     raise ExchangeSourceFailure("PROVIDER_HTTP_ERROR")
                 payload = bytearray()

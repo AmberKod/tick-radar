@@ -1,7 +1,7 @@
 import re
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -41,7 +41,36 @@ class Settings(BaseSettings):
     exchange_quote_stale_seconds: int = Field(default=180, ge=10, le=3600)
     # 仅加密平台观察域使用的 HTTP(S) 代理；不设全局代理，腾讯/新浪主备链路始终直连
     # （新浪经代理实测 403）。容器内填 http://host.docker.internal:7890，留空直连。
-    exchange_quote_proxy_url: SecretStr = SecretStr("")
+    exchange_quote_proxy_url: SecretStr = Field(
+        default=SecretStr(""),
+        # 显式字段名保留代码构造方式；环境优先规范名，兼容已存在的旧配置。
+        validation_alias=AliasChoices(
+            "exchange_quote_proxy_url", "TR_EXCHANGE_QUOTE_PROXY_URL", "TR_EXCHANGE_QUOTE_PROXY"
+        ),
+    )
+
+    @field_validator("exchange_quote_proxy_url")
+    @classmethod
+    def validate_exchange_proxy(cls, value: SecretStr) -> SecretStr:
+        raw = value.get_secret_value()
+        if not raw:
+            return value
+        try:
+            url = urlsplit(raw)
+            valid = (
+                url.scheme in {"http", "https"}
+                and bool(url.hostname)
+                and not url.query
+                and not url.fragment
+                and url.path in {"", "/"}
+                and (url.port is None or 1 <= url.port <= 65535)
+            )
+        except ValueError:
+            valid = False
+        if not valid:
+            raise ValueError("币股代理必须是不含路径、查询或片段的 HTTP(S) 地址")
+        return value
+
     # 按交易所本地日期配置临时全日闭市；不用于单证券停牌。
     calendar_closed_dates: dict[str, str] = Field(default_factory=dict, max_length=100)
     # 外部通知渠道：凭据只在后端读取；留空表示不启用该渠道。

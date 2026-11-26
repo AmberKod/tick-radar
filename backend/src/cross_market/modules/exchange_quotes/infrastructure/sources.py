@@ -56,6 +56,9 @@ async def _get_json(
             ) as response:
                 if response.status_code == 429:
                     raise ExchangeSourceFailure("PROVIDER_RATE_LIMIT")
+                if response.status_code == 451:
+                    # 法律/地域限制不是瞬时网络错误；终止本次请求，不试其他出口。
+                    raise ExchangeSourceFailure("LOCATION_RESTRICTED")
                 if response.status_code != 200:
                     raise ExchangeSourceFailure("PROVIDER_HTTP_ERROR")
                 payload = bytearray()
