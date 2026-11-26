@@ -22,6 +22,14 @@ vi.mock('../src/modules/exchange_quotes/components/ExchangeCandleChart.vue', () 
 import ExchangeQuoteTable from '../src/modules/exchange_quotes/components/ExchangeQuoteTable.vue'
 import ExchangeCandlePanel from '../src/modules/exchange_quotes/components/ExchangeCandlePanel.vue'
 import ExchangeQuotesPage from '../src/modules/exchange_quotes/views/ExchangeQuotesPage.vue'
+import {
+  barMetrics,
+  formatAxisTick,
+  formatCompactVolume,
+  formatFullVolume,
+  formatReadoutTime,
+  inferPricePrecision,
+} from '../src/modules/exchange_quotes/candleFormat'
 import * as api from '../src/modules/exchange_quotes/api'
 import type {
   ExchangeCandlesResponse,
@@ -158,5 +166,45 @@ describe('币股 K 线面板', () => {
     expect(api.getExchangeCandles).toHaveBeenCalled()
     expect(api.getExchangeQuotes).toHaveBeenCalled()
     wrapper.unmount()
+  })
+
+  it('快捷周期按钮切换后自动重查并更新选中态', async () => {
+    const wrapper = panel()
+    await flushPromises()
+    const dayBtn = wrapper.find('[data-testid="cx-interval-pill-1d"]')
+    expect(dayBtn.exists()).toBe(true)
+    await dayBtn.trigger('click')
+    await flushPromises()
+    expect(vi.mocked(api.getExchangeCandles).mock.calls.at(-1)?.[1]).toBe('1d')
+    expect(dayBtn.attributes('aria-pressed')).toBe('true')
+    wrapper.unmount()
+  })
+})
+
+describe('K 线展示格式化（时间轴、成交量简写、价格精度与区间涨跌）', () => {
+  it('日线轴刻度仅显示 YYYY-MM-DD，分钟线显示 MM-DD HH:mm 避免重叠', () => {
+    // 2026-11-25T15:38:00Z = 北京 2026-11-25 23:38
+    const epoch = 1795621080
+    expect(formatAxisTick(epoch, '1d')).toBe('2026-11-25')
+    expect(formatAxisTick(epoch, '1m')).toBe('11-25 23:38')
+    expect(formatReadoutTime(epoch, '1d')).toBe('2026-11-25 GMT+8')
+    expect(formatReadoutTime(epoch, '15m')).toBe('2026-11-25 23:38 GMT+8')
+  })
+
+  it('成交量支持万/亿去尾零简写与完整数值，空值不补零', () => {
+    expect(formatCompactVolume('16585.33')).toBe('1.66 万')
+    expect(formatCompactVolume('200000000')).toBe('2 亿')
+    expect(formatCompactVolume('950.50')).toBe('950.5')
+    expect(formatCompactVolume(null)).toBe('—')
+    expect(formatFullVolume('16585.3300')).toBe('16,585.33')
+    expect(formatFullVolume(null)).toBe('—')
+  })
+
+  it('价格小数位自适应与单根涨跌幅/振幅计算准确', () => {
+    expect(inferPricePrecision(candleResponse.bars)).toEqual({ precision: 2, minMove: 0.01 })
+    const metrics = barMetrics(candleResponse.bars[1]!)
+    expect(metrics.direction).toBe('up')
+    expect(metrics.pctText).toBe('+0.06%')
+    expect(metrics.amplitudeText).toBe('0.15%')
   })
 })

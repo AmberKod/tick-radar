@@ -2,7 +2,7 @@
 /** 币股标的的同页内联 K 线面板。
  *
  * 与 /market/history 完全分离：只调 /exchange-quotes/candles*，GET 只读无需 Token，
- * 强制刷新走鉴权 POST；源端时点、周期参数、未收盘与延迟未知常显，不补零不拼接。
+ * 强制刷新走鉴权 POST；工具栏与画布居首屏主体，合规披露、源端元信息与字段可用性完整保留。
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { errorMessage } from '../../../shared/api/client'
@@ -49,6 +49,10 @@ function firstSourceTime(): string {
 function statusText(key: string): string {
   const status = response.value?.field_availability?.[key]
   return status ? fieldStatusLabels[status] : '未标注'
+}
+function selectInterval(next: CandleInterval) {
+  if (loading.value || refreshing.value || interval.value === next) return
+  interval.value = next
 }
 
 async function load(forceRefresh = false) {
@@ -108,67 +112,149 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
 
 <template>
   <section class="panel business-panel cx-candle-panel" data-testid="cx-candle-panel">
-    <div class="cx-candle-heading">
-      <h2>K 线观察 <small>{{ symbol }}</small></h2>
-      <span class="muted">7×24 · 无收盘概念 · 延迟状态未知 · 仅供观察</span>
+    <div class="cx-candle-header">
+      <div class="cx-candle-heading">
+        <h2>K 线观察 <small>{{ symbol }}</small></h2>
+        <span class="cx-pill">7×24 · 无收盘</span>
+        <span class="cx-pill cx-pill-warn">延迟未知 · 仅供观察</span>
+      </div>
+
+      <form class="cx-candle-toolbar" @submit.prevent="load()">
+        <div class="cx-interval-pills" role="group" aria-label="快捷周期">
+          <button
+            v-for="item in candleIntervals"
+            :key="item.value"
+            type="button"
+            class="cx-interval-btn"
+            :class="{ active: interval === item.value }"
+            :aria-pressed="interval === item.value"
+            :data-testid="`cx-interval-pill-${item.value}`"
+            :disabled="loading || refreshing"
+            @click="selectInterval(item.value)"
+          >
+            {{ item.label }}
+          </button>
+        </div>
+        <select v-model="interval" class="cx-select cx-interval-select" aria-label="K线周期" data-testid="cx-candle-interval">
+          <option v-for="item in candleIntervals" :key="item.value" :value="item.value">{{ item.label }}</option>
+        </select>
+        <select v-model.number="limit" class="cx-select" aria-label="K线根数" data-testid="cx-candle-limit">
+          <option v-for="item in candleLimits" :key="item" :value="item">{{ item }} 根</option>
+        </select>
+        <button type="submit" class="cx-candle-button" :disabled="loading || refreshing">
+          {{ loading ? '加载中…' : '查询 K 线' }}
+        </button>
+        <button type="button" class="cx-candle-button cx-candle-secondary" :disabled="!canRefresh" @click="load(true)">
+          {{ refreshing ? '刷新中…' : '强制刷新 K 线' }}
+        </button>
+      </form>
     </div>
-    <form class="toolbar cx-candle-toolbar" @submit.prevent="load()">
-      <label>周期<select v-model="interval" aria-label="K线周期" data-testid="cx-candle-interval">
-        <option v-for="item in candleIntervals" :key="item.value" :value="item.value">{{ item.label }}</option>
-      </select></label>
-      <label>根数<select v-model.number="limit" aria-label="K线根数" data-testid="cx-candle-limit">
-        <option v-for="item in candleLimits" :key="item" :value="item">{{ item }} 根</option>
-      </select></label>
-      <button type="submit" class="cx-candle-button" :disabled="loading || refreshing">查询 K 线</button>
-      <button type="button" class="cx-candle-button" :disabled="!canRefresh" @click="load(true)">强制刷新 K 线</button>
-    </form>
-    <p class="muted">周期按场所映射：Bitget 的 1 小时 / 日线实际参数为 1H / 1D；GET 只读无需 Token，同参数 30 秒内复用后端独立缓存。</p>
 
     <div v-if="disclosure" class="cx-candle-disclosure" data-testid="cx-candle-disclosure">{{ disclosure }}</div>
     <p v-if="error" class="cx-candle-error" data-testid="cx-candle-error">{{ error }}</p>
-    <ul v-if="warnings.length" class="cx-candle-warnings" data-testid="cx-candle-warnings">
-      <li v-for="warning in warnings" :key="warning">{{ warning }}</li>
-    </ul>
 
     <template v-if="response">
       <div class="cx-candle-meta" data-testid="cx-candle-meta">
-        <span>场所周期参数 <strong>{{ response.interval_parameter }}</strong></span>
-        <span>源端时点字段 <strong>{{ response.source_time_field }}</strong></span>
-        <span>首根源端原文 <strong>{{ firstSourceTime() }}</strong></span>
-        <span>接收 {{ receivedAt }} · 本次检查 {{ checkedAt }}</span>
-        <span>{{ bars.length }} 根 · {{ qualityLabels[response.quality_status] }}</span>
-        <span>最后一根：<strong>未核验是否已收盘</strong>（不推断 confirmed）</span>
+        <span>周期参数 <strong>{{ response.interval_parameter }}</strong></span>
+        <span><strong>{{ bars.length }}</strong> 根 · {{ qualityLabels[response.quality_status] }}</span>
+        <span>接收 {{ receivedAt }}</span>
+        <span>最后一根：<strong>未核验是否已收盘</strong></span>
         <span v-if="response.error" class="cx-candle-error">{{ response.error.code }}：{{ response.error.message }}</span>
       </div>
-      <div class="cx-candle-availability" data-testid="cx-candle-availability">
-        <span class="availability-title">字段可用性</span>
-        <span v-for="(label, key) in candleFieldLabels" :key="key" class="availability-item">
-          {{ label }}：{{ statusText(key) }}
-        </span>
-      </div>
+
       <ExchangeCandleChart v-if="bars.length" :bars="bars" :interval="response.interval" />
       <p v-else class="small-empty">本轮未取得可绘制的 K 线（不补零、不拼接、不伪造）。</p>
+
+      <details class="cx-candle-details">
+        <summary>口径详情、警告与字段可用性（源端 {{ response.source_time_field }} · 30 秒缓存）</summary>
+        <div class="cx-details-meta">
+          <span>首根源端原文 <strong>{{ firstSourceTime() }}</strong></span>
+          <span>本次检查 {{ checkedAt }}</span>
+          <span>不推断 confirmed · Bitget 1h/1d 参数映射为 1H/1D</span>
+        </div>
+        <ul v-if="warnings.length" class="cx-candle-warnings" data-testid="cx-candle-warnings">
+          <li v-for="warning in warnings" :key="warning">{{ warning }}</li>
+        </ul>
+        <div class="cx-candle-availability" data-testid="cx-candle-availability">
+          <span class="availability-title">字段可用性</span>
+          <span v-for="(label, key) in candleFieldLabels" :key="key" class="availability-item">
+            {{ label }}：{{ statusText(key) }}
+          </span>
+        </div>
+      </details>
     </template>
-    <p v-else-if="!loading && !error" class="small-empty">尚未查询 K 线。</p>
+    <p v-else-if="loading" class="small-empty" role="status">正在获取 {{ symbol }} 的 {{ interval }} K 线…</p>
+    <p v-else-if="!error" class="small-empty">尚未查询 K 线。</p>
+
     <p class="muted cx-candle-footnote">K 线为公开接口 REST 快照，不进入组合、账本与日终，也不纳入阶段 0 判定；源端时间语义、授权与独立性未核实。</p>
   </section>
 </template>
 
 <style scoped>
-.cx-candle-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; }
-.cx-candle-heading h2 { margin: 0; }
-.cx-candle-heading small { font-size: 13px; color: #6c788c; font-weight: 400; }
-.cx-candle-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
-.cx-candle-toolbar label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #5f6c81; }
-.cx-candle-toolbar select { min-width: 110px; padding: 6px 8px; border: 1px solid #d3dbe6; border-radius: 4px; background: #fff; color: #263750; }
-.cx-candle-button { padding: 7px 14px; border: 1px solid #2f6fd0; border-radius: 4px; background: #2f6fd0; color: #fff; cursor: pointer; }
+.cx-candle-header {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px;
+  padding-bottom: 10px; border-bottom: 1px solid #e2e8f0;
+}
+.cx-candle-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.cx-candle-heading h2 { margin: 0; font-size: 16px; }
+.cx-candle-heading small { font-size: 13px; color: #475569; font-weight: 500; }
+.cx-pill {
+  padding: 2px 8px; border-radius: 999px; background: #f1f5f9; color: #475569;
+  font-size: 11px; white-space: nowrap;
+}
+.cx-pill-warn { background: #fef3c7; color: #92400e; }
+
+.cx-candle-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cx-interval-pills {
+  display: inline-flex; border: 1px solid #cbd5e1; border-radius: 6px; overflow: hidden; background: #f8fafc;
+}
+.cx-interval-btn {
+  padding: 5px 10px; border: 0; border-right: 1px solid #e2e8f0; background: transparent;
+  color: #334155; font-size: 12px; cursor: pointer; white-space: nowrap;
+}
+.cx-interval-btn:last-child { border-right: 0; }
+.cx-interval-btn:hover:not(:disabled) { background: #eff6ff; color: #1d4ed8; }
+.cx-interval-btn.active { background: #2563eb; color: #fff; font-weight: 600; }
+.cx-interval-btn:disabled { opacity: .55; cursor: not-allowed; }
+.cx-select {
+  padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 6px;
+  background: #fff; color: #1e293b; font-size: 12px;
+}
+.cx-interval-select {
+  position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none;
+}
+.cx-candle-button {
+  padding: 6px 12px; border: 1px solid #2563eb; border-radius: 6px;
+  background: #2563eb; color: #fff; font-size: 12px; cursor: pointer; white-space: nowrap;
+}
+.cx-candle-secondary { background: #fff; color: #2563eb; }
 .cx-candle-button:disabled { opacity: .5; cursor: not-allowed; }
-.cx-candle-disclosure { margin: 10px 0; padding: 10px 12px; border-left: 3px solid #c9a227; background: #fffbeb; color: #7a5f14; line-height: 1.8; font-size: 12px; }
-.cx-candle-warnings { margin: 8px 0 12px; padding-left: 18px; color: #8a6d1b; font-size: 12px; line-height: 1.9; }
-.cx-candle-error { color: #b54b41; font-size: 12px; }
-.cx-candle-meta { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-bottom: 10px; font-size: 12px; color: #5f6c81; }
-.cx-candle-availability { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 12px; font-size: 11px; color: #6c788c; }
-.availability-title { font-weight: 600; color: #5f6c81; }
+
+.cx-candle-disclosure {
+  margin: 10px 0 8px; padding: 7px 11px; border-left: 3px solid #c9a227; border-radius: 4px;
+  background: #fffbeb; color: #7a5f14; line-height: 1.6; font-size: 12px;
+}
+.cx-candle-error { color: #b54b41; font-size: 12px; margin: 6px 0; }
+.cx-candle-meta {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px;
+  margin-bottom: 8px; font-size: 12px; color: #475569; font-variant-numeric: tabular-nums;
+}
+.cx-candle-details {
+  margin-top: 10px; padding: 8px 12px; border: 1px solid #e2e8f0; border-radius: 6px;
+  background: #f8fafc; font-size: 12px; color: #475569;
+}
+.cx-candle-details summary { cursor: pointer; font-weight: 500; color: #334155; }
+.cx-details-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0; font-size: 12px; }
+.cx-candle-warnings { margin: 6px 0 8px; padding-left: 18px; color: #8a6d1b; font-size: 12px; line-height: 1.75; }
+.cx-candle-availability { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 11px; color: #64748b; }
+.availability-title { font-weight: 600; color: #475569; }
 .availability-item { white-space: nowrap; }
-.cx-candle-footnote { margin-top: 12px; font-size: 12px; }
+.cx-candle-footnote { margin-top: 10px; font-size: 12px; }
+
+@media (max-width: 640px) {
+  .cx-interval-pills { display: none; }
+  .cx-interval-select {
+    position: static; width: auto; height: auto; opacity: 1; pointer-events: auto;
+  }
+}
 </style>
