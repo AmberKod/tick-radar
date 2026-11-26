@@ -59,7 +59,12 @@ async def reset_rule(rule_id: EntityId, body: AlertResetRequest, session: Sessio
 
 @router.post("/rules/{rule_id}/preview", response_model=AlertPreviewResponse)
 async def preview_rule(rule_id: EntityId, request: Request, session: Session):
-    return await service.preview_rule(session, rule_id, request.app.state.quote_service)
+    return await service.preview_rule(
+        session,
+        rule_id,
+        request.app.state.quote_service,
+        getattr(request.app.state, "exchange_quote_service", None),
+    )
 
 
 @router.get("/events", response_model=AlertEventPage)

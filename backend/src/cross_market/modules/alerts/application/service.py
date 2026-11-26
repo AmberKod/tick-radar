@@ -26,6 +26,24 @@ def verify_mode(body):
         raise AppError(422, "REALTIME_NOT_VERIFIED", "来源时效未经验证，不能启用实时提醒")
 
 
+def verify_asset_class(body, security):
+    """CX 标的规则准入校验：仅允许永续价格穿越观察规则，禁止日涨跌幅、持仓盈亏与未实测 SPOT。"""
+    if getattr(security, "asset_class", "EQUITY") == "EQUITY":
+        return
+    if security.security_type != "STOCK_PERP" or security.asset_class != "EXCHANGE_DERIVATIVE":
+        raise AppError(
+            422,
+            "CX_RULE_UNSUPPORTED",
+            "代币化现货公开端点尚未实测，暂不支持创建或启用观察规则",
+        )
+    if not body.rule_type.startswith("PRICE_CROSS_"):
+        raise AppError(
+            422,
+            "CX_RULE_TYPE_UNSUPPORTED",
+            "加密平台标的为7×24且不进账本，仅支持价格上穿/下穿观察规则，不支持日涨跌幅与持仓盈亏规则",
+        )
+
+
 async def verify_account(session, body, security):
     """持仓盈亏规则要求账户存在且记账币种与证券一致；不要求当前已有持仓。"""
     if body.account_id is None:
@@ -47,10 +65,20 @@ async def serialize_rule(session, row, *, security=None):
     )
 
 
-async def list_quote_targets(session, limit=50):
+async def list_quote_targets(session, limit=50, *, asset_class: str | None = None):
     rows = await repo.rules(session, active=True, limit=200)
     securities = await get_securities(session, [row.security_id for row in rows])
-    symbols = list(dict.fromkeys(securities[row.security_id].symbol for row in rows))
+    symbols = list(
+        dict.fromkeys(
+            securities[row.security_id].symbol
+            for row in rows
+            if row.security_id in securities
+            and (
+                asset_class is None
+                or getattr(securities[row.security_id], "asset_class", "EQUITY") == asset_class
+            )
+        )
+    )
     return symbols[: max(0, min(limit, 200))]
 
 
@@ -69,6 +97,7 @@ async def create_rule(session, body):
     security = await get_security(session, body.security_id)
     if security.status != "ACTIVE":
         raise AppError(422, "SECURITY_INACTIVE", "证券已停用，不能创建观察规则")
+    verify_asset_class(body, security)
     await verify_account(session, body, security)
     row = AlertRule(**body.model_dump())
     session.add(row)
@@ -94,6 +123,7 @@ async def update_rule(session, rule_id, body):
     security = await get_security(session, body.security_id)
     if body.enabled and security.status != "ACTIVE":
         raise AppError(422, "SECURITY_INACTIVE", "证券已停用，不能启用观察规则")
+    verify_asset_class(body, security)
     await verify_account(session, body, security)
     now = datetime.now(UTC)
     await repo.versioned_change(
@@ -134,22 +164,33 @@ async def reset_rule(session, rule_id, version):
     return await serialize_rule(session, row)
 
 
-async def preview_rule(session, rule_id, quote_service):
+async def preview_rule(session, rule_id, quote_service, exchange_quote_service=None):
     row = await repo.rule(session, rule_id)
     stored = await repo.state(session, rule_id)
     before = repo.state_value(stored)
     security = await get_security(session, row.security_id)
+    is_cx = getattr(security, "asset_class", "EQUITY") != "EQUITY"
     now = datetime.now(UTC)
     quote = None
     try:
-        snapshot = await quote_service.snapshot([security.symbol])
-        quote = next((item for item in snapshot.quotes if item.symbol == security.symbol), None)
+        if is_cx:
+            if exchange_quote_service is not None:
+                snapshot = await exchange_quote_service.snapshot([security.symbol])
+                quote = next(
+                    (item for item in snapshot.quotes if item.symbol == security.symbol), None
+                )
+        else:
+            snapshot = await quote_service.snapshot([security.symbol])
+            quote = next((item for item in snapshot.quotes if item.symbol == security.symbol), None)
     except Exception:
         # 缓存故障只模拟中断基线，不写入状态，也不回退到网络取价。
         pass
     now = datetime.now(UTC)
     position = await rule_position(session, row)
-    result = evaluate_quote(row, before, quote, security, now, position)
+    stale_seconds = getattr(exchange_quote_service, "stale_seconds", 180)
+    result = evaluate_quote(
+        row, before, quote, security, now, position, exchange_stale_seconds=stale_seconds
+    )
     return AlertPreviewResponse(
         rule_id=row.id,
         eligible=result.eligible,

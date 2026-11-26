@@ -7,8 +7,10 @@ import httpx
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from cross_market.apps.worker.exchange_quote_collector import list_exchange_targets
 from cross_market.apps.worker.runtime import WorkerRuntime
 from cross_market.apps.worker.task_registry import registered_tasks
+from cross_market.modules.exchange_quotes.application.service import ExchangeQuoteService
 from cross_market.modules.market_calendar.application.service import CalendarService
 from cross_market.shared.config import Settings
 from cross_market.shared.database import create_engine
@@ -30,7 +32,8 @@ async def list_collection_targets(session, limit=50) -> list[str]:
         raise ValueError("报价目标数量必须在1至50之间")
     holdings = await portfolio_targets(session, limit=limit)
     watchlist = await watchlist_targets(session, limit=limit)
-    alerts = list(dict.fromkeys(await alert_targets(session, limit=200)))
+    # 股票采集槽位仅覆盖 EQUITY；CX 标的由独立 exchange_quote_collector 按独立预算处理。
+    alerts = list(dict.fromkeys(await alert_targets(session, limit=200, asset_class="EQUITY")))
     primary = list(dict.fromkeys([*holdings, *watchlist]))
     combined = list(dict.fromkeys([*primary, *alerts]))
     if len(combined) <= limit:
@@ -38,7 +41,7 @@ async def list_collection_targets(session, limit=50) -> list[str]:
     # 按最终保留的主目标计算候选，持仓尾部的规则也参与轮转。
     global _alert_collection_offset
     slots = min(10, limit, len(alerts))
-    retained = primary[:limit - slots]
+    retained = primary[: limit - slots]
     candidates = [symbol for symbol in alerts if symbol not in retained]
     if not candidates:
         return primary[:limit]
@@ -76,6 +79,15 @@ async def run() -> int:
         client = await resources.enter_async_context(
             httpx.AsyncClient(timeout=5, follow_redirects=False, trust_env=False)
         )
+        # CX 专用 HTTP client：仅本观察域使用代理，腾讯/新浪主备链路始终直连。
+        exchange_proxy = settings.exchange_quote_proxy_url.get_secret_value()
+        exchange_client = await resources.enter_async_context(
+            httpx.AsyncClient(
+                timeout=httpx.Timeout(20, connect=10),
+                trust_env=False,
+                proxy=exchange_proxy or None,
+            )
+        )
         channel_sender = None
         if settings.notification_channels:
             from cross_market.modules.notifications.infrastructure.channels import ChannelSender
@@ -86,6 +98,10 @@ async def run() -> int:
             list_targets=list_collection_targets,
             quote_service=QuoteService(
                 client=client, redis=redis, settings=settings, calendar=calendar
+            ),
+            exchange_list_targets=list_exchange_targets,
+            exchange_quote_service=ExchangeQuoteService(
+                client=exchange_client, redis=redis, settings=settings
             ),
             settings=settings,
             calendar=calendar,

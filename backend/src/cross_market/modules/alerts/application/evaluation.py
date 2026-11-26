@@ -6,6 +6,7 @@ from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation, localcontext
 from cross_market.modules.alerts.domain.engine import Rule, Sample, evaluate
 from cross_market.modules.alerts.infrastructure import repository as repo
 from cross_market.modules.alerts.infrastructure.models import AlertEvent
+from cross_market.modules.exchange_quotes.application.schemas import ExchangeQuoteDTO
 from cross_market.modules.market_data.application.schemas import QuoteDTO
 from cross_market.modules.market_data.application.service import source_time_age
 from cross_market.modules.portfolio.application.summary import position_basis
@@ -31,9 +32,7 @@ def position_snapshot(account_id, position):
     quantity, total_cost = position
     with localcontext() as context:
         context.prec = 80
-        average = (total_cost / quantity).quantize(
-            Decimal("0.00000001"), rounding=ROUND_HALF_EVEN
-        )
+        average = (total_cost / quantity).quantize(Decimal("0.00000001"), rounding=ROUND_HALF_EVEN)
     return {
         "account_id": account_id,
         "quantity": format(quantity, "f"),
@@ -42,9 +41,50 @@ def position_snapshot(account_id, position):
     }
 
 
-def sample_for(quote, security, rule_type, now, position=None):
+def _cx_sample_for(quote, security, rule_type, now, *, stale_seconds: int = 180):
+    """CX 标的仅支持永续价格穿越观察；按接收龄与独立缓存质量判定，不查股票交易日历。"""
+    if getattr(security, "security_type", None) != "STOCK_PERP":
+        return None, "代币化现货公开端点尚未实测，跳过评估"
+    if not rule_type.startswith("PRICE_CROSS_"):
+        return None, "加密平台标的不支持日涨跌幅或持仓盈亏规则"
+    if quote is None:
+        return None, "独立缓存快照缺少币股报价"
+    if not isinstance(quote, ExchangeQuoteDTO):
+        return None, "币股规则只接受独立币股观察报价"
+    if (
+        quote.symbol != security.symbol
+        or quote.venue != security.exchange
+        or quote.asset_class != security.asset_class
+        or quote.venue_symbol != getattr(security, "venue_symbol", None)
+    ):
+        return None, "币股报价身份或场所不匹配"
+    if quote.error or quote.quality_status != "UNKNOWN":
+        return None, "币股报价错误、过期或不可用"
+    received = quote.received_at
+    if received is None or received.tzinfo is None or received.utcoffset() is None:
+        return None, "币股报价缺少有效接收时间"
+    received = received.astimezone(UTC)
+    age = (now - received).total_seconds()
+    if not 0 <= age <= stale_seconds:
+        return None, f"币股报价接收时间在未来或超过{stale_seconds}秒"
+    try:
+        price = Decimal(quote.price or "NaN")
+        if not price.is_finite() or price <= 0:
+            return None, "价格必须有限且大于零"
+    except (InvalidOperation, ValueError, OverflowError):
+        return None, "报价数值无效"
+    identity = [quote.symbol, quote.source, quote.source_time_raw, quote.price]
+    canonical = json.dumps(identity, ensure_ascii=False, separators=(",", ":"))
+    return Sample(price, hashlib.sha256(canonical.encode()).hexdigest(), received), ""
+
+
+def sample_for(
+    quote, security, rule_type, now, position=None, *, exchange_stale_seconds: int = 180
+):
     if getattr(security, "status", "ACTIVE") != "ACTIVE":
         return None, "证券已停用"
+    if getattr(security, "asset_class", "EQUITY") != "EQUITY":
+        return _cx_sample_for(quote, security, rule_type, now, stale_seconds=exchange_stale_seconds)
     held = rule_type.startswith("POSITION")
     if held and position is None:
         return None, "账户当前没有该证券持仓"
@@ -52,6 +92,8 @@ def sample_for(quote, security, rule_type, now, position=None):
         return None, "持仓成本必须大于零"
     if quote is None:
         return None, "缓存快照缺少报价"
+    if isinstance(quote, ExchangeQuoteDTO):
+        return None, "股票规则不接受加密平台报价"
     if (
         quote.symbol != security.symbol
         or quote.currency != security.currency
@@ -107,8 +149,17 @@ def sample_for(quote, security, rule_type, now, position=None):
     return Sample(value, hashlib.sha256(canonical.encode()).hexdigest(), received), ""
 
 
-def evaluate_quote(row, state, quote, security, now, position=None):
-    sample, reason = sample_for(quote, security, row.rule_type, now, position)
+def evaluate_quote(
+    row, state, quote, security, now, position=None, *, exchange_stale_seconds: int = 180
+):
+    sample, reason = sample_for(
+        quote,
+        security,
+        row.rule_type,
+        now,
+        position,
+        exchange_stale_seconds=exchange_stale_seconds,
+    )
     return evaluate(domain_rule(row), state, sample, now, reason)
 
 
@@ -118,7 +169,13 @@ async def rule_position(session, row):
     return await position_basis(session, row.account_id, row.security_id)
 
 
-async def evaluate_rules(session, quotes: list[QuoteDTO], now: datetime) -> dict:
+async def evaluate_rules(
+    session,
+    quotes: list[QuoteDTO | ExchangeQuoteDTO],
+    now: datetime,
+    *,
+    exchange_stale_seconds: int = 180,
+) -> dict:
     if now.tzinfo is None or now.utcoffset() is None:
         raise ValueError("now 必须带时区")
     now = now.astimezone(UTC)
@@ -150,7 +207,15 @@ async def evaluate_rules(session, quotes: list[QuoteDTO], now: datetime) -> dict
         security = await get_security(session, row.security_id)
         quote = by_symbol.get(security.symbol)
         position = await rule_position(session, row)
-        result = evaluate_quote(row, before, quote, security, now, position)
+        result = evaluate_quote(
+            row,
+            before,
+            quote,
+            security,
+            now,
+            position,
+            exchange_stale_seconds=exchange_stale_seconds,
+        )
         counts["evaluated"] += 1
         if not result.eligible:
             counts["skipped"] += 1

@@ -185,15 +185,17 @@ async def test_schedule_status_is_readonly_independent_and_hides_counts():
         "state": "partial", "checked_at": datetime.now(UTC).isoformat(),
         "symbol_count": 999, "last_error": "private secret",
     })))
-    settings = Settings(market_observation_enabled=False)
+    settings = Settings(market_observation_enabled=False, exchange_quote_enabled=False)
     tasks = await task_statuses(redis, settings)
-    # 第五个外部渠道任务未配置凭据时禁用，不读取 Redis。
-    assert len(tasks) == 5
+    # 独立币股与外部渠道任务均禁用时不读取 Redis，共 6 项诊断。
+    assert len(tasks) == 6
     schedule = next(task for task in tasks if task.name == "schedule_reminder")
     assert schedule.status == "partial"
     assert "日历不可用" in schedule.detail
     assert schedule.symbol_count is None and "secret" not in schedule.model_dump_json()
     assert redis.get.await_count == 2
+    cx_task = next(task for task in tasks if task.name == "exchange_quote_collector")
+    assert cx_task.status == "disabled"
     assert tasks[-1].name == "notification_channel_dispatcher"
     assert tasks[-1].status == "disabled"
     settings.schedule_reminders_enabled = False

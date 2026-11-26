@@ -18,7 +18,9 @@ async def require_owner(runtime):
         raise OwnerLost("任务所有权已失效")
 
 
-async def evaluate_once(runtime, *, session_factory, quote_service):
+async def evaluate_once(
+    runtime, *, session_factory, quote_service=None, exchange_quote_service=None
+):
     from cross_market.modules.alerts.application.evaluation import evaluate_rules
     from cross_market.modules.alerts.application.service import list_quote_targets
 
@@ -27,16 +29,29 @@ async def evaluate_once(runtime, *, session_factory, quote_service):
             await require_owner(runtime)
             symbols = await list_quote_targets(session, limit=200)
             await require_owner(runtime)
-    # 快照等待期间不持有数据库事务，也不调用供应商。
+    # 快照等待期间不持有数据库事务，也不调用供应商；按 CX 前缀分流读取独立缓存键空间。
     symbols = list(dict.fromkeys(symbols))[:200]
+    equity_symbols = [symbol for symbol in symbols if not symbol.startswith("CX:")]
+    cx_symbols = [symbol for symbol in symbols if symbol.startswith("CX:")]
     quotes = []
-    for start in range(0, len(symbols), 50):
-        response = await quote_service.snapshot(symbols[start:start + 50])
-        quotes.extend(response.quotes)
+    if quote_service is not None:
+        for start in range(0, len(equity_symbols), 50):
+            response = await quote_service.snapshot(equity_symbols[start : start + 50])
+            quotes.extend(response.quotes)
+    if exchange_quote_service is not None and cx_symbols:
+        for start in range(0, len(cx_symbols), 50):
+            response = await exchange_quote_service.snapshot(cx_symbols[start : start + 50])
+            quotes.extend(response.quotes)
+    stale_seconds = getattr(exchange_quote_service, "stale_seconds", 180)
     async with session_factory() as session:
         async with session.begin():
             await require_owner(runtime)
-            result = await evaluate_rules(session, quotes, datetime.now(UTC))
+            if exchange_quote_service is not None:
+                result = await evaluate_rules(
+                    session, quotes, datetime.now(UTC), exchange_stale_seconds=stale_seconds
+                )
+            else:
+                result = await evaluate_rules(session, quotes, datetime.now(UTC))
             await require_owner(runtime)
     evaluated, skipped = result["evaluated"], result["skipped"]
     return (
@@ -139,10 +154,15 @@ async def run_periodic(runtime, *, name, interval, callback):
             pass
 
 
-async def alert_engine(runtime, *, session_factory, quote_service):
+async def alert_engine(
+    runtime, *, session_factory, quote_service=None, exchange_quote_service=None
+):
     async def callback():
         return await evaluate_once(
-            runtime, session_factory=session_factory, quote_service=quote_service
+            runtime,
+            session_factory=session_factory,
+            quote_service=quote_service,
+            exchange_quote_service=exchange_quote_service,
         )
 
     await run_periodic(

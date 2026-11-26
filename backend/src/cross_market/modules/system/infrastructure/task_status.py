@@ -13,6 +13,12 @@ DETAILS = {
     "error": "采集失败，请检查网络或数据服务",
     "idle": "暂无自选证券，添加后自动采集",
 }
+EXCHANGE_DETAILS = {
+    "success": "币股观察报价已更新；7×24、延迟与授权尚未验收",
+    "partial": "部分币股观察报价更新失败，已保留错误标记",
+    "error": "币股观察采集失败，请检查网络出口或代理配置",
+    "idle": "暂无已登记活跃币股永续标的，显式登记后自动采集",
+}
 ALERT_DETAILS = {
     "success": "观察规则已评估；实时风控尚未验收",
     "partial": "部分规则跳过，报价覆盖或质量不足",
@@ -66,7 +72,8 @@ def parse_status(raw, interval: int, name="quote_collector", details=None) -> Ta
 
 async def task_statuses(redis, settings) -> list[TaskStatus]:
     market = getattr(settings, "market_observation_enabled", True)
-    specs = (
+    exchange = getattr(settings, "exchange_quote_enabled", False)
+    specs = [
         (
             "quote_collector",
             market,
@@ -75,7 +82,7 @@ async def task_statuses(redis, settings) -> list[TaskStatus]:
         ),
         (
             "alert_engine",
-            market and getattr(settings, "alert_observation_enabled", True),
+            (market or exchange) and getattr(settings, "alert_observation_enabled", True),
             getattr(settings, "alert_scan_interval_seconds", 5),
             ALERT_DETAILS,
         ),
@@ -97,8 +104,20 @@ async def task_statuses(redis, settings) -> list[TaskStatus]:
             getattr(settings, "notification_dispatch_interval_seconds", 2),
             CHANNEL_DETAILS,
         ),
-    )
+    ]
+    # 仅在显式开启独立币股观察域时暴露该任务状态，保持既有 5 任务契约兼容。
+    if hasattr(settings, "exchange_quote_enabled"):
+        specs.insert(
+            4,
+            (
+                "exchange_quote_collector",
+                bool(exchange),
+                getattr(settings, "exchange_quote_refresh_interval_seconds", 60),
+                EXCHANGE_DETAILS,
+            ),
+        )
     disabled = {
+        "exchange_quote_collector": "独立币股观察采集已关闭",
         "schedule_reminder": "定时提醒任务已关闭",
         "notification_channel_dispatcher": "未配置外部通知渠道",
     }

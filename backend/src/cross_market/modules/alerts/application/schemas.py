@@ -7,8 +7,11 @@ from typing import Annotated, Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from cross_market.modules.alerts.domain.engine import UPWARD
+from cross_market.modules.exchange_quotes.application.schemas import ExchangeQuoteDTO
 from cross_market.modules.market_data.application.schemas import QuoteDTO
 from cross_market.shared.identifiers import EntityId
+
+AlertQuoteSnapshot = QuoteDTO | ExchangeQuoteDTO
 
 RuleType = Literal[
     "PRICE_CROSS_UP",
@@ -139,7 +142,7 @@ class AlertEventResponse(UTCResponse):
     value: str
     threshold: str
     reason: str
-    quote: QuoteDTO
+    quote: AlertQuoteSnapshot
     position: AlertPositionSnapshot | None
     created_at: AwareDatetime
     outbox_id: str | None
@@ -159,7 +162,7 @@ class AlertPreviewResponse(BaseModel):
     value: str | None
     status: str
     reason: str
-    quote: QuoteDTO | None
+    quote: AlertQuoteSnapshot | None
     position: AlertPositionSnapshot | None
     state_before: AlertStateResponse
     state_after: AlertStateResponse

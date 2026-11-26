@@ -398,8 +398,8 @@ async def test_main_closes_all_resources_without_real_database(
     monkeypatch.setattr(main.signal, "signal", lambda *a: None)
 
     async def run(runtime):
-        # 未配置外部渠道凭据时不注册第 5 个任务。
-        assert len(runtime.tasks) == (4 if market_enabled else 2)
+        # 未配置外部渠道凭据时，开启 CX 观察域会额外注册 exchange_quote_collector 与 alert_engine。
+        assert len(runtime.tasks) == (5 if market_enabled else 4)
         assert runtime.tasks[-1].func.__name__ == "schedule_reminder"
         if failure:
             raise RuntimeError("password=secret-value")
@@ -407,7 +407,8 @@ async def test_main_closes_all_resources_without_real_database(
 
     monkeypatch.setattr(main.WorkerRuntime, "run", run)
     assert await main.run() == int(failure)
-    client.aclose.assert_awaited_once()
+    # 股票直连 client 与 CX 独立代理 client 均应被释放。
+    assert client.aclose.await_count == 2
     engine.dispose.assert_awaited_once()
     redis.aclose.assert_awaited_once()
 

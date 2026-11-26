@@ -5,6 +5,9 @@ from cross_market.apps.worker.alert_tasks import (
     notification_channel_dispatcher,
     notification_dispatcher,
 )
+from cross_market.apps.worker.exchange_quote_collector import (
+    exchange_quote_collector,
+)
 from cross_market.apps.worker.quote_collector import quote_collector
 from cross_market.apps.worker.schedule_tasks import schedule_reminder
 
@@ -14,6 +17,8 @@ def registered_tasks(
     session_factory=None,
     list_targets=None,
     quote_service=None,
+    exchange_list_targets=None,
+    exchange_quote_service=None,
     settings=None,
     calendar=None,
     channel_sender=None,
@@ -22,7 +27,14 @@ def registered_tasks(
         return ()
     tasks = []
     market_enabled = getattr(settings, "market_observation_enabled", True)
-    if market_enabled and list_targets is not None and quote_service is not None:
+    exchange_enabled = getattr(settings, "exchange_quote_enabled", True)
+    has_market_collector = market_enabled and list_targets is not None and quote_service is not None
+    has_exchange_collector = (
+        exchange_enabled
+        and exchange_list_targets is not None
+        and exchange_quote_service is not None
+    )
+    if has_market_collector:
         tasks.append(
             partial(
                 quote_collector,
@@ -31,19 +43,30 @@ def registered_tasks(
                 quote_service=quote_service,
             )
         )
-    if (
-        market_enabled
-        and getattr(settings, "alert_observation_enabled", True)
-        and quote_service is not None
+    if has_exchange_collector:
+        tasks.append(
+            partial(
+                exchange_quote_collector,
+                session_factory=session_factory,
+                list_targets=exchange_list_targets,
+                exchange_quote_service=exchange_quote_service,
+            )
+        )
+    if getattr(settings, "alert_observation_enabled", True) and (
+        (market_enabled and quote_service is not None)
+        or (exchange_enabled and exchange_quote_service is not None)
     ):
         tasks.append(
-            partial(alert_engine, session_factory=session_factory, quote_service=quote_service)
+            partial(
+                alert_engine,
+                session_factory=session_factory,
+                quote_service=quote_service,
+                exchange_quote_service=exchange_quote_service,
+            )
         )
     tasks.append(partial(notification_dispatcher, session_factory=session_factory))
     if calendar is not None and getattr(settings, "schedule_reminders_enabled", True):
-        tasks.append(
-            partial(schedule_reminder, session_factory=session_factory, calendar=calendar)
-        )
+        tasks.append(partial(schedule_reminder, session_factory=session_factory, calendar=calendar))
     # 仅在配置了外部渠道凭据时注册；未配置时系统只有站内通知。
     if channel_sender is not None and getattr(settings, "notification_channels", ()):
         tasks.append(

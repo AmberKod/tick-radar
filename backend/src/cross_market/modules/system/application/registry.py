@@ -20,7 +20,10 @@ MODULES = tuple(
         ),
         ("watchlist", "自选管理", "C", "foundation", "自选分组、证券关注及排序管理"),
         (
-            "portfolio", "资产持仓", "A", "foundation",
+            "portfolio",
+            "资产持仓",
+            "A",
+            "foundation",
             "单币种账户、审计账本、冲正与移动平均成本核算",
         ),
         (
@@ -31,11 +34,17 @@ MODULES = tuple(
             "日线及沪深15分钟指标观察、版本化参数配置；预警未启用",
         ),
         (
-            "alerts", "监控告警", "A", "foundation",
+            "alerts",
+            "监控告警",
+            "A",
+            "foundation",
             "观察规则、缓存报价评估及交易日尾盘提醒；实时风控尚未验收",
         ),
         (
-            "notifications", "通知渠道", "C", "foundation",
+            "notifications",
+            "通知渠道",
+            "C",
+            "foundation",
             "站内通知、飞书/Bark/Telegram 外部渠道、事务发件箱及投递记录",
         ),
         ("analytics", "分析统计", "B", "planned", "资产分析及统计尚未实施"),
@@ -50,5 +59,6 @@ def disabled_tasks() -> list[TaskStatus]:
         TaskStatus(name="alert_engine", detail="观察告警任务未注册"),
         TaskStatus(name="notification_dispatcher", detail="站内通知任务未注册"),
         TaskStatus(name="schedule_reminder", detail="交易日定时提醒任务未注册"),
+        TaskStatus(name="exchange_quote_collector", detail="币股独立观察采集任务未注册"),
         TaskStatus(name="notification_channel_dispatcher", detail="外部渠道通知任务未注册"),
     ]

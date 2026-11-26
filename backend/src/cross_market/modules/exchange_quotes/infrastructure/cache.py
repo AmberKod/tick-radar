@@ -10,11 +10,17 @@ from uuid import uuid4
 LEASE_SECONDS = 20
 BUDGET_KEY = "exchange:upstream:budget"
 
-# 与 market_data 一致：租约 owner 校验通过才允许覆盖，防并发迟到写覆盖新值。
+# 与 market_data 一致：租约 owner（及可选 Worker 进程锁）校验通过才允许覆盖，防失锁迟到写覆盖新值。
 PUBLISH = """
 if redis.call('get', KEYS[1]) ~= ARGV[1] then return 0 end
+if #KEYS == 3 and redis.call('get', KEYS[3]) ~= ARGV[4] then return 0 end
 redis.call('set', KEYS[2], ARGV[2], 'EX', ARGV[3])
 return 1
+"""
+
+RELEASE = """
+if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end
+return 0
 """
 
 BUDGET = """
@@ -48,9 +54,23 @@ class ExchangeQuoteCache:
     async def read_many(self, symbols: list[str]) -> list[str | None]:
         return await self.redis.mget([self._key(symbol) for symbol in symbols])
 
-    async def write(self, symbol: str, payload: str, owner: str, ttl: int = 3600) -> bool:
+    async def write(
+        self,
+        symbol: str,
+        payload: str,
+        owner: str,
+        ttl: int = 3600,
+        publication_guard: tuple[str, str] | None = None,
+    ) -> bool:
         keys = [self._lease_key(symbol), self._key(symbol)]
-        return bool(await self.redis.eval(PUBLISH, len(keys), *keys, owner, payload, ttl))
+        arguments = [owner, payload, ttl]
+        if publication_guard is not None:
+            keys.append(publication_guard[0])
+            arguments.append(publication_guard[1])
+        return bool(await self.redis.eval(PUBLISH, len(keys), *keys, *arguments))
+
+    async def release(self, symbol: str, owner: str) -> bool:
+        return bool(await self.redis.eval(RELEASE, 1, self._lease_key(symbol), owner))
 
     async def preload(self, symbol: str, payload: str, ttl: int = 3600) -> None:
         """仅供测试预置旧值；生产刷新始终走租约写入。"""

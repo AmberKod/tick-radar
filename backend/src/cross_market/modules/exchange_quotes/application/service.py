@@ -155,7 +155,18 @@ class ExchangeQuoteService:
         venue_symbol: str,
         old: ExchangeQuoteDTO | None,
         now: datetime,
+        *,
+        publication_guard: tuple[str, str] | None = None,
     ) -> ExchangeQuoteDTO:
+        # SPOT 端点尚未实测，直接返回且不消耗租约与每分钟预算。
+        if product != "PERP":
+            return self._fallback(
+                identity,
+                old,
+                now,
+                "ENDPOINT_UNVERIFIED",
+                ERROR_MESSAGES["ENDPOINT_UNVERIFIED"],
+            )
         owner = await self.cache.acquire(symbol)
         if owner is None:
             return self._fallback(
@@ -172,13 +183,25 @@ class ExchangeQuoteService:
         try:
             fields, received_at = await self.sources[venue].fetch(product, venue_symbol)
         except ExchangeSourceFailure as exc:
-            return self._fallback(
+            failed = self._fallback(
                 identity,
                 old,
                 now,
                 exc.code,
                 ERROR_MESSAGES.get(exc.code, "公开接口请求失败"),
             )
+            # 真实上游失败写回缓存，让纯读缓存的告警评估与只读快照立即感知错误状态。
+            try:
+                await self.cache.write(
+                    symbol,
+                    failed.model_dump_json(),
+                    owner=owner,
+                    ttl=3600,
+                    publication_guard=publication_guard,
+                )
+            except Exception:  # noqa: BLE001 - Redis 故障不影响返回失败状态
+                pass
+            return failed
         quote = ExchangeQuoteDTO(
             **identity,
             **{name: fields.get(name) for name in PARSED_FIELDS},
@@ -190,14 +213,21 @@ class ExchangeQuoteService:
         )
         # 缓存写入失败不阻断本次只读响应；不发布 SSE 事件。
         try:
-            await self.cache.write(symbol, quote.model_dump_json(), owner=owner, ttl=3600)
+            await self.cache.write(
+                symbol,
+                quote.model_dump_json(),
+                owner=owner,
+                ttl=3600,
+                publication_guard=publication_guard,
+            )
         except Exception:  # noqa: BLE001 - Redis 故障时降级为直连，不影响已取得的报价
             pass
         return quote
 
-    async def get_quotes(self, symbols: list[str], refresh: bool = False) -> ExchangeQuotesResponse:
-        now = datetime.now(UTC)
-        if not 1 <= len(symbols) <= self.max_symbols:
+    def _parse_symbols(
+        self, symbols: list[str], *, max_items: int
+    ) -> list[tuple[str, str, str, str]]:
+        if not 1 <= len(symbols) <= max_items:
             raise ValueError("加密平台报价代码数量超出独立上限")
         parsed: list[tuple[str, str, str, str]] = []
         seen: set[str] = set()
@@ -208,6 +238,54 @@ class ExchangeQuoteService:
             if symbol not in seen:
                 seen.add(symbol)
                 parsed.append((symbol, venue, product, venue_symbol))
+        return parsed
+
+    async def snapshot(self, symbols: list[str]) -> ExchangeQuotesResponse:
+        """纯读缓存快照，供观察告警评估与试算使用；绝不发起任何上游网络请求。"""
+        now = datetime.now(UTC)
+        if not symbols:
+            return ExchangeQuotesResponse(quotes=[], checked_at=now)
+        parsed = self._parse_symbols(symbols, max_items=200)
+        if not self.enabled:
+            return ExchangeQuotesResponse(
+                quotes=[
+                    self._fallback(
+                        self._identity(*item),
+                        None,
+                        now,
+                        "OBSERVATION_DISABLED",
+                        DISABLED_WARNING,
+                    )
+                    for item in parsed
+                ],
+                checked_at=now,
+            )
+        try:
+            cached = await self.cache.read_many([item[0] for item in parsed])
+        except Exception:  # noqa: BLE001 - 缓存不可读时不伪造报价，也不回退网络取价
+            cached = [None] * len(parsed)
+        quotes: list[ExchangeQuoteDTO] = []
+        for _item, raw in zip(parsed, cached, strict=True):
+            old: ExchangeQuoteDTO | None = None
+            if raw:
+                try:
+                    old = ExchangeQuoteDTO.model_validate_json(raw)
+                except ValueError:
+                    old = None
+            if old is None:
+                continue
+            quotes.append(self._from_cache(old, now))
+        return ExchangeQuotesResponse(quotes=quotes, checked_at=now)
+
+    async def get_quotes(
+        self,
+        symbols: list[str],
+        refresh: bool = False,
+        *,
+        publication_guard: tuple[str, str] | None = None,
+    ) -> ExchangeQuotesResponse:
+        now = datetime.now(UTC)
+        parsed = self._parse_symbols(symbols, max_items=self.max_symbols)
 
         if not self.enabled:
             return ExchangeQuotesResponse(
@@ -240,11 +318,23 @@ class ExchangeQuoteService:
             if old is not None and not refresh and self._is_fresh(old, now):
                 quotes.append(self._from_cache(old, now))
                 continue
-            quotes.append(await self._refresh(self._identity(*item), *item, old, now))
+            quotes.append(
+                await self._refresh(
+                    self._identity(*item),
+                    *item,
+                    old,
+                    now,
+                    publication_guard=publication_guard,
+                )
+            )
         return ExchangeQuotesResponse(quotes=quotes, checked_at=now)
 
     def _is_fresh(self, old: ExchangeQuoteDTO, now: datetime) -> bool:
-        if old.received_at is None or old.quality_status in {"UNAVAILABLE", "INVALID"}:
+        if (
+            old.received_at is None
+            or old.error is not None
+            or old.quality_status in {"STALE", "UNAVAILABLE", "INVALID"}
+        ):
             return False
         age = (now - old.received_at).total_seconds()
         return 0 <= age <= self.stale_seconds
