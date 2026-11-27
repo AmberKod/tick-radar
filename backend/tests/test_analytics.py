@@ -361,6 +361,8 @@ async def test_analytics_overview_endpoint_auth_and_end_to_end(analytics_db_url)
         # 现金 200000 - 140100 = 59900; 持仓 100 * 1500 = 150000; NAV = 209900
         assert body["net_asset_value"] == "209900.00000000"
         assert body["returns"]["unrealized_pnl"] == "9900.00000000"
+        assert body["returns"]["standalone_fees"] == "0.00000000"
+        assert "E" not in body["returns"]["standalone_fees"]
         assert body["top_positions"][0]["symbol"] == "CN:600519"
         assert body["top_positions"][0]["concentration_warning"] is True
         assert len(body["nav_trend"]) == 1

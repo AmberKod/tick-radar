@@ -165,7 +165,7 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
 
       <article class="panel an-kpi">
         <div class="an-kpi-head">
-          <span>观察总回报（未实现+已实现+分红-费用）</span>
+          <span>观察总回报（{{ baseCurrency }}）</span>
           <NIcon :component="TrendingUp" size="16" class="an-icon" />
         </div>
         <strong class="tr-num" :class="`${pnlClass(overview.returns.total_observation_return)}-txt`">

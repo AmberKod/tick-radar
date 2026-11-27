@@ -30,11 +30,11 @@ CURRENCY_LABELS = {
 
 
 def fmt_money(value: Decimal) -> str:
-    return str(value.quantize(MONEY_Q, rounding=ROUND_HALF_UP))
+    return format(value.quantize(MONEY_Q, rounding=ROUND_HALF_UP), "f")
 
 
 def fmt_pct(value: Decimal) -> str:
-    return str(value.quantize(PCT_Q, rounding=ROUND_HALF_UP))
+    return format(value.quantize(PCT_Q, rounding=ROUND_HALF_UP), "f")
 
 
 def market_of(symbol: str) -> str:
