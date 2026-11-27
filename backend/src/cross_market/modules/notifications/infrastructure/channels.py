@@ -3,6 +3,7 @@
 错误只暴露固定格式的代码，不包含地址、凭据或渠道返回的原文。
 """
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -15,6 +16,9 @@ import httpx
 CHANNELS = ("FEISHU", "BARK", "TELEGRAM")
 MAX_RESPONSE_BYTES = 65_536
 TIMEOUT = httpx.Timeout(4, connect=2)
+# 单次发送的总时限，须小于 Worker 单轮 10 秒上限：否则整轮被取消、事务回滚，
+# 这次尝试不会被记录，慢渠道会无退避地反复重发。
+SEND_DEADLINE_SECONDS = 8
 
 
 class ChannelError(Exception):
@@ -97,7 +101,12 @@ class ChannelSender:
         if channel not in self.settings.notification_channels:
             raise ChannelError(f"{channel}_NOT_CONFIGURED")
         text = render(title, body, payload)
-        await getattr(self, "_send_" + channel.lower())(title, text)
+        try:
+            # httpx 的超时按单次读写计，缓慢滴流的响应可以无限拖长；这里限定总时长。
+            async with asyncio.timeout(SEND_DEADLINE_SECONDS):
+                await getattr(self, "_send_" + channel.lower())(title, text)
+        except TimeoutError as error:
+            raise ChannelError("CHANNEL_TIMEOUT") from error
 
     async def _send_feishu(self, title: str, text: str) -> None:
         message = {"msg_type": "text", "content": {"text": text}}

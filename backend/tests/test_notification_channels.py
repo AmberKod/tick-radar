@@ -294,6 +294,20 @@ async def test_network_errors_are_redacted(error, expected):
     assert "dns failed" not in code_of(caught) and "timed out" not in code_of(caught)
 
 
+async def test_slow_channel_is_cut_off_by_total_deadline(monkeypatch):
+    # 总时限独立于 httpx 的单次读写超时：慢渠道必须记为失败，而不是拖到 Worker 整轮被取消。
+    monkeypatch.setattr(channels, "SEND_DEADLINE_SECONDS", 0.05)
+
+    async def handler(request):
+        await asyncio.sleep(1)
+        return httpx.Response(200, json={"code": 0})
+
+    async with channels.ChannelSender(configured(), transport=transport(handler)) as sender:
+        with pytest.raises(channels.ChannelError) as error:
+            await sender.send("FEISHU", "t", "b", {})
+    assert code_of(error) == "CHANNEL_TIMEOUT"
+
+
 async def test_unconfigured_channel_is_rejected_and_proxy_only_affects_telegram():
     settings = configured(
         notify_telegram_proxy_url="http://127.0.0.1:7897",

@@ -564,9 +564,53 @@ def main(argv: Sequence[str] | None = None) -> int:
     create.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     for name in ("restore-check", "inspect"):
         commands.add_parser(name).add_argument("archive", type=Path)
+    # 定时备份入口：独立目录，保留策略只作用于该目录。
+    from cross_market.operations import backup_schedule as schedule
+
+    scheduled = commands.add_parser("scheduled")
+    scheduled.add_argument("--output", type=Path, default=schedule.DEFAULT_SCHEDULED)
+    scheduled.add_argument("--restore-check-days", type=int, default=7)
+    scheduled.add_argument("--mirror", type=Path)
+    prune = commands.add_parser("prune")
+    prune.add_argument("--dir", type=Path, default=schedule.DEFAULT_SCHEDULED)
+    prune.add_argument("--apply", action="store_true")
+    for command in (scheduled, prune):
+        command.add_argument("--keep-daily", type=int, default=30)
+        command.add_argument("--keep-monthly", type=int, default=12)
+    status = commands.add_parser("status")
+    status.add_argument("--dir", type=Path, default=schedule.DEFAULT_SCHEDULED)
+    status.add_argument("--max-age-hours", type=float, default=36)
     args = parser.parse_args(argv)
     try:
-        if args.command == "init-key":
+        if args.command == "scheduled":
+            result = schedule.run_scheduled(
+                args.key,
+                args.output,
+                keep_daily=args.keep_daily,
+                keep_monthly=args.keep_monthly,
+                restore_check_days=args.restore_check_days,
+                mirror=args.mirror,
+            )
+            print(json.dumps(result, ensure_ascii=True))
+            if not result["last_run"]["success"]:
+                parser.exit(2, f"备份操作失败：{result['last_run']['error']}\n")
+            if result.get("status_write_failed"):
+                # 备份本身完成了，但监控依赖的状态文件没更新：不能当作一次干净的成功。
+                parser.exit(2, "备份操作失败：备份已完成，但运行状态未能写入\n")
+        elif args.command == "prune":
+            plan = schedule.plan_retention(
+                load_key(args.key), args.dir, args.keep_daily, args.keep_monthly
+            )
+            # 默认只输出计划；加 --apply 才删除。
+            plan["applied"] = args.apply
+            plan["deleted"] = schedule.apply_retention(args.dir, plan) if args.apply else 0
+            print(json.dumps(plan, ensure_ascii=True))
+        elif args.command == "status":
+            summary = schedule.check_status(args.dir, args.max_age_hours)
+            print(json.dumps(summary, ensure_ascii=True))
+            if not summary["fresh"]:
+                parser.exit(2, "备份操作失败：最近一次成功的定时备份已超过时限\n")
+        elif args.command == "init-key":
             init_key(args.key)
             print("备份密钥已生成，未输出；请另行安全保管。")
         elif args.command == "create":
@@ -586,4 +630,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    # 以 -m 运行时本文件会以 __main__ 身份再加载一次；统一转到包内的同一个模块对象，
+    # 否则定时备份模块抛出的 BackupError 与这里捕获的不是同一个类。
+    from cross_market.operations.backup import main as _package_main
+
+    raise SystemExit(_package_main())
