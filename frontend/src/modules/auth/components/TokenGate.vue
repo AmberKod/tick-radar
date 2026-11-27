@@ -121,7 +121,7 @@ function submitToken() {
     </form>
 
     <NAlert v-if="auth.error" type="error" class="feedback-alert">{{ auth.error }}</NAlert>
-    <p class="muted">系统概览、公共健康检查与历史行情查询无需登录。</p>
+    <p class="muted">全部业务页面与行情数据均需登录后访问；容器健康探针保持独立。</p>
   </section>
 </template>
 

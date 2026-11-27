@@ -43,7 +43,16 @@ export const useSystemStore = defineStore('system', () => {
     loading.value = false
   }
 
-  return { status, modules, loading, error, modulesError, updatedAt, connected, refresh, cancel }
+  function clear() {
+    cancel()
+    status.value = null
+    modules.value = []
+    error.value = null
+    modulesError.value = null
+    updatedAt.value = null
+  }
+
+  return { status, modules, loading, error, modulesError, updatedAt, connected, refresh, cancel, clear }
 })
 
 function asError(value: unknown): Error {

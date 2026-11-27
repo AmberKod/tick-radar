@@ -147,7 +147,7 @@ onBeforeUnmount(() => { window.removeEventListener('auth:cleared', clearPrivate)
     <NAlert v-if="error" type="error" data-testid="cx-error">{{ error }}</NAlert>
 
     <section class="panel business-panel">
-      <h2>标的查询 <small>GET 只读 · 无需 Token · 单次最多 20 个</small></h2>
+      <h2>标的查询 <small>独立只读快照 · 单次最多 20 个</small></h2>
       <form class="toolbar" @submit.prevent="load()">
         <NInput v-model:value="input" aria-label="CX 标的代码" placeholder="CX:BINANCE:PERP:NVDAUSDT，多个用逗号分隔" />
         <NButton type="primary" attr-type="submit" :loading="loading" :disabled="loading || refreshing || !input.trim()">查询报价</NButton>
