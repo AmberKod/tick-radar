@@ -1,0 +1,303 @@
+/* 浅色清爽金融终端视觉增强层：统一色彩 token、数字对齐、卡片层次与按钮规范。 */
+:root {
+  --tr-bg: #f4f7fb;
+  --tr-surface: #ffffff;
+  --tr-surface-soft: #f8fafd;
+  --tr-surface-muted: #f1f5f9;
+  --tr-border: #e4eaf3;
+  --tr-border-strong: #d3deec;
+  --tr-text: #0f172a;
+  --tr-text-secondary: #475569;
+  --tr-text-muted: #7c8aa0;
+  --tr-brand: #2563eb;
+  --tr-brand-hover: #1d4ed8;
+  --tr-brand-soft: #eef4ff;
+  --tr-up: #dc2626;
+  --tr-up-soft: #fef2f2;
+  --tr-down: #15803d;
+  --tr-down-soft: #f0fdf4;
+  --tr-warn: #b45309;
+  --tr-warn-soft: #fffbeb;
+  --tr-radius: 14px;
+  --tr-radius-sm: 10px;
+  --tr-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.025);
+  --tr-shadow-md: 0 4px 18px rgba(15, 23, 42, 0.06);
+  --tr-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+body {
+  background: var(--tr-bg);
+  color: var(--tr-text);
+}
+
+.tabular,
+.tr-num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 左侧导航栏清爽金融终端升级 */
+.sidebar {
+  width: 232px;
+  background: var(--tr-surface);
+  border-right: 1px solid var(--tr-border);
+  padding: 22px 14px 18px;
+  overflow-y: auto;
+}
+
+.main-shell {
+  margin-left: 232px;
+  background: var(--tr-bg);
+}
+
+.brand {
+  padding: 0 8px 4px;
+  font-size: 20px;
+  color: var(--tr-text);
+}
+
+.brand-mark {
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  box-shadow: 0 6px 14px rgba(37, 99, 235, 0.22);
+}
+
+.nav-group-title {
+  margin: 16px 10px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--tr-text-muted);
+  text-transform: uppercase;
+}
+
+.nav-group-title:first-of-type {
+  margin-top: 18px;
+}
+
+.navigation {
+  gap: 3px;
+}
+
+.nav-item {
+  height: 39px;
+  border-radius: 9px;
+  padding: 0 11px;
+  gap: 10px;
+  color: var(--tr-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.nav-item:hover {
+  background: var(--tr-surface-soft);
+  color: var(--tr-text);
+}
+
+.nav-item.active {
+  background: var(--tr-brand-soft);
+  color: var(--tr-brand);
+  font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--tr-brand);
+}
+
+.sidebar-bottom {
+  margin-top: auto;
+  padding: 16px 8px 0;
+}
+
+/* 顶部通栏 */
+.topbar {
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--tr-border);
+  position: sticky;
+  top: 0;
+  z-index: 8;
+}
+
+.auth-user-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--tr-brand-soft);
+  color: var(--tr-brand);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* 统一业务面板卡片质感 */
+.panel,
+.business-panel {
+  background: var(--tr-surface);
+  border: 1px solid var(--tr-border);
+  border-radius: var(--tr-radius);
+  box-shadow: var(--tr-shadow-sm);
+}
+
+.page-heading h1 {
+  color: var(--tr-text);
+  letter-spacing: -0.02em;
+}
+
+.page-heading p {
+  color: var(--tr-text-secondary);
+}
+
+.eyebrow {
+  color: var(--tr-brand);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+/* 统一表格清爽阅读感 */
+.table-scroll {
+  border: 1px solid var(--tr-border);
+  border-radius: 12px;
+  background: var(--tr-surface);
+}
+
+.data-table th {
+  background: var(--tr-surface-soft);
+  color: var(--tr-text-secondary);
+  font-weight: 600;
+  font-size: 12px;
+  border-bottom: 1px solid var(--tr-border);
+}
+
+.data-table td {
+  padding: 13px 14px;
+  border-top: 1px solid #f0f4f9;
+}
+
+.data-table tbody tr:hover {
+  background: #fafcff;
+}
+
+/* 轻量终端状态胶囊 */
+.tr-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.tr-pill.up { background: var(--tr-up-soft); color: var(--tr-up); }
+.tr-pill.down { background: var(--tr-down-soft); color: var(--tr-down); }
+.tr-pill.brand { background: var(--tr-brand-soft); color: var(--tr-brand); }
+.tr-pill.warn { background: var(--tr-warn-soft); color: var(--tr-warn); }
+.tr-pill.neutral { background: var(--tr-surface-muted); color: var(--tr-text-secondary); }
+
+.tr-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+/* 通用按钮外观（供未使用 NButton 的模块页面保持统一清爽感） */
+.tr-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--tr-border-strong);
+  background: var(--tr-surface);
+  color: var(--tr-text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.tr-btn:hover:not(:disabled) {
+  background: var(--tr-surface-soft);
+  border-color: #b7c7dc;
+}
+
+.tr-btn.primary {
+  background: var(--tr-brand);
+  border-color: var(--tr-brand);
+  color: #ffffff;
+}
+
+.tr-btn.primary:hover:not(:disabled) {
+  background: var(--tr-brand-hover);
+  border-color: var(--tr-brand-hover);
+}
+
+.tr-btn.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--tr-brand);
+  padding: 5px 8px;
+}
+
+.tr-btn.ghost:hover:not(:disabled) {
+  background: var(--tr-brand-soft);
+}
+
+.tr-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 可展开的合规/口径折叠条，避免满屏工程感大段警告 */
+.tr-disclosure-fold {
+  border: 1px solid var(--tr-border);
+  border-radius: 10px;
+  background: var(--tr-surface-soft);
+  padding: 10px 14px;
+  font-size: 12px;
+  color: var(--tr-text-secondary);
+}
+
+.tr-disclosure-fold summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--tr-text-secondary);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tr-disclosure-fold summary::-webkit-details-marker {
+  display: none;
+}
+
+.tr-disclosure-fold[open] summary {
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--tr-border);
+}
+
+.tr-disclosure-fold p {
+  margin: 4px 0 0;
+  line-height: 1.7;
+  color: var(--tr-text-muted);
+}
+
+@media (max-width: 1150px) {
+  .sidebar { width: 204px; padding: 18px 10px; }
+  .main-shell { margin-left: 204px; }
+}
+
+@media (max-width: 640px) {
+  .sidebar { width: auto; position: static; overflow-y: visible; padding: 14px 14px 0; }
+  .main-shell { margin-left: 0; }
+  .nav-group-title { display: none; }
+  .nav-item.active { box-shadow: none; }
+}
