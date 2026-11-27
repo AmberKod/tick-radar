@@ -92,9 +92,7 @@ def calculate_intraday(bars: list[Bar], parameters: Params = Params()) -> list[P
     return _calculate(bars, parameters)
 
 
-def _calculate(bars: list[Bar], parameters: Params) -> list[Point]:
-    # 即使调用方绕开dataclass构造，也在领域入口校验参数。
-    Params(**{field.name: getattr(parameters, field.name) for field in fields(Params)})
+def _validate_bars(bars: list[Bar]) -> None:
     previous_day = None
     for bar in bars:
         if previous_day is not None and bar.day <= previous_day:
@@ -105,6 +103,88 @@ def _calculate(bars: list[Bar], parameters: Params) -> list[Point]:
         if not bar.low <= bar.close <= bar.high:
             raise ValueError("日线价格范围无效")
         previous_day = bar.day
+
+
+@dataclass(frozen=True)
+class ExtraParams:
+    """RSI 与 BOLL 的参数；独立于 Params，不进入已保存配置的参数摘要。"""
+
+    rsi_period: int = 14
+    boll_period: int = 20
+    boll_multiplier: Decimal = Decimal(2)
+
+    def __post_init__(self):
+        for name in ("rsi_period", "boll_period"):
+            value = getattr(self, name)
+            if type(value) is not int or not 2 <= value <= 120:
+                raise ValueError(f"指标参数无效：{name}")
+        multiplier = self.boll_multiplier
+        if (
+            not isinstance(multiplier, Decimal)
+            or not multiplier.is_finite()
+            or not Decimal("0.1") <= multiplier <= Decimal(5)
+        ):
+            raise ValueError("指标参数无效：boll_multiplier")
+
+
+@dataclass(frozen=True)
+class ExtraPoint:
+    date: date | datetime
+    rsi: str | None
+    boll_mid: str | None
+    boll_upper: str | None
+    boll_lower: str | None
+
+
+def calculate_extras(bars: list[Bar], parameters: ExtraParams = ExtraParams()) -> list[ExtraPoint]:
+    """RSI（Wilder 平滑）与 BOLL（SMA 中轨、总体标准差）；与主指标逐 Bar 对齐。"""
+    ExtraParams(parameters.rsi_period, parameters.boll_period, parameters.boll_multiplier)
+    _validate_bars(bars)
+    n, m = parameters.rsi_period, parameters.boll_period
+    with localcontext() as context:
+        context.prec = 80
+        context.rounding = ROUND_HALF_EVEN
+        closes = [bar.close for bar in bars]
+        result = []
+        gains: list[Decimal] = []
+        losses: list[Decimal] = []
+        average_gain = average_loss = None
+        for index, bar in enumerate(bars):
+            rsi = None
+            if index:
+                change = closes[index] - closes[index - 1]
+                gain, loss = max(change, Decimal(0)), max(-change, Decimal(0))
+                if index <= n:
+                    gains.append(gain)
+                    losses.append(loss)
+                    if index == n:
+                        # 前 n 个涨跌幅的简单均值作种子。
+                        average_gain = sum(gains, Decimal(0)) / n
+                        average_loss = sum(losses, Decimal(0)) / n
+                else:
+                    average_gain = ((n - 1) * average_gain + gain) / n
+                    average_loss = ((n - 1) * average_loss + loss) / n
+                if average_gain is not None:
+                    total = average_gain + average_loss
+                    # 窗口内价格完全不动时涨跌均为零，取中性值 50。
+                    rsi = Decimal(50) if total == 0 else 100 * average_gain / total
+            mid = upper = lower = None
+            if index >= m - 1:
+                window = closes[index + 1 - m : index + 1]
+                mid = sum(window, Decimal(0)) / m
+                variance = sum(((value - mid) ** 2 for value in window), Decimal(0)) / m
+                band = parameters.boll_multiplier * variance.sqrt()
+                upper, lower = mid + band, mid - band
+            result.append(
+                ExtraPoint(bar.day, *(_format(value) for value in (rsi, mid, upper, lower)))
+            )
+        return result
+
+
+def _calculate(bars: list[Bar], parameters: Params) -> list[Point]:
+    # 即使调用方绕开dataclass构造，也在领域入口校验参数。
+    Params(**{field.name: getattr(parameters, field.name) for field in fields(Params)})
+    _validate_bars(bars)
     with localcontext() as context:
         context.prec = 80
         context.rounding = ROUND_HALF_EVEN

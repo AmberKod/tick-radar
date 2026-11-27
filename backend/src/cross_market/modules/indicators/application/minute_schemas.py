@@ -2,7 +2,10 @@ from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from cross_market.modules.indicators.application.schemas import IndicatorParameters
+from cross_market.modules.indicators.application.schemas import (
+    IndicatorExtraParameters,
+    IndicatorParameters,
+)
 from cross_market.modules.market_data.application.minute_schemas import MinuteHistoryResponse
 
 
@@ -12,6 +15,24 @@ class MinuteIndicatorRequest(BaseModel):
     symbol: str = Field(strict=True, min_length=1, max_length=40)
     limit: int = Field(default=120, strict=True, ge=1, le=250)
     parameters: IndicatorParameters = Field(default_factory=IndicatorParameters)
+    extras: IndicatorExtraParameters | None = None
+
+
+class MinuteIndicatorExtraPoint(BaseModel):
+    timestamp: AwareDatetime
+    rsi: str | None
+    boll_mid: str | None
+    boll_upper: str | None
+    boll_lower: str | None
+
+
+class MinuteIndicatorExtras(BaseModel):
+    parameters: IndicatorExtraParameters
+    algorithm_version: Literal["m15-extras-v1"] = "m15-extras-v1"
+    parameter_hash: str
+    warmup_requested: int
+    points: list[MinuteIndicatorExtraPoint]
+    formula_notes: list[str]
 
 
 class MinuteIndicatorPoint(BaseModel):
@@ -41,3 +62,4 @@ class MinuteIndicatorsResponse(BaseModel):
     warnings: list[str]
     formula_notes: list[str]
     observation_only: Literal[True] = True
+    extras: MinuteIndicatorExtras | None = None

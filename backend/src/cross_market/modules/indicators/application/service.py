@@ -6,8 +6,18 @@ from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Protocol
 
+from cross_market.modules.indicators.application.extras import (
+    FORMULA_NOTES,
+    WARMUP_WARNING,
+    compute,
+    extra_hash,
+    extra_params,
+    extra_warmup,
+)
 from cross_market.modules.indicators.application.schemas import (
+    DailyIndicatorExtras,
     DailyIndicatorsResponse,
+    IndicatorExtraPoint,
     IndicatorPoint,
     IndicatorRequest,
 )
@@ -36,7 +46,10 @@ class IndicatorService:
             p.atr_period,
             5 * max(p.macd_slow, p.kdj_k, p.kdj_d, p.atr_period),
         )
-        fetch_limit = min(640, request.limit + warmup_requested)
+        extras = extra_params(request.extras) if request.extras else None
+        # 仅在请求RSI/BOLL时才扩大预取；未请求时预取根数与原行为完全一致。
+        fetch_warmup = max(warmup_requested, extra_warmup(extras)) if extras else warmup_requested
+        fetch_limit = min(640, request.limit + fetch_warmup)
         source = await self.history_service.get_history(
             request.symbol, fetch_limit, request.adjustment
         )
@@ -49,6 +62,7 @@ class IndicatorService:
                     raise ValueError("日线开盘价无效")
                 bars.append(Bar(item.date, high, low, close))
             points = await asyncio.to_thread(calculate_daily, bars, p)
+            extra_points = await asyncio.to_thread(compute, bars, extras) if extras else None
         except (ValueError, InvalidOperation) as exc:
             raise AppError(503, "INDICATOR_HISTORY_INVALID", "指标源日线数据无效") from exc
         visible = source.bars[-request.limit :]
@@ -80,6 +94,24 @@ class IndicatorService:
                 f"预热不足：期望{warmup_requested}根，实际裁掉{warmup_bars}根；"
                 "640根预取上限或源历史覆盖可能限制预热"
             )
+        extras_result = None
+        if extras:
+            if warmup_bars < extra_warmup(extras):
+                warnings.append(
+                    f"RSI/BOLL预热不足：期望{extra_warmup(extras)}根，实际裁掉{warmup_bars}根"
+                )
+            if fetch_warmup > warmup_requested:
+                warnings.append(WARMUP_WARNING)
+            extras_result = DailyIndicatorExtras(
+                parameters=request.extras.model_copy(deep=True),
+                parameter_hash=extra_hash(request.extras),
+                warmup_requested=extra_warmup(extras),
+                points=[
+                    IndicatorExtraPoint(**asdict(point))
+                    for point in extra_points[-request.limit :]
+                ],
+                formula_notes=list(FORMULA_NOTES),
+            )
         warnings.append("指标仅供观察，不产生交易信号或告警；预热不保证递归指标绝对收敛")
         warnings.append("不同limit可能改变额外历史与递归种子，重叠日期结果可能存在微小差异")
         canonical = json.dumps(parameters, sort_keys=True, separators=(",", ":"))
@@ -103,4 +135,5 @@ class IndicatorService:
                 "TR首根=高-低，之后兼顾昨收缺口；ATR前n个TR均值作种子，之后Wilder递推",
                 "Decimal精度80；输出10位小数、ROUND_HALF_EVEN，负零规范为零；未成熟值为空",
             ],
+            extras=extras_result,
         )

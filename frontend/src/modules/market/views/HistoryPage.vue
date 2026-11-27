@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { NAlert, NButton, NInput, NSelect } from 'naive-ui'
 import { getHistory, getIndicators, getMinuteHistory, getMinuteIndicators } from '../api'
 import { ApiError } from '../../../shared/api/client'
-import type { DailyIndicatorsResponse, IndicatorParameters, HistoryAdjustment, HistoryResponse, MinuteHistoryResponse, MinuteIndicatorsResponse, HistoryBar, MinuteBar, IndicatorPoint, MinuteIndicatorPoint } from '../types'
+import type { DailyIndicatorsResponse, IndicatorExtraParameters, IndicatorParameters, HistoryAdjustment, HistoryResponse, MinuteHistoryResponse, MinuteIndicatorsResponse } from '../types'
 import HistoryChart from '../components/HistoryChart.vue'
 import IndicatorProfilePanel from '../../indicators/components/IndicatorProfilePanel.vue'
 import { useAuthStore } from '../../auth/stores/auth'
@@ -16,17 +16,20 @@ const result = ref<HistoryResponse | MinuteHistoryResponse | null>(null), error 
 const indicatorsEnabled = ref(route.query.indicators !== 'off'), indicators = ref<DailyIndicatorsResponse | MinuteIndicatorsResponse | null>(null)
 const latest = computed(() => result.value && ('latest_timestamp' in result.value ? result.value.latest_timestamp ? time(result.value.latest_timestamp) : '暂无时间' : result.value.latest_date || '暂无日期'))
 const earliest = computed(() => result.value && 'earliest_timestamp' in result.value && result.value.earliest_timestamp ? time(result.value.earliest_timestamp) : '')
-function barKey(bar: HistoryBar | MinuteBar | IndicatorPoint | MinuteIndicatorPoint) { return 'timestamp' in bar ? bar.timestamp : bar.date }
+function barKey(bar: { timestamp: string } | { date: string }) { return 'timestamp' in bar ? bar.timestamp : bar.date }
 const importantWarnings = computed(() => indicators.value?.warnings.filter(warning => /预热不足|未达到|缺失/.test(warning)) || [])
 const shortParameters: IndicatorParameters = { ma_period: 10, macd_fast: 6, macd_slow: 13, macd_signal: 5, kdj_lookback: 13, kdj_k: 5, kdj_d: 5, atr_period: 14 }
 const standardParameters: IndicatorParameters = { ma_period: 20, macd_fast: 12, macd_slow: 26, macd_signal: 9, kdj_lookback: 9, kdj_k: 3, kdj_d: 3, atr_period: 14 }
 const parameters = ref<IndicatorParameters>({ ...shortParameters })
+// RSI/BOLL 仅随本次计算提交，不进入已保存的指标配置。
+const defaultExtras: IndicatorExtraParameters = { rsi_period: 14, boll_period: 20, boll_multiplier: '2' }
+const extrasEnabled = ref(false), extraParameters = ref<IndicatorExtraParameters>({ ...defaultExtras })
 const auth = useAuthStore()
 const profileMarket = computed(() => {
   const market = symbol.value.trim().toUpperCase().split(':')[0]
   return market === 'CN' || market === 'HK' || market === 'US' ? market : null
 })
-watch(() => auth.epoch, () => { parameters.value = { ...shortParameters } }, { flush: 'sync' })
+watch(() => auth.epoch, () => { parameters.value = { ...shortParameters }; extraParameters.value = { ...defaultExtras } }, { flush: 'sync' })
 const parameterFields: { key: keyof IndicatorParameters; label: string; min: number; max: number }[] = [
   { key: 'ma_period', label: 'MA 周期', min: 2, max: 120 },
   { key: 'macd_fast', label: 'MACD 快线', min: 2, max: 60 }, { key: 'macd_slow', label: 'MACD 慢线', min: 3, max: 120 }, { key: 'macd_signal', label: 'MACD 信号周期', min: 2, max: 60 },
@@ -39,7 +42,12 @@ const parameterError = computed(() => {
   if (period.value === 'm15' && limit.value > 250) return '计算15分钟指标最多支持 250 根，以保留预热数据；请明确改选 250 根或关闭指标。'
   if (period.value === 'day' && limit.value > 500) return '计算日线指标最多支持 500 根，以保留预热数据；请明确改选 500 根或关闭指标。'
   if (parameterFields.some(field => !Number.isInteger(parameters.value[field.key]) || parameters.value[field.key] < field.min || parameters.value[field.key] > field.max)) return '指标参数必须为指定范围内的整数。'
-  return parameters.value.macd_fast >= parameters.value.macd_slow ? 'MACD 快线周期必须小于慢线周期。' : ''
+  if (parameters.value.macd_fast >= parameters.value.macd_slow) return 'MACD 快线周期必须小于慢线周期。'
+  if (!extrasEnabled.value) return ''
+  const extra = extraParameters.value
+  if (![extra.rsi_period, extra.boll_period].every(value => Number.isInteger(value) && value! >= 2 && value! <= 120)) return 'RSI 与 BOLL 周期必须为 2–120 的整数。'
+  const multiplier = String(extra.boll_multiplier ?? '').trim()
+  return /^[0-5](?:\.\d{1,2})?$/.test(multiplier) && Number(multiplier) >= 0.1 && Number(multiplier) <= 5 ? '' : 'BOLL 倍数须为 0.1–5 的十进制数字，最多两位小数。'
 })
 let revision = 0, controller: AbortController | undefined
 const limits = computed(() => (period.value === 'm15' ? [60, 120, 250, 320] : [60, 120, 250, 500, 640]).map(value => ({ label: `${value} 根`, value })))
@@ -60,7 +68,8 @@ async function load(value: string) {
   loading.value = true
   try {
     const options = { signal: controller.signal }
-    const calculated = indicatorsEnabled.value ? requestedPeriod === 'm15' ? await getMinuteIndicators(requestedSymbol, limit.value, { ...parameters.value }, options) : await getIndicators(requestedSymbol, limit.value, requestedAdjustment, { ...parameters.value }, options) : null
+    const extras = extrasEnabled.value ? { ...extraParameters.value, boll_multiplier: String(extraParameters.value.boll_multiplier ?? '').trim() } : null
+    const calculated = indicatorsEnabled.value ? requestedPeriod === 'm15' ? await getMinuteIndicators(requestedSymbol, limit.value, { ...parameters.value }, options, extras) : await getIndicators(requestedSymbol, limit.value, requestedAdjustment, { ...parameters.value }, options, extras) : null
     const data = calculated ? calculated.history : requestedPeriod === 'm15' ? await getMinuteHistory(requestedSymbol, limit.value, options) : await getHistory(requestedSymbol, limit.value, requestedAdjustment, options)
     if (current !== revision) return
     if ((calculated || requestedPeriod === 'm15') && (data.symbol !== requestedSymbol || data.period !== requestedPeriod || data.adjustment !== (requestedPeriod === 'm15' ? 'vendor_unverified' : requestedAdjustment))) throw new Error('指标响应证券、周期或复权方式不匹配，请重新查询。')
@@ -70,6 +79,10 @@ async function load(value: string) {
     if (calculated) {
       const values = ['ma', 'dif', 'dea', 'macd', 'k', 'd', 'j', 'atr'] as const
       if (calculated.points.length !== data.bars.length || !calculated.points.every((point, index) => barKey(point) === barKey(data.bars[index]!) && values.every(key => point[key] === null || (typeof point[key] === 'string' && point[key].trim() !== '' && Number.isFinite(Number(point[key])))))) throw new Error('指标数据格式异常或日期未对齐，无法绘图。')
+      if (calculated.extras) {
+        const extraValues = ['rsi', 'boll_mid', 'boll_upper', 'boll_lower'] as const
+        if (calculated.extras.points.length !== data.bars.length || !calculated.extras.points.every((point, index) => barKey(point) === barKey(data.bars[index]!) && extraValues.every(key => point[key] === null || (typeof point[key] === 'string' && point[key].trim() !== '' && Number.isFinite(Number(point[key])))))) throw new Error('RSI/BOLL 数据格式异常或日期未对齐，无法绘图。')
+      } else if (extras) throw new Error('已请求 RSI/BOLL，但响应未包含对应数据，请重新查询。')
       indicators.value = calculated
     }
     result.value = data
@@ -108,11 +121,13 @@ function time(value: string) {
         <NSelect v-else value="vendor_unverified" :options="minuteAdjustments" disabled aria-label="复权方式" />
         <NButton type="primary" attr-type="submit" :loading="loading" :disabled="!symbol.trim() || !!parameterError">{{ period === 'm15' ? '查询15分钟K线' : '查询历史日线' }}</NButton>
       </form>
-      <label class="indicator-toggle"><input v-model="indicatorsEnabled" type="checkbox" /> 显示技术指标</label><span class="indicator-hint">默认显示 MA 与 MACD，图中可切换 KDJ / ATR；开关自动更新</span>
+      <label class="indicator-toggle"><input v-model="indicatorsEnabled" type="checkbox" /> 显示技术指标</label><span class="indicator-hint">默认显示 MA 与 MACD，图中可切换 KDJ / ATR；RSI 与 BOLL 需在指标参数中勾选；开关自动更新</span>
       <details v-if="indicatorsEnabled" class="indicator-settings">
         <summary>指标参数（编辑或载入后，点击查询应用）</summary>
         <div class="sample-actions"><NButton @click="parameters = { ...shortParameters }">短周期观察</NButton><NButton @click="parameters = { ...standardParameters }">标准参数</NButton></div>
         <div class="parameter-grid"><label v-for="field in parameterFields" :key="field.key">{{ field.label }}<input v-model.number="parameters[field.key]" type="number" :min="field.min" :max="field.max" step="1" :aria-label="field.label" /></label></div>
+        <label class="indicator-toggle"><input v-model="extrasEnabled" type="checkbox" aria-label="同时计算 RSI 与 BOLL" /> 同时计算 RSI 与 BOLL（不随指标配置保存，点击查询应用）</label>
+        <div v-if="extrasEnabled" class="parameter-grid"><label>RSI 周期<input v-model.number="extraParameters.rsi_period" type="number" min="2" max="120" step="1" aria-label="RSI 周期" /></label><label>BOLL 周期<input v-model.number="extraParameters.boll_period" type="number" min="2" max="120" step="1" aria-label="BOLL 周期" /></label><label>BOLL 倍数<input v-model="extraParameters.boll_multiplier" inputmode="decimal" aria-label="BOLL 倍数" /></label></div>
         <IndicatorProfilePanel :parameters="parameters" :timeframe="period" :adjustment="period === 'm15' ? 'vendor_unverified' : adjustment" :market="profileMarket" @load="parameters = { ...$event }" />
       </details>
       <p v-if="parameterError" role="alert" class="parameter-error">{{ parameterError }}</p>
@@ -132,11 +147,12 @@ function time(value: string) {
         <p>数据截至 {{ indicators.as_of ? period === 'm15' ? time(indicators.as_of) : indicators.as_of : '暂无日期' }} · 计算时间 {{ time(indicators.calculated_at) }}</p>
         <p>来源 {{ indicators.source_bars }} 根 · 实际预热 {{ indicators.warmup_bars }} 根 / 请求预热 {{ indicators.warmup_requested }} 根 · 展示 {{ indicators.visible_bars }} 根</p>
         <p>实际参数：MA {{ indicators.parameters.ma_period }}；MACD {{ indicators.parameters.macd_fast }}/{{ indicators.parameters.macd_slow }}/{{ indicators.parameters.macd_signal }}；KDJ {{ indicators.parameters.kdj_lookback }}/{{ indicators.parameters.kdj_k }}/{{ indicators.parameters.kdj_d }}；ATR {{ indicators.parameters.atr_period }}</p>
+        <p v-if="indicators.extras" data-testid="extras-metadata">RSI {{ indicators.extras.parameters.rsi_period }}；BOLL {{ indicators.extras.parameters.boll_period }} / {{ indicators.extras.parameters.boll_multiplier }} · {{ indicators.extras.algorithm_version }} · 请求预热 {{ indicators.extras.warmup_requested }} 根</p>
         <NAlert v-for="warning in importantWarnings" :key="warning" type="warning">{{ warning }}</NAlert>
-        <details class="indicator-notes"><summary>指标公式与计算口径</summary><p class="parameter-hash">参数摘要 {{ indicators.parameter_hash }}</p><p v-for="note in indicators.formula_notes" :key="note">{{ note }}</p><p v-for="warning in indicators.warnings" :key="warning">{{ warning }}</p></details>
+        <details class="indicator-notes"><summary>指标公式与计算口径</summary><p class="parameter-hash">参数摘要 {{ indicators.parameter_hash }}</p><p v-for="note in indicators.formula_notes" :key="note">{{ note }}</p><template v-if="indicators.extras"><p class="parameter-hash">RSI/BOLL 参数摘要 {{ indicators.extras.parameter_hash }}</p><p v-for="note in indicators.extras.formula_notes" :key="note">{{ note }}</p></template><p v-for="warning in indicators.warnings" :key="warning">{{ warning }}</p></details>
         <p>仅用于观察，不提供买卖信号。</p>
       </section>
-      <HistoryChart v-if="result.bars.length" :key="`${result.symbol}-${result.adjustment}-${result.requested_limit}-${result.checked_at}-${indicators?.parameter_hash || ''}-${indicators?.calculated_at || ''}`" :period="period" :bars="result.bars" :points="indicators?.points" :parameters="indicators?.parameters" />
+      <HistoryChart v-if="result.bars.length" :key="`${result.symbol}-${result.adjustment}-${result.requested_limit}-${result.checked_at}-${indicators?.parameter_hash || ''}-${indicators?.extras?.parameter_hash || ''}-${indicators?.calculated_at || ''}`" :period="period" :bars="result.bars" :points="indicators?.points" :parameters="indicators?.parameters" :extra-points="indicators?.extras?.points" :extra-parameters="indicators?.extras?.parameters" />
       <p v-else class="small-empty">暂无可用{{ title }}，请更换标的或稍后重试。</p>
       <p class="muted">仅用于观察。历史数据不是实时行情，不拼接当前报价。</p>
     </section>

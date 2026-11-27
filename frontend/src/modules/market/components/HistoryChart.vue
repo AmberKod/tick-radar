@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { CandlestickSeries, ColorType, HistogramSeries, LineSeries, createChart, type IChartApi, type ISeriesApi, type Time } from 'lightweight-charts'
-import type { HistoryBar, IndicatorParameters, IndicatorPoint, MinuteBar, MinuteIndicatorPoint } from '../types'
+import type { HistoryBar, IndicatorExtraParameters, IndicatorExtraPoint, IndicatorParameters, IndicatorPoint, MinuteBar, MinuteIndicatorExtraPoint, MinuteIndicatorPoint } from '../types'
 type Bar = HistoryBar | MinuteBar
 type Point = IndicatorPoint | MinuteIndicatorPoint
-const props = withDefaults(defineProps<{ bars: Bar[]; points?: Point[]; parameters?: IndicatorParameters; period?: 'day' | 'm15' }>(), { period: 'day', points: undefined, parameters: undefined })
-function chartKey(value: Bar | Point): Time { return 'timestamp' in value ? Math.floor(Date.parse(value.timestamp) / 1000) as Time : value.date as Time }
+type ExtraPoint = IndicatorExtraPoint | MinuteIndicatorExtraPoint
+const props = withDefaults(defineProps<{ bars: Bar[]; points?: Point[]; parameters?: IndicatorParameters; extraPoints?: ExtraPoint[]; extraParameters?: IndicatorExtraParameters; period?: 'day' | 'm15' }>(), { period: 'day', points: undefined, parameters: undefined, extraPoints: undefined, extraParameters: undefined })
+function chartKey(value: Bar | Point | ExtraPoint): Time { return 'timestamp' in value ? Math.floor(Date.parse(value.timestamp) / 1000) as Time : value.date as Time }
 function shanghaiTime(value: number) {
   const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(value * 1000))
   const get = (key: string) => parts.find(part => part.type === key)?.value
@@ -15,12 +16,15 @@ function displayTime(value: Bar) { return 'timestamp' in value ? shanghaiTime(Nu
 const container = ref<HTMLDivElement>()
 const selected = ref<Bar | null>(props.bars.at(-1) || null)
 const selectedPoint = computed(() => props.points?.find(point => selected.value && chartKey(point) === chartKey(selected.value)))
-const showMa = ref(true), showRawVolume = ref(false), active = ref<'macd' | 'kdj' | 'atr'>('macd')
-const indicatorKeys = computed(() => active.value === 'macd' ? ['dif', 'dea', 'macd'] as const : active.value === 'kdj' ? ['k', 'd', 'j'] as const : ['atr'] as const)
+const selectedExtra = computed(() => props.extraPoints?.find(point => selected.value && chartKey(point) === chartKey(selected.value)))
+const showMa = ref(true), showBoll = ref(true), showRawVolume = ref(false), active = ref<'macd' | 'kdj' | 'atr' | 'rsi'>('macd')
+const tabs = computed(() => props.extraPoints ? ['macd', 'kdj', 'atr', 'rsi'] as const : ['macd', 'kdj', 'atr'] as const)
+const indicatorKeys = computed(() => active.value === 'macd' ? ['dif', 'dea', 'macd'] as const : active.value === 'kdj' ? ['k', 'd', 'j'] as const : active.value === 'atr' ? ['atr'] as const : [] as const)
 let chart: IChartApi | undefined
 let observer: ResizeObserver | undefined
 let ma: ISeriesApi<'Line'> | undefined
 let indicatorSeries: ISeriesApi<'Line' | 'Histogram'>[] = []
+let bollSeries: ISeriesApi<'Line'>[] = []
 const height = props.points ? 560 : 480
 function groupDigits(value: string) { return value.replace(/\B(?=(\d{3})+(?!\d))/g, ',') }
 function volumeParts(value: string | number) {
@@ -61,11 +65,19 @@ function renderIndicator() {
   }
   if (active.value === 'macd') { add('macd', '#d03050', true); add('dif', '#2563eb'); add('dea', '#d97706') }
   else if (active.value === 'kdj') { add('k', '#2563eb'); add('d', '#d97706'); add('j', '#9333ea') }
-  else add('atr', '#9333ea')
+  else if (active.value === 'atr') add('atr', '#9333ea')
+  else if (props.extraPoints) {
+    const series = chart.addSeries(LineSeries, { color: '#0f766e', lineWidth: 2 }, 2)
+    series.setData(props.extraPoints.map(point => point.rsi === null ? { time: chartKey(point) } : { time: chartKey(point), value: Number(point.rsi) }))
+    // 30/70 仅为常见参考线，不是买卖信号。
+    for (const price of [30, 70]) series.createPriceLine({ price, color: '#94a3b8', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: '' })
+    indicatorSeries.push(series)
+  }
   sizePanes()
 }
 watch(active, renderIndicator)
 watch(showMa, value => ma?.applyOptions({ visible: value }))
+watch(showBoll, value => bollSeries.forEach(series => series.applyOptions({ visible: value })))
 onMounted(() => {
   if (!container.value) return
   chart = createChart(container.value, {
@@ -83,6 +95,13 @@ onMounted(() => {
   if (props.points) {
     ma = chart.addSeries(LineSeries, { color: '#d97706', lineWidth: 2 }, 0)
     ma.setData(props.points.map(point => point.ma === null ? { time: chartKey(point) } : { time: chartKey(point), value: Number(point.ma) }))
+    if (props.extraPoints) {
+      for (const [key, color] of [['boll_upper', '#64748b'], ['boll_mid', '#0f766e'], ['boll_lower', '#64748b']] as const) {
+        const series = chart.addSeries(LineSeries, { color, lineWidth: 1, lastValueVisible: false, priceLineVisible: false }, 0)
+        series.setData(props.extraPoints.map(point => point[key] === null ? { time: chartKey(point) } : { time: chartKey(point), value: Number(point[key]) }))
+        bollSeries.push(series)
+      }
+    }
     renderIndicator()
   }
   const byDate = new Map(props.bars.map(bar => [chartKey(bar), bar]))
@@ -101,10 +120,10 @@ function fit() { chart?.timeScale().fitContent() }
 </script>
 <template>
   <div class="history-chart">
-    <p v-if="points" class="indicator-legend">主图：MA {{ parameters?.ma_period }} · 成交量 · 副图：{{ active.toUpperCase() }}</p>
-    <div v-if="points" class="indicator-layers"><label><input v-model="showMa" type="checkbox" /> MA {{ parameters?.ma_period }}</label><div role="tablist" :aria-label="period === 'm15' ? '15分钟指标图层' : '日线指标图层'"><button v-for="tab in (['macd', 'kdj', 'atr'] as const)" :key="tab" type="button" role="tab" :aria-selected="active === tab" @click="active = tab">{{ tab.toUpperCase() }}</button></div></div>
+    <p v-if="points" class="indicator-legend">主图：MA {{ parameters?.ma_period }}<template v-if="extraPoints"> · BOLL {{ extraParameters?.boll_period }}/{{ extraParameters?.boll_multiplier }}</template> · 成交量 · 副图：{{ active.toUpperCase() }}</p>
+    <div v-if="points" class="indicator-layers"><label><input v-model="showMa" type="checkbox" /> MA {{ parameters?.ma_period }}</label><label v-if="extraPoints"><input v-model="showBoll" type="checkbox" aria-label="显示 BOLL" /> BOLL {{ extraParameters?.boll_period }}</label><div role="tablist" :aria-label="period === 'm15' ? '15分钟指标图层' : '日线指标图层'"><button v-for="tab in tabs" :key="tab" type="button" role="tab" :aria-selected="active === tab" @click="active = tab">{{ tab.toUpperCase() }}</button></div></div>
     <div v-if="selected" class="history-readout" aria-live="polite"><strong>{{ displayTime(selected) }}</strong><span>开 {{ selected.open }}</span><span>高 {{ selected.high }}</span><span>低 {{ selected.low }}</span><span>收 {{ selected.close }}</span><span class="volume-readout" :title="`完整数值：${fullVolume(selected.volume)}；源端原值：${selected.volume}`">成交量 {{ showRawVolume ? fullVolume(selected.volume) : compactVolume(selected.volume) }}</span><button type="button" class="volume-format" :aria-pressed="showRawVolume" @click="showRawVolume = !showRawVolume">{{ showRawVolume ? '简写显示' : '完整数值' }}</button></div>
-    <div v-if="selectedPoint" class="indicator-readout" aria-live="polite"><span v-if="showMa">MA {{ selectedPoint.ma ?? '预热不足' }}</span><span v-for="key in indicatorKeys" :key="key">{{ key.toUpperCase() }} {{ selectedPoint[key] ?? '预热不足' }}</span></div>
+    <div v-if="selectedPoint" class="indicator-readout" aria-live="polite"><span v-if="showMa">MA {{ selectedPoint.ma ?? '预热不足' }}</span><span v-for="key in indicatorKeys" :key="key">{{ key.toUpperCase() }} {{ selectedPoint[key] ?? '预热不足' }}</span><template v-if="selectedExtra"><span v-if="active === 'rsi'">RSI {{ selectedExtra.rsi ?? '预热不足' }}</span><template v-if="showBoll"><span>BOLL上 {{ selectedExtra.boll_upper ?? '预热不足' }}</span><span>中 {{ selectedExtra.boll_mid ?? '预热不足' }}</span><span>下 {{ selectedExtra.boll_lower ?? '预热不足' }}</span></template></template></div>
     <div ref="container" class="chart-canvas" :style="{ height: `${height}px` }" :aria-label="period === 'm15' ? '历史15分钟与原始成交量图' : '历史日线与原始成交量图'" />
     <div class="chart-caption"><span>红涨绿跌 · 支持缩放、拖拽与悬停读数 · 成交量以万/亿简写，可切完整数值；源端单位保持不变，未经确认</span><button type="button" @click="fit">适应全部数据</button></div>
     <p class="chart-notice"><a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView</a> · TradingView Lightweight Charts™ Copyright (с) 2025 TradingView, Inc. https://www.tradingview.com/</p>
