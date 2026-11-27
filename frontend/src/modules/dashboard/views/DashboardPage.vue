@@ -521,7 +521,7 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
 .market-chip-sub { font-size: 11px; color: var(--tr-text-muted); }
 
 .starter-banner { padding: 20px 22px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; background: linear-gradient(135deg, #ffffff 0%, #f1f6ff 100%); border-color: #cfe0ff; }
-.starter-banner-copy { display: grid; gap: 6px; max-width: 620px; }
+.starter-banner-copy { display: grid; justify-items: start; gap: 6px; max-width: 620px; }
 .starter-banner-copy h2 { font-size: 17px; margin: 0; }
 .starter-banner-copy p { font-size: 13px; color: var(--tr-text-secondary); line-height: 1.6; }
 .starter-banner-actions { display: flex; flex-wrap: wrap; gap: 10px; }
