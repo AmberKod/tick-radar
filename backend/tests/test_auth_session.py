@@ -159,3 +159,58 @@ def test_login_rate_limit_blocks_brute_force(tmp_path, monkeypatch):
         )
         assert blocked.status_code == 429
         assert blocked.json()["code"] == "LOGIN_RATE_LIMITED"
+
+
+def test_site_wide_api_auth_gate_keeps_only_health_and_auth_public(tmp_path, monkeypatch):
+    """全站强制登录契约：除 /health/* 与 auth 登录入口外，全部 /api/v1/* 必须鉴权。"""
+    settings = Settings(
+        api_token="synthetic-bearer-token",
+        auth_username="amber",
+        auth_password="synthetic-strong-password",
+    )
+    app, _ = build_client(tmp_path, monkeypatch, settings)
+    schema = app.openapi()
+    public_api_paths = {
+        ("/api/v1/auth/config", "get"),
+        ("/api/v1/auth/login", "post"),
+        ("/api/v1/auth/logout", "post"),
+    }
+    for path, methods in schema["paths"].items():
+        if not path.startswith("/api/v1/"):
+            continue
+        for method, operation in methods.items():
+            if (path, method) in public_api_paths:
+                assert not operation.get("security"), f"{method.upper()} {path} should stay public"
+            else:
+                assert operation.get("security") == [{"HTTPBearer": []}], (
+                    f"{method.upper()} {path} must require authentication"
+                )
+
+    with TestClient(app) as client:
+        # 健康探针与认证入口保持公开。
+        assert client.get("/health/live").status_code == 200
+        assert client.get("/api/v1/auth/config").status_code == 200
+        # 原本只读的 /api/v1/* 端点现在一律匿名 401。
+        for method, path in (
+            ("get", "/api/v1/system/status"),
+            ("get", "/api/v1/system/modules"),
+            ("get", "/api/v1/market/quote?symbol=CN:600519"),
+            ("get", "/api/v1/market/history?symbol=CN:600519"),
+            ("get", "/api/v1/market/history/minute?symbol=CN:600519"),
+            ("get", "/api/v1/exchange-quotes/quote?symbol=CX:BITGET:PERP:NVDAUSDT"),
+            ("get", "/api/v1/exchange-quotes/candles?symbol=CX:BITGET:PERP:NVDAUSDT"),
+            ("get", "/api/v1/market-calendar/statuses"),
+            ("post", "/api/v1/indicators/daily"),
+            ("post", "/api/v1/indicators/minute"),
+        ):
+            response = getattr(client, method)(path)
+            assert response.status_code == 401, f"{method.upper()} {path}: {response.status_code}"
+
+        # 密码登录后持 Cookie 即可正常访问。
+        login = client.post(
+            "/api/v1/auth/login",
+            json={"username": "amber", "password": "synthetic-strong-password"},
+        )
+        assert login.status_code == 200
+        assert client.get("/api/v1/system/modules").status_code == 200
+        assert client.get("/api/v1/market-calendar/statuses").status_code == 200

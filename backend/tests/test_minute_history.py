@@ -203,6 +203,7 @@ async def test_cache_expiry_and_busy(monkeypatch):
 
 async def test_route_parameters():
     app = FastAPI()
+    app.state.settings = Settings(api_token="test-token")
     app.include_router(router)
     register_exception_handlers(app)
     async with httpx.AsyncClient(transport=httpx.MockTransport(
@@ -211,6 +212,13 @@ async def test_route_parameters():
         app.state.minute_history_service = MinuteHistoryService(source_client, Settings())
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as anon:
+            unauth = await anon.get("/api/v1/market/history/minute?symbol=CN:600519")
+            assert unauth.status_code == 401
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+            headers={"Authorization": "Bearer test-token"},
         ) as c:
             for query in ["limit=0", "limit=321", "limit=true", "limit=1.5", "adjustment=raw"]:
                 response = await c.get(f"/api/v1/market/history/minute?symbol=CN:600519&{query}")

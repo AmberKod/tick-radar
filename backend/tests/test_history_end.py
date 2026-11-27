@@ -45,10 +45,12 @@ async def history_service():
 @pytest.fixture
 async def api(history_service):
     service, _, _ = history_service
-    app = create_app(Settings())
+    app = create_app(Settings(api_token="test-token"))
     app.state.history_service = service
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app), base_url="http://test"
+        transport=httpx.ASGITransport(app),
+        base_url="http://test",
+        headers={"Authorization": "Bearer test-token"},
     ) as client:
         yield client
 

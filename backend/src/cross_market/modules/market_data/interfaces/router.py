@@ -10,10 +10,15 @@ from cross_market.modules.market_data.application.schemas import (
     QuotesResponse,
     RefreshRequest,
 )
-from cross_market.shared.exceptions import AppError
+from cross_market.shared.exceptions import BUSINESS_ERROR_RESPONSES, AppError
 from cross_market.shared.security import require_token
 
-router = APIRouter(prefix="/api/v1/market", tags=["market"])
+router = APIRouter(
+    prefix="/api/v1/market",
+    tags=["market"],
+    dependencies=[Depends(require_token)],
+    responses=BUSINESS_ERROR_RESPONSES,
+)
 
 
 async def lookup(request: Request, symbols: list[str], refresh: bool):

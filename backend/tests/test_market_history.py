@@ -206,10 +206,12 @@ async def test_transport_failures_are_stable(error):
         raise error
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        app = create_app(Settings())
+        app = create_app(Settings(api_token="test-token"))
         app.state.history_service = HistoryService(client, Settings())
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app), base_url="http://test"
+            transport=httpx.ASGITransport(app),
+            base_url="http://test",
+            headers={"Authorization": "Bearer test-token"},
         ) as api:
             response = await api.get("/api/v1/market/history", params={"symbol": "CN:600519"})
     assert response.status_code == 503
@@ -249,12 +251,20 @@ async def test_api_anonymous_defaults_validation_and_no_quote_or_calendar():
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(lambda request: httpx.Response(200, content=payload()))
     ) as client:
-        app = create_app(Settings())
+        app = create_app(Settings(api_token="test-token"))
         app.state.history_service = HistoryService(client, Settings())
         app.state.quote_service = AsyncMock()
         app.state.market_calendar = AsyncMock()
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app), base_url="http://test"
+        ) as api:
+            assert (
+                await api.get("/api/v1/market/history", params={"symbol": "CN:600519"})
+            ).status_code == 401
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app),
+            base_url="http://test",
+            headers={"Authorization": "Bearer test-token"},
         ) as api:
             response = await api.get("/api/v1/market/history", params={"symbol": "CN:600519"})
             assert response.status_code == 200
@@ -559,12 +569,14 @@ async def test_us_api_identity_never_uses_quote_or_calendar():
         return httpx.Response(200, content=body)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        app = create_app(Settings())
+        app = create_app(Settings(api_token="test-token"))
         app.state.history_service = HistoryService(client, Settings())
         app.state.quote_service = AsyncMock()
         app.state.market_calendar = AsyncMock()
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app), base_url="http://test"
+            transport=httpx.ASGITransport(app),
+            base_url="http://test",
+            headers={"Authorization": "Bearer test-token"},
         ) as api:
             response = await api.get("/api/v1/market/history", params={"symbol": "US:AAPL"})
             assert response.status_code == 200

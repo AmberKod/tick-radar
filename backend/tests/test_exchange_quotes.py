@@ -397,23 +397,33 @@ async def test_independent_keyspace_does_not_touch_market_prefix():
 
 async def test_endpoints_read_only_and_auth():
     redis = fakeredis.aioredis.FakeRedis()
+    headers = {"Authorization": "Bearer test-token"}
     async with httpx.AsyncClient(transport=httpx.MockTransport(make_handler())) as client:
         app = build_app(build_service(client, redis))
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as caller:
-            ok = await caller.get(
+            anon_get = await caller.get(
                 "/api/v1/exchange-quotes/quotes", params={"symbols": BINANCE_SYMBOL}
+            )
+            assert anon_get.status_code == 401
+            ok = await caller.get(
+                "/api/v1/exchange-quotes/quotes",
+                params={"symbols": BINANCE_SYMBOL},
+                headers=headers,
             )
             assert ok.status_code == 200 and ok.json()["quotes"][0]["price"] == "374.64000"
             bad_refresh = await caller.get(
                 "/api/v1/exchange-quotes/quotes",
                 params={"symbols": BINANCE_SYMBOL, "refresh": "true"},
+                headers=headers,
             )
             assert bad_refresh.status_code == 422
             assert bad_refresh.json()["code"] == "REFRESH_REQUIRES_POST"
             bad_symbol = await caller.get(
-                "/api/v1/exchange-quotes/quotes", params={"symbols": "CN:600519"}
+                "/api/v1/exchange-quotes/quotes",
+                params={"symbols": "CN:600519"},
+                headers=headers,
             )
             assert bad_symbol.status_code == 422
             assert bad_symbol.json()["code"] == "INVALID_EXCHANGE_SYMBOLS"
@@ -424,7 +434,7 @@ async def test_endpoints_read_only_and_auth():
             with_token = await caller.post(
                 "/api/v1/exchange-quotes/refresh",
                 json={"symbols": [BINANCE_SYMBOL]},
-                headers={"Authorization": "Bearer test-token"},
+                headers=headers,
             )
             assert with_token.status_code == 200
             assert with_token.json()["observation_only"] is True

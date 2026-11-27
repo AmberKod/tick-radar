@@ -115,7 +115,7 @@ def build_app(service, token="test-token"):
     return app
 
 
-async def get_json(app, path, token=None):
+async def get_json(app, path, token="test-token"):
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
@@ -209,8 +209,10 @@ async def test_get_candles_anonymous_readonly_contract():
     redis = fakeredis.aioredis.FakeRedis()
     async with httpx.AsyncClient(transport=httpx.MockTransport(make_handler())) as client:
         service = ExchangeCandleService(client, redis, Settings())
+        app = build_app(service)
         path = f"/api/v1/exchange-quotes/candles?symbol={BINANCE_SYMBOL}&interval=1m&limit=2"
-        response = await get_json(build_app(service), path)
+        assert (await get_json(app, path, token=None)).status_code == 401
+        response = await get_json(app, path)
     assert response.status_code == 200
     body = ExchangeCandlesResponse.model_validate(response.json())
     assert body.symbol == BINANCE_SYMBOL and body.interval == "1m"

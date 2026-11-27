@@ -323,25 +323,34 @@ async def test_service_invalid_source_ohlc():
 
 
 async def test_api_public_readonly_and_validation():
+    from cross_market.shared.config import Settings
+
     reader = SimpleNamespace(get_history=AsyncMock(return_value=source_history(5)))
     app = FastAPI()
     register_exception_handlers(app)
     app.include_router(router)
+    app.state.settings = Settings(api_token="test-token")
     app.state.indicator_service = IndicatorService(reader)
+    auth = {"Authorization": "Bearer test-token"}
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
-        response = await client.post("/api/v1/indicators/daily", json={"symbol": "US:AAPL"})
+        assert (
+            await client.post("/api/v1/indicators/daily", json={"symbol": "US:AAPL"})
+        ).status_code == 401
+        response = await client.post(
+            "/api/v1/indicators/daily", json={"symbol": "US:AAPL"}, headers=auth
+        )
         assert response.status_code == 200
         assert response.json()["algorithm_version"] == "daily-v1"
         assert response.json()["observation_only"] is True
         for body in ({"symbol": "US:AAPL", "bars": []}, {"symbol": "US:AAPL", "limit": True}):
-            failure = await client.post("/api/v1/indicators/daily", json=body)
+            failure = await client.post("/api/v1/indicators/daily", json=body, headers=auth)
             assert failure.status_code == 422
             assert failure.json()["code"] == "VALIDATION_ERROR"
-        assert (await client.get("/api/v1/indicators/daily")).status_code == 405
+        assert (await client.get("/api/v1/indicators/daily", headers=auth)).status_code == 405
     assert reader.get_history.await_count == 1
     schema = app.openapi()
     operation = schema["paths"]["/api/v1/indicators/daily"]["post"]
-    assert not operation.get("security")
+    assert operation["security"] == [{"HTTPBearer": []}]
     assert "422" in operation["responses"]

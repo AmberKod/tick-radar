@@ -203,14 +203,21 @@ async def test_public_api_contract_and_validation():
     app = create_app(Settings(api_token="test-secret"))
     await app.state.market_calendar.warmup()
     now = instant("2026-03-06T08:00:00+08:00")
+    auth = {"Authorization": "Bearer test-secret"}
     with patch("cross_market.modules.market_calendar.interfaces.router.datetime") as clock:
         clock.now.return_value = now
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as client:
+            unauth = await client.get(
+                "/api/v1/market-calendar/session",
+                params={"exchange": "SSE", "session_date": "2026-03-06"},
+            )
+            assert unauth.status_code == 401
             response = await client.get(
                 "/api/v1/market-calendar/session",
                 params={"exchange": "SSE", "session_date": "2026-03-06"},
+                headers=auth,
             )
             assert response.status_code == 200
             body = response.json()
@@ -227,14 +234,19 @@ async def test_public_api_contract_and_validation():
                 {"exchange": "SSE", "session_date": "2026-03-06", "now": "2027-01-01"},
                 {"exchange": "SSE", "session_date": "2026-03-06", "extra": "value"},
             ):
-                invalid = await client.get("/api/v1/market-calendar/session", params=params)
+                invalid = await client.get(
+                    "/api/v1/market-calendar/session", params=params, headers=auth
+                )
                 assert invalid.status_code == 422
             unknown = await client.get(
                 "/api/v1/market-calendar/session",
                 params={"exchange": "SSE", "session_date": "2027-01-01"},
+                headers=auth,
             )
             assert unknown.status_code == 200 and unknown.json()["status"] == "UNKNOWN"
-            statuses = await client.get("/api/v1/market-calendar/statuses?exchange=SSE")
+            statuses = await client.get(
+                "/api/v1/market-calendar/statuses?exchange=SSE", headers=auth
+            )
             assert statuses.status_code == 200
             assert statuses.json()["statuses"][0]["state"] == "OUTSIDE_REGULAR_SESSION"
     parameters = app.openapi()["paths"]["/api/v1/market-calendar/session"]["get"]["parameters"]

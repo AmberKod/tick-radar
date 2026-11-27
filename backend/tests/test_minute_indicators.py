@@ -116,19 +116,33 @@ async def test_large_warmup_is_capped():
 
 
 async def test_public_minute_indicator_route():
+    from cross_market.shared.config import Settings
+    from cross_market.shared.exceptions import register_exception_handlers
+
     reader = AsyncMock()
     reader.get_history.return_value = history(1)
     app = FastAPI()
+    register_exception_handlers(app)
+    app.state.settings = Settings(api_token="test-token")
     app.include_router(router)
     app.state.minute_indicator_service = MinuteIndicatorService(reader)
+    auth = {"Authorization": "Bearer test-token"}
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
-        response = await client.post("/api/v1/indicators/minute", json={"symbol": "CN:600519"})
+        assert (
+            await client.post("/api/v1/indicators/minute", json={"symbol": "CN:600519"})
+        ).status_code == 401
+        response = await client.post(
+            "/api/v1/indicators/minute", json={"symbol": "CN:600519"}, headers=auth
+        )
         assert response.status_code == 200
         assert response.json()["algorithm_version"] == "m15-v1"
         assert response.json()["points"][0]["timestamp"].endswith("Z")
         for extra in [{"bars": []}, {"adjustment": "raw"}, {"limit": True}]:
-            response = await client.post("/api/v1/indicators/minute",
-                                         json={"symbol": "CN:600519", **extra})
+            response = await client.post(
+                "/api/v1/indicators/minute",
+                json={"symbol": "CN:600519", **extra},
+                headers=auth,
+            )
             assert response.status_code == 422

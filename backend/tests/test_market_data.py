@@ -250,12 +250,13 @@ def test_public_get_and_authenticated_refresh_validation():
                 )
             )
         )
-        assert client.get("/api/v1/market/quote?symbol=US:AAPL").status_code == 200
+        headers = {"Authorization": "Bearer test-token"}
+        assert client.get("/api/v1/market/quote?symbol=US:AAPL").status_code == 401
+        assert client.get("/api/v1/market/quote?symbol=US:AAPL", headers=headers).status_code == 200
         for endpoint in ["quote?symbol=US:AAPL", "quotes?symbols=US:AAPL"]:
-            response = client.get(f"/api/v1/market/{endpoint}&refresh=true")
+            response = client.get(f"/api/v1/market/{endpoint}&refresh=true", headers=headers)
             assert response.status_code == 422
             assert "REFRESH_REQUIRES_POST" in response.text
-        headers = {"Authorization": "Bearer test-token"}
         assert (
             client.get(
                 "/api/v1/market/quote?symbol=US:AAPL&refresh=true", headers=headers

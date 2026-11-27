@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 
 from cross_market.modules.indicators.application.minute_schemas import (
     MinuteIndicatorRequest,
@@ -9,9 +9,13 @@ from cross_market.modules.indicators.application.schemas import (
     IndicatorRequest,
 )
 from cross_market.shared.exceptions import BUSINESS_ERROR_RESPONSES, AppError
+from cross_market.shared.security import require_token
 
 router = APIRouter(
-    prefix="/api/v1/indicators", tags=["indicators"], responses=BUSINESS_ERROR_RESPONSES
+    prefix="/api/v1/indicators",
+    tags=["indicators"],
+    dependencies=[Depends(require_token)],
+    responses=BUSINESS_ERROR_RESPONSES,
 )
 
 

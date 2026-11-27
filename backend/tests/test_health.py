@@ -24,7 +24,7 @@ from cross_market.shared.config import Settings
     ],
 )
 async def test_status_contract(mysql, redis, worker, expected, http_status):
-    app = create_app()
+    app = create_app(Settings(api_token="test-token"))
     probes = SimpleNamespace(
         mysql_status=AsyncMock(return_value=ComponentStatus(status=mysql)),
         redis_and_worker_status=AsyncMock(
@@ -32,6 +32,7 @@ async def test_status_contract(mysql, redis, worker, expected, http_status):
         ),
     )
     app.state.health_service = HealthService(probes, "test")
+    auth = {"Authorization": "Bearer test-token"}
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://test") as c:
         response = await c.get("/health/ready", headers={"X-Request-ID": "test-123"})
         assert response.status_code == http_status
@@ -40,9 +41,12 @@ async def test_status_contract(mysql, redis, worker, expected, http_status):
         assert payload["market_data_enabled"] is False
         assert all(task["status"] == "disabled" for task in payload["tasks"])
         assert response.headers["X-Request-ID"] == "test-123"
-        assert (await c.get("/api/v1/system/status")).status_code == 200
+        # /api/v1/system/* 纳入全站登录门禁，未携带凭据 401，鉴权后 200；/health/* 探针免鉴权。
+        assert (await c.get("/api/v1/system/status")).status_code == 401
+        assert (await c.get("/api/v1/system/modules")).status_code == 401
+        assert (await c.get("/api/v1/system/status", headers=auth)).status_code == 200
         assert (await c.get("/health/system")).status_code == 200
-        assert len((await c.get("/api/v1/system/modules")).json()["modules"]) == 10
+        assert len((await c.get("/api/v1/system/modules", headers=auth)).json()["modules"]) == 10
         assert (await c.get("/health/live")).status_code == 200
         invalid = await c.get("/health/live", headers={"X-Request-ID": "bad request"})
         assert invalid.status_code == 400

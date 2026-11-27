@@ -1,10 +1,12 @@
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 
 from cross_market.modules.system.application.registry import MODULES
 from cross_market.modules.system.application.schemas import ModulesResponse, SystemStatus
+from cross_market.shared.exceptions import BUSINESS_ERROR_RESPONSES
+from cross_market.shared.security import require_token
 
 router = APIRouter(tags=["system"])
 
@@ -28,11 +30,25 @@ async def ready(request: Request, response: Response):
 
 
 @router.get("/health/system", response_model=SystemStatus)
-@router.get("/api/v1/system/status", response_model=SystemStatus)
+async def health_system(request: Request):
+    return await request.app.state.health_service.status()
+
+
+@router.get(
+    "/api/v1/system/status",
+    response_model=SystemStatus,
+    dependencies=[Depends(require_token)],
+    responses=BUSINESS_ERROR_RESPONSES,
+)
 async def status(request: Request):
     return await request.app.state.health_service.status()
 
 
-@router.get("/api/v1/system/modules", response_model=ModulesResponse)
+@router.get(
+    "/api/v1/system/modules",
+    response_model=ModulesResponse,
+    dependencies=[Depends(require_token)],
+    responses=BUSINESS_ERROR_RESPONSES,
+)
 async def modules():
     return ModulesResponse(modules=list(MODULES))

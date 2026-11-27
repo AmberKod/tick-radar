@@ -263,21 +263,32 @@ async def test_partial_failure_isolated():
 
 
 async def test_router_contract(service):
+    from cross_market.shared.config import Settings
+    from cross_market.shared.exceptions import register_exception_handlers
+
     app = FastAPI()
+    register_exception_handlers(app)
+    app.state.settings = Settings(api_token="test-token")
     app.state.market_calendar = service
     app.include_router(router)
+    auth = {"Authorization": "Bearer test-token"}
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
-        response = await client.get("/api/v1/market-calendar/statuses")
+        assert (await client.get("/api/v1/market-calendar/statuses")).status_code == 401
+        response = await client.get("/api/v1/market-calendar/statuses", headers=auth)
         assert response.status_code == 200
         body = response.json()
         assert [row["exchange"] for row in body["statuses"]] == [item.value for item in Exchange]
         assert all(row["checked_at"] == body["checked_at"] for row in body["statuses"])
         assert instant(body["checked_at"]).utcoffset().total_seconds() == 0
-        single = await client.get("/api/v1/market-calendar/statuses", params={"exchange": "BSE"})
+        single = await client.get(
+            "/api/v1/market-calendar/statuses", params={"exchange": "BSE"}, headers=auth
+        )
         assert [row["exchange"] for row in single.json()["statuses"]] == ["BSE"]
-        invalid = await client.get("/api/v1/market-calendar/statuses", params={"exchange": "XBOM"})
+        invalid = await client.get(
+            "/api/v1/market-calendar/statuses", params={"exchange": "XBOM"}, headers=auth
+        )
         assert invalid.status_code == 422
     parameters = app.openapi()["paths"]["/api/v1/market-calendar/statuses"]["get"]["parameters"]
     assert [parameter["name"] for parameter in parameters] == ["exchange"]

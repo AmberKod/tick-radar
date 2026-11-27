@@ -216,8 +216,8 @@ def test_openapi(client):
     assert "201" in schema["paths"][URL]["post"]["responses"]
     parameters = schema["paths"][URL + "/{profile_id}"]["delete"]["parameters"]
     assert next(item for item in parameters if item["name"] == "version")["required"]
-    assert "security" not in schema["paths"]["/api/v1/indicators/daily"]["post"]
-    assert "security" not in schema["paths"]["/api/v1/indicators/minute"]["post"]
+    assert schema["paths"]["/api/v1/indicators/daily"]["post"]["security"] == [{"HTTPBearer": []}]
+    assert schema["paths"]["/api/v1/indicators/minute"]["post"]["security"] == [{"HTTPBearer": []}]
 
 
 def test_only_name_unique_integrity_errors_are_conflicts():

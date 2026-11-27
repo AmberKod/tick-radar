@@ -1,14 +1,20 @@
 from datetime import UTC, date, datetime
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from cross_market.modules.market_calendar.application.schemas import (
     CalendarSessionResponse,
     Exchange,
     MarketCalendarStatusesResponse,
 )
+from cross_market.shared.exceptions import BUSINESS_ERROR_RESPONSES
+from cross_market.shared.security import require_token
 
-router = APIRouter(tags=["market-calendar"])
+router = APIRouter(
+    tags=["market-calendar"],
+    dependencies=[Depends(require_token)],
+    responses=BUSINESS_ERROR_RESPONSES,
+)
 
 
 @router.get("/api/v1/market-calendar/session", response_model=CalendarSessionResponse)

@@ -15,10 +15,15 @@ from cross_market.modules.exchange_quotes.application.schemas import (
     ExchangeQuoteRequest,
     ExchangeQuotesResponse,
 )
-from cross_market.shared.exceptions import AppError
+from cross_market.shared.exceptions import BUSINESS_ERROR_RESPONSES, AppError
 from cross_market.shared.security import require_token
 
-router = APIRouter(prefix="/api/v1/exchange-quotes", tags=["exchange-quotes"])
+router = APIRouter(
+    prefix="/api/v1/exchange-quotes",
+    tags=["exchange-quotes"],
+    dependencies=[Depends(require_token)],
+    responses=BUSINESS_ERROR_RESPONSES,
+)
 
 
 async def lookup(request: Request, symbols: list[str], refresh: bool):
