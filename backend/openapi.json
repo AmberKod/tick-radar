@@ -47,6 +47,27 @@
         }
       }
     },
+    "/health/system": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Health System",
+        "operationId": "health_system_health_system_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system/status": {
       "get": {
         "tags": [
@@ -64,29 +85,63 @@
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "/health/system": {
-      "get": {
-        "tags": [
-          "system"
-        ],
-        "summary": "Status",
-        "operationId": "status_health_system_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
+          },
+          "401": {
+            "description": "Unauthorized",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SystemStatus"
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/api/v1/system/modules": {
@@ -103,6 +158,133 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ModulesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/config": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Auth Config",
+        "description": "返回启用的登录方式，不含任何凭据或用户名，供前端决定默认表单。",
+        "operationId": "auth_config_api_v1_auth_config_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthConfigStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -127,6 +309,56 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -134,6 +366,151 @@
             "HTTPBearer": []
           }
         ]
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Auth Login",
+        "operationId": "auth_login_api_v1_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Auth Logout",
+        "operationId": "auth_logout_api_v1_auth_logout_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/securities": {
@@ -1608,6 +1985,11 @@
         ],
         "summary": "History",
         "operationId": "history_api_v1_market_history_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "symbol",
@@ -1667,15 +2049,55 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "401": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         }
       }
@@ -1687,6 +2109,11 @@
         ],
         "summary": "Minute History",
         "operationId": "minute_history_api_v1_market_history_minute_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "symbol",
@@ -1723,15 +2150,55 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "401": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         }
       }
@@ -1743,6 +2210,11 @@
         ],
         "summary": "Quote",
         "operationId": "quote_api_v1_market_quote_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "symbol",
@@ -1776,15 +2248,55 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "401": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         }
       }
@@ -1796,6 +2308,11 @@
         ],
         "summary": "Quotes",
         "operationId": "quotes_api_v1_market_quotes_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "symbols",
@@ -1829,15 +2346,55 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "401": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         }
       }
@@ -1870,12 +2427,531 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "401": {
+            "description": "Unauthorized",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/exchange-quotes/quote": {
+      "get": {
+        "tags": [
+          "exchange-quotes"
+        ],
+        "summary": "Quote",
+        "operationId": "quote_api_v1_exchange_quotes_quote_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "symbol",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "title": "Symbol"
+            }
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Refresh"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeQuoteDTO"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/exchange-quotes/quotes": {
+      "get": {
+        "tags": [
+          "exchange-quotes"
+        ],
+        "summary": "Quotes",
+        "operationId": "quotes_api_v1_exchange_quotes_quotes_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "symbols",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 1400,
+              "title": "Symbols"
+            }
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Refresh"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeQuotesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/exchange-quotes/refresh": {
+      "post": {
+        "tags": [
+          "exchange-quotes"
+        ],
+        "summary": "Refresh Quotes",
+        "operationId": "refresh_quotes_api_v1_exchange_quotes_refresh_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExchangeQuoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeQuotesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/exchange-quotes/candles": {
+      "get": {
+        "tags": [
+          "exchange-quotes"
+        ],
+        "summary": "Candles",
+        "description": "按需只读 K 线快照，匿名可访问；30 秒内同参数复用独立缓存。",
+        "operationId": "candles_api_v1_exchange_quotes_candles_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "symbol",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "title": "Symbol"
+            }
+          },
+          {
+            "name": "interval",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "1m",
+              "title": "Interval"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 120,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeCandlesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/exchange-quotes/candles/refresh": {
+      "post": {
+        "tags": [
+          "exchange-quotes"
+        ],
+        "summary": "Refresh Candles",
+        "operationId": "refresh_candles_api_v1_exchange_quotes_candles_refresh_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExchangeCandleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeCandlesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1986,6 +3062,11 @@
         ],
         "summary": "Session",
         "operationId": "session_api_v1_market_calendar_session_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "exchange",
@@ -2017,15 +3098,55 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "401": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         }
       }
@@ -2037,6 +3158,11 @@
         ],
         "summary": "Statuses",
         "operationId": "statuses_api_v1_market_calendar_statuses_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "exchange",
@@ -2066,15 +3192,55 @@
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "401": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         }
       }
@@ -2157,7 +3323,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/api/v1/indicators/daily": {
@@ -2238,7 +3409,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/api/v1/indicators/profiles": {
@@ -7660,158 +8836,6 @@
           }
         ]
       }
-    },
-    "/api/v1/exchange-quotes/quote": {
-      "get": {
-        "tags": [
-          "exchange-quotes"
-        ],
-        "summary": "Quote",
-        "operationId": "quote_api_v1_exchange_quotes_quote_get",
-        "parameters": [
-          {
-            "name": "symbol",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 64,
-              "title": "Symbol"
-            }
-          },
-          {
-            "name": "refresh",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "default": false,
-              "title": "Refresh"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ExchangeQuoteDTO"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/exchange-quotes/quotes": {
-      "get": {
-        "tags": [
-          "exchange-quotes"
-        ],
-        "summary": "Quotes",
-        "operationId": "quotes_api_v1_exchange_quotes_quotes_get",
-        "parameters": [
-          {
-            "name": "symbols",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 1400,
-              "title": "Symbols"
-            }
-          },
-          {
-            "name": "refresh",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "default": false,
-              "title": "Refresh"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ExchangeQuotesResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/exchange-quotes/refresh": {
-      "post": {
-        "tags": [
-          "exchange-quotes"
-        ],
-        "summary": "Refresh Quotes",
-        "operationId": "refresh_quotes_api_v1_exchange_quotes_refresh_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ExchangeQuoteRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ExchangeQuotesResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      }
     }
   },
   "components": {
@@ -7906,7 +8930,15 @@
             "title": "Reason"
           },
           "quote": {
-            "$ref": "#/components/schemas/QuoteDTO"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuoteDTO"
+              },
+              {
+                "$ref": "#/components/schemas/ExchangeQuoteDTO"
+              }
+            ],
+            "title": "Quote"
           },
           "position": {
             "anyOf": [
@@ -8023,9 +9055,13 @@
                 "$ref": "#/components/schemas/QuoteDTO"
               },
               {
+                "$ref": "#/components/schemas/ExchangeQuoteDTO"
+              },
+              {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Quote"
           },
           "position": {
             "anyOf": [
@@ -8594,6 +9630,24 @@
           "audit_sha256"
         ],
         "title": "AsOfResponse"
+      },
+      "AuthConfigStatus": {
+        "properties": {
+          "password_enabled": {
+            "type": "boolean",
+            "title": "Password Enabled"
+          },
+          "token_enabled": {
+            "type": "boolean",
+            "title": "Token Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "password_enabled",
+          "token_enabled"
+        ],
+        "title": "AuthConfigStatus"
       },
       "CalendarBasis": {
         "type": "string",
@@ -9320,6 +10374,50 @@
         ],
         "title": "ConsolidatedValuationResponse"
       },
+      "DailyIndicatorExtras": {
+        "properties": {
+          "parameters": {
+            "$ref": "#/components/schemas/IndicatorExtraParameters"
+          },
+          "algorithm_version": {
+            "type": "string",
+            "const": "daily-extras-v1",
+            "title": "Algorithm Version",
+            "default": "daily-extras-v1"
+          },
+          "parameter_hash": {
+            "type": "string",
+            "title": "Parameter Hash"
+          },
+          "warmup_requested": {
+            "type": "integer",
+            "title": "Warmup Requested"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/IndicatorExtraPoint"
+            },
+            "type": "array",
+            "title": "Points"
+          },
+          "formula_notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Formula Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "parameters",
+          "parameter_hash",
+          "warmup_requested",
+          "points",
+          "formula_notes"
+        ],
+        "title": "DailyIndicatorExtras"
+      },
       "DailyIndicatorsResponse": {
         "properties": {
           "history": {
@@ -9397,6 +10495,16 @@
             },
             "type": "array",
             "title": "Formula Notes"
+          },
+          "extras": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailyIndicatorExtras"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -9467,6 +10575,629 @@
           "AMEX"
         ],
         "title": "Exchange"
+      },
+      "ExchangeCandleBar": {
+        "properties": {
+          "open_time_raw": {
+            "type": "string",
+            "title": "Open Time Raw"
+          },
+          "open_time_utc": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Open Time Utc"
+          },
+          "open": {
+            "type": "string",
+            "title": "Open"
+          },
+          "high": {
+            "type": "string",
+            "title": "High"
+          },
+          "low": {
+            "type": "string",
+            "title": "Low"
+          },
+          "close": {
+            "type": "string",
+            "title": "Close"
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume"
+          },
+          "close_time_raw": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close Time Raw"
+          },
+          "confirmed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "open_time_raw",
+          "open_time_utc",
+          "open",
+          "high",
+          "low",
+          "close"
+        ],
+        "title": "ExchangeCandleBar",
+        "description": "单根 K 线；open_time_utc 只是源端毫秒原文的确定换算，不代表已核验语义。"
+      },
+      "ExchangeCandleRequest": {
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Symbol"
+          },
+          "interval": {
+            "type": "string",
+            "title": "Interval",
+            "default": "1m"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit",
+            "default": 120
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "symbol"
+        ],
+        "title": "ExchangeCandleRequest",
+        "description": "强制重取 K 线；与报价刷新一样必须走鉴权 POST。"
+      },
+      "ExchangeCandlesResponse": {
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "venue": {
+            "type": "string",
+            "enum": [
+              "BINANCE",
+              "BITGET"
+            ],
+            "title": "Venue"
+          },
+          "product": {
+            "type": "string",
+            "enum": [
+              "PERP",
+              "SPOT"
+            ],
+            "title": "Product"
+          },
+          "venue_symbol": {
+            "type": "string",
+            "title": "Venue Symbol"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "binance_usdm_public",
+              "bitget_usdt_futures_public"
+            ],
+            "title": "Source"
+          },
+          "interval": {
+            "type": "string",
+            "enum": [
+              "1m",
+              "5m",
+              "15m",
+              "1h",
+              "1d"
+            ],
+            "title": "Interval"
+          },
+          "interval_parameter": {
+            "type": "string",
+            "title": "Interval Parameter"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "source_time_field": {
+            "type": "string",
+            "title": "Source Time Field"
+          },
+          "bars": {
+            "items": {
+              "$ref": "#/components/schemas/ExchangeCandleBar"
+            },
+            "type": "array",
+            "title": "Bars"
+          },
+          "field_availability": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "AVAILABLE",
+                "LOCATION_RESTRICTED",
+                "NOT_PROVIDED_BY_SOURCE"
+              ]
+            },
+            "type": "object",
+            "title": "Field Availability"
+          },
+          "timestamp_semantics": {
+            "type": "string",
+            "const": "VENDOR_RAW_UNVERIFIED",
+            "title": "Timestamp Semantics",
+            "default": "VENDOR_RAW_UNVERIFIED"
+          },
+          "last_bar_status": {
+            "type": "string",
+            "const": "UNCONFIRMED_UNVERIFIED",
+            "title": "Last Bar Status",
+            "default": "UNCONFIRMED_UNVERIFIED"
+          },
+          "market_status": {
+            "type": "string",
+            "const": "ALWAYS_OPEN",
+            "title": "Market Status",
+            "default": "ALWAYS_OPEN"
+          },
+          "delay_status": {
+            "type": "string",
+            "const": "UNKNOWN",
+            "title": "Delay Status",
+            "default": "UNKNOWN"
+          },
+          "quality_status": {
+            "type": "string",
+            "enum": [
+              "UNKNOWN",
+              "STALE",
+              "UNAVAILABLE",
+              "INVALID"
+            ],
+            "title": "Quality Status",
+            "default": "UNAVAILABLE"
+          },
+          "observation_only": {
+            "type": "boolean",
+            "const": true,
+            "title": "Observation Only",
+            "default": true
+          },
+          "received_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received At"
+          },
+          "attempted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempted At"
+          },
+          "cache_age_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Age Seconds"
+          },
+          "disclosure": {
+            "type": "string",
+            "title": "Disclosure",
+            "default": "加密平台公开接口标的，非真实股票；无股权、无投票权，永续合约无股息；美元数值报价、USDT 保证金与结算；7×24 交易，价格可能显著偏离正股；含杠杆与资金费率（永续）或发行方/托管方信用风险（代币化现货）。未核实展示/缓存授权，仅供观察。K 线为公开接口 REST 快照，非本地维护的增量行情；源端时间字段语义、最后一根是否已收盘、展示/缓存授权均未核验，仅供观察。"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExchangeQuoteError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbol",
+          "venue",
+          "product",
+          "venue_symbol",
+          "source",
+          "interval",
+          "interval_parameter",
+          "limit",
+          "source_time_field",
+          "field_availability",
+          "checked_at"
+        ],
+        "title": "ExchangeCandlesResponse"
+      },
+      "ExchangeQuoteDTO": {
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "venue": {
+            "type": "string",
+            "enum": [
+              "BINANCE",
+              "BITGET"
+            ],
+            "title": "Venue"
+          },
+          "product": {
+            "type": "string",
+            "enum": [
+              "PERP",
+              "SPOT"
+            ],
+            "title": "Product"
+          },
+          "venue_symbol": {
+            "type": "string",
+            "title": "Venue Symbol"
+          },
+          "asset_class": {
+            "type": "string",
+            "enum": [
+              "EXCHANGE_DERIVATIVE",
+              "TOKENIZED_EQUITY"
+            ],
+            "title": "Asset Class"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "binance_usdm_public",
+              "bitget_usdt_futures_public"
+            ],
+            "title": "Source"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "index_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index Price"
+          },
+          "mark_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mark Price"
+          },
+          "funding_rate_raw": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Funding Rate Raw"
+          },
+          "change_24h_raw": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change 24H Raw"
+          },
+          "high_24h": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High 24H"
+          },
+          "low_24h": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low 24H"
+          },
+          "source_time_raw": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Time Raw"
+          },
+          "source_time_field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Time Field"
+          },
+          "timestamp_semantics": {
+            "type": "string",
+            "const": "VENDOR_RAW_UNVERIFIED",
+            "title": "Timestamp Semantics",
+            "default": "VENDOR_RAW_UNVERIFIED"
+          },
+          "field_availability": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "AVAILABLE",
+                "LOCATION_RESTRICTED",
+                "NOT_PROVIDED_BY_SOURCE"
+              ]
+            },
+            "type": "object",
+            "title": "Field Availability"
+          },
+          "market_status": {
+            "type": "string",
+            "const": "ALWAYS_OPEN",
+            "title": "Market Status",
+            "default": "ALWAYS_OPEN"
+          },
+          "location_restricted": {
+            "type": "boolean",
+            "title": "Location Restricted",
+            "default": false
+          },
+          "received_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received At"
+          },
+          "attempted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempted At"
+          },
+          "cache_age_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Age Seconds"
+          },
+          "delay_status": {
+            "type": "string",
+            "const": "UNKNOWN",
+            "title": "Delay Status",
+            "default": "UNKNOWN"
+          },
+          "quality_status": {
+            "type": "string",
+            "enum": [
+              "UNKNOWN",
+              "STALE",
+              "UNAVAILABLE",
+              "INVALID"
+            ],
+            "title": "Quality Status",
+            "default": "UNAVAILABLE"
+          },
+          "observation_only": {
+            "type": "boolean",
+            "const": true,
+            "title": "Observation Only",
+            "default": true
+          },
+          "disclosure": {
+            "type": "string",
+            "title": "Disclosure",
+            "default": "加密平台公开接口标的，非真实股票；无股权、无投票权，永续合约无股息；美元数值报价、USDT 保证金与结算；7×24 交易，价格可能显著偏离正股；含杠杆与资金费率（永续）或发行方/托管方信用风险（代币化现货）。未核实展示/缓存授权，仅供观察。"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExchangeQuoteError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbol",
+          "venue",
+          "product",
+          "venue_symbol",
+          "asset_class",
+          "source",
+          "field_availability"
+        ],
+        "title": "ExchangeQuoteDTO"
+      },
+      "ExchangeQuoteError": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ExchangeQuoteError"
+      },
+      "ExchangeQuoteRequest": {
+        "properties": {
+          "symbols": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Symbols"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "symbols"
+        ],
+        "title": "ExchangeQuoteRequest"
+      },
+      "ExchangeQuotesResponse": {
+        "properties": {
+          "quotes": {
+            "items": {
+              "$ref": "#/components/schemas/ExchangeQuoteDTO"
+            },
+            "type": "array",
+            "title": "Quotes"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked At"
+          },
+          "observation_only": {
+            "type": "boolean",
+            "const": true,
+            "title": "Observation Only",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "quotes",
+          "checked_at"
+        ],
+        "title": "ExchangeQuotesResponse"
       },
       "FxBatchDTO": {
         "properties": {
@@ -9738,19 +11469,6 @@
         ],
         "title": "GroupsDTO"
       },
-      "HTTPValidationError": {
-        "properties": {
-          "detail": {
-            "items": {
-              "$ref": "#/components/schemas/ValidationError"
-            },
-            "type": "array",
-            "title": "Detail"
-          }
-        },
-        "type": "object",
-        "title": "HTTPValidationError"
-      },
       "HistoryBar": {
         "properties": {
           "date": {
@@ -9961,6 +11679,96 @@
         ],
         "title": "HistoryResponse"
       },
+      "IndicatorExtraParameters": {
+        "properties": {
+          "rsi_period": {
+            "type": "integer",
+            "maximum": 120.0,
+            "minimum": 2.0,
+            "title": "Rsi Period",
+            "default": 14
+          },
+          "boll_period": {
+            "type": "integer",
+            "maximum": 120.0,
+            "minimum": 2.0,
+            "title": "Boll Period",
+            "default": 20
+          },
+          "boll_multiplier": {
+            "type": "string",
+            "pattern": "^[0-5](?:\\.[0-9]{1,2})?$",
+            "title": "Boll Multiplier",
+            "default": "2"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "IndicatorExtraParameters",
+        "description": "RSI 与 BOLL 参数：仅随计算请求提交，不属于已保存配置的八项参数。"
+      },
+      "IndicatorExtraPoint": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "rsi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rsi"
+          },
+          "boll_mid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Boll Mid"
+          },
+          "boll_upper": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Boll Upper"
+          },
+          "boll_lower": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Boll Lower"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "rsi",
+          "boll_mid",
+          "boll_upper",
+          "boll_lower"
+        ],
+        "title": "IndicatorExtraPoint"
+      },
       "IndicatorParameters": {
         "properties": {
           "ma_period": {
@@ -10161,6 +11969,16 @@
           },
           "parameters": {
             "$ref": "#/components/schemas/IndicatorParameters"
+          },
+          "extras": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IndicatorExtraParameters"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -10336,6 +12154,29 @@
           "checked_at"
         ],
         "title": "LiveStatus"
+      },
+      "LoginRequest": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Username"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Password"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "LoginRequest"
       },
       "Market": {
         "type": "string",
@@ -10741,6 +12582,112 @@
         ],
         "title": "MinuteHistoryResponse"
       },
+      "MinuteIndicatorExtraPoint": {
+        "properties": {
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Timestamp"
+          },
+          "rsi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rsi"
+          },
+          "boll_mid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Boll Mid"
+          },
+          "boll_upper": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Boll Upper"
+          },
+          "boll_lower": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Boll Lower"
+          }
+        },
+        "type": "object",
+        "required": [
+          "timestamp",
+          "rsi",
+          "boll_mid",
+          "boll_upper",
+          "boll_lower"
+        ],
+        "title": "MinuteIndicatorExtraPoint"
+      },
+      "MinuteIndicatorExtras": {
+        "properties": {
+          "parameters": {
+            "$ref": "#/components/schemas/IndicatorExtraParameters"
+          },
+          "algorithm_version": {
+            "type": "string",
+            "const": "m15-extras-v1",
+            "title": "Algorithm Version",
+            "default": "m15-extras-v1"
+          },
+          "parameter_hash": {
+            "type": "string",
+            "title": "Parameter Hash"
+          },
+          "warmup_requested": {
+            "type": "integer",
+            "title": "Warmup Requested"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/MinuteIndicatorExtraPoint"
+            },
+            "type": "array",
+            "title": "Points"
+          },
+          "formula_notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Formula Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "parameters",
+          "parameter_hash",
+          "warmup_requested",
+          "points",
+          "formula_notes"
+        ],
+        "title": "MinuteIndicatorExtras"
+      },
       "MinuteIndicatorPoint": {
         "properties": {
           "timestamp": {
@@ -10868,6 +12815,16 @@
           },
           "parameters": {
             "$ref": "#/components/schemas/IndicatorParameters"
+          },
+          "extras": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IndicatorExtraParameters"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -10954,6 +12911,16 @@
             "const": true,
             "title": "Observation Only",
             "default": true
+          },
+          "extras": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MinuteIndicatorExtras"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -14257,7 +16224,7 @@
         "properties": {
           "symbol": {
             "type": "string",
-            "maxLength": 64,
+            "maxLength": 40,
             "title": "Symbol"
           },
           "exchange": {
@@ -14468,7 +16435,7 @@
         "properties": {
           "symbol": {
             "type": "string",
-            "maxLength": 64,
+            "maxLength": 40,
             "title": "Symbol"
           },
           "exchange": {
@@ -14582,6 +16549,32 @@
             "const": true,
             "title": "Authenticated",
             "default": true
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          },
+          "auth_method": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "session",
+                  "token"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auth Method"
           }
         },
         "type": "object",
@@ -14981,46 +16974,6 @@
         ],
         "title": "TaskStatus"
       },
-      "ValidationError": {
-        "properties": {
-          "loc": {
-            "items": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "integer"
-                }
-              ]
-            },
-            "type": "array",
-            "title": "Location"
-          },
-          "msg": {
-            "type": "string",
-            "title": "Message"
-          },
-          "type": {
-            "type": "string",
-            "title": "Error Type"
-          },
-          "input": {
-            "title": "Input"
-          },
-          "ctx": {
-            "type": "object",
-            "title": "Context"
-          }
-        },
-        "type": "object",
-        "required": [
-          "loc",
-          "msg",
-          "type"
-        ],
-        "title": "ValidationError"
-      },
       "ValuedPortfolioPosition": {
         "properties": {
           "security_id": {
@@ -15116,334 +17069,6 @@
           "dividend_income"
         ],
         "title": "ValuedPortfolioPosition"
-      },
-      "ExchangeQuoteDTO": {
-        "properties": {
-          "symbol": {
-            "type": "string",
-            "title": "Symbol"
-          },
-          "venue": {
-            "type": "string",
-            "enum": [
-              "BINANCE",
-              "BITGET"
-            ],
-            "title": "Venue"
-          },
-          "product": {
-            "type": "string",
-            "enum": [
-              "PERP",
-              "SPOT"
-            ],
-            "title": "Product"
-          },
-          "venue_symbol": {
-            "type": "string",
-            "title": "Venue Symbol"
-          },
-          "asset_class": {
-            "type": "string",
-            "enum": [
-              "EXCHANGE_DERIVATIVE",
-              "TOKENIZED_EQUITY"
-            ],
-            "title": "Asset Class"
-          },
-          "source": {
-            "type": "string",
-            "enum": [
-              "binance_usdm_public",
-              "bitget_usdt_futures_public"
-            ],
-            "title": "Source"
-          },
-          "price": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Price"
-          },
-          "index_price": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Index Price"
-          },
-          "mark_price": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mark Price"
-          },
-          "funding_rate_raw": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Funding Rate Raw"
-          },
-          "change_24h_raw": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Change 24H Raw"
-          },
-          "high_24h": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "High 24H"
-          },
-          "low_24h": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Low 24H"
-          },
-          "source_time_raw": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Time Raw"
-          },
-          "source_time_field": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Time Field"
-          },
-          "timestamp_semantics": {
-            "type": "string",
-            "const": "VENDOR_RAW_UNVERIFIED",
-            "title": "Timestamp Semantics",
-            "default": "VENDOR_RAW_UNVERIFIED"
-          },
-          "field_availability": {
-            "additionalProperties": {
-              "type": "string",
-              "enum": [
-                "AVAILABLE",
-                "LOCATION_RESTRICTED",
-                "NOT_PROVIDED_BY_SOURCE"
-              ]
-            },
-            "type": "object",
-            "title": "Field Availability"
-          },
-          "market_status": {
-            "type": "string",
-            "const": "ALWAYS_OPEN",
-            "title": "Market Status",
-            "default": "ALWAYS_OPEN"
-          },
-          "location_restricted": {
-            "type": "boolean",
-            "title": "Location Restricted",
-            "default": false
-          },
-          "received_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Received At"
-          },
-          "attempted_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Attempted At"
-          },
-          "cache_age_seconds": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cache Age Seconds"
-          },
-          "delay_status": {
-            "type": "string",
-            "const": "UNKNOWN",
-            "title": "Delay Status",
-            "default": "UNKNOWN"
-          },
-          "quality_status": {
-            "type": "string",
-            "enum": [
-              "UNKNOWN",
-              "STALE",
-              "UNAVAILABLE",
-              "INVALID"
-            ],
-            "title": "Quality Status",
-            "default": "UNAVAILABLE"
-          },
-          "observation_only": {
-            "type": "boolean",
-            "const": true,
-            "title": "Observation Only",
-            "default": true
-          },
-          "disclosure": {
-            "type": "string",
-            "title": "Disclosure",
-            "default": "加密平台公开接口标的，非真实股票；无股权、无投票权，永续合约无股息；美元数值报价、USDT 保证金与结算；7×24 交易，价格可能显著偏离正股；含杠杆与资金费率（永续）或发行方/托管方信用风险（代币化现货）。未核实展示/缓存授权，仅供观察。"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ExchangeQuoteError"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "warnings": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Warnings"
-          }
-        },
-        "type": "object",
-        "required": [
-          "symbol",
-          "venue",
-          "product",
-          "venue_symbol",
-          "asset_class",
-          "source",
-          "field_availability"
-        ],
-        "title": "ExchangeQuoteDTO"
-      },
-      "ExchangeQuoteError": {
-        "properties": {
-          "code": {
-            "type": "string",
-            "title": "Code"
-          },
-          "message": {
-            "type": "string",
-            "title": "Message"
-          }
-        },
-        "type": "object",
-        "required": [
-          "code",
-          "message"
-        ],
-        "title": "ExchangeQuoteError"
-      },
-      "ExchangeQuoteRequest": {
-        "properties": {
-          "symbols": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "maxItems": 20,
-            "minItems": 1,
-            "title": "Symbols"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "symbols"
-        ],
-        "title": "ExchangeQuoteRequest"
-      },
-      "ExchangeQuotesResponse": {
-        "properties": {
-          "quotes": {
-            "items": {
-              "$ref": "#/components/schemas/ExchangeQuoteDTO"
-            },
-            "type": "array",
-            "title": "Quotes"
-          },
-          "checked_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Checked At"
-          },
-          "observation_only": {
-            "type": "boolean",
-            "const": true,
-            "title": "Observation Only",
-            "default": true
-          }
-        },
-        "type": "object",
-        "required": [
-          "quotes",
-          "checked_at"
-        ],
-        "title": "ExchangeQuotesResponse"
       }
     },
     "securitySchemes": {

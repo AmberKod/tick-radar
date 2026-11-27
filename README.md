@@ -109,6 +109,17 @@ SSE 使用 `fetch` 流和内存 Token 请求头，连接及重连先发送最新
 
 2026-11-22用同次真实历史数据，三市场短周期组合与美股标准组合共4组、3,840个输出值与独立pandas rolling/ewm参考逐点核对，绝对误差均≤1e-8。浏览器5项验收及原历史9项、SSE7项回归通过，页面错误0；证据为`artifacts/daily-indicators-reference.json`、`daily-indicators-browser.json`、`backend-indicators-tests.xml`、`frontend-indicators-tests.json`和`indicators-desktop.png`/`indicators-mobile.png`。本批不增加数据库表或Worker任务，配置档案持久化、指标缓存及规则引擎后续实施；历史15分钟指标范围见下节。
 
+## RSI 与 BOLL（可选）
+
+在历史K线的“指标参数”里勾选“同时计算 RSI 与 BOLL”，填写周期和 BOLL 倍数后点击查询。BOLL 三条线叠加在主图，可单独开关；RSI 是副图的第四个标签，带 30/70 参考线。日线和沪深15分钟都支持。参考线只是常见刻度，不是买卖信号。
+
+- 接口：`POST /api/v1/indicators/daily` 与 `/minute` 的请求体新增可选 `extras`：`{rsi_period, boll_period, boll_multiplier}`，周期 2–120，倍数为 0.1–5、最多两位小数的十进制字符串。省略 `extras` 时请求、预取根数和响应与原先完全一致。
+- 公式：RSI 取收盘价逐根涨跌，前 n 个涨幅、跌幅的简单均值作种子，之后按 Wilder 递推，`RSI = 100 × 平均涨幅 ÷ (平均涨幅 + 平均跌幅)`，两者都为零时取 50。BOLL 中轨为 n 根收盘价 SMA，标准差用总体口径（除以 n），上下轨为中轨 ± 倍数 × 标准差；下轨可以为负，不截断。精度与舍入同主指标。
+- 版本：RSI/BOLL 有独立的算法版本 `daily-extras-v1` / `m15-extras-v1` 和独立的参数摘要。原八项参数、`daily-v1` / `m15-v1` 及其参数摘要不变，所以已保存的指标配置、历史档案和固定默认都不受影响。
+- 限制：RSI/BOLL 参数**不随指标配置保存**，刷新页面后需重新勾选；纳入配置档案要改动档案的校验结构，留待后续。RSI 期望预热为 5 倍周期加 1，可能使预取历史多于未勾选时，主指标的递归种子随之有微小差异，响应会给出提示。
+
+2026-11-25验收：后端新增18项（手算值、三组参数对独立 pandas 实现逐点比对、未请求时原行为不变的回归、接口校验），前端新增5项，Ruff/ESLint 通过。真实历史数据四组（CN:600519、HK:00700、US:AAPL 日线各640根，CN:000001 15分钟320根）共8714个值与独立 pandas 实现比对，最大绝对误差 8.3e-11。证据 `artifacts/indicator-extras-reference.json`，脚本在外层 `market-probe/scripts/verify_indicator_extras.py`。已重建并部署本机容器：真实接口核对了未请求时无 `extras`、请求后逐点对齐且主指标参数摘要不变、非法倍数返回422；真实浏览器7项通过、页面与控制台错误0，覆盖默认不请求、仅勾选不发请求、非法参数禁用查询、BOLL读数与响应一致、RSI标签与BOLL开关、15分钟周期及1440/390无横向溢出。证据另有 `artifacts/indicator-extras-browser.json`、`indicator-extras-1440.png`、`indicator-extras-390.png`，脚本 `market-probe/scripts/verify_indicator_extras_browser.cjs`（Playwright 不在默认位置时用 `PLAYWRIGHT_CORE`、`PLAYWRIGHT_CHROMIUM` 指定）。本批没有迁移。
+
 ## 沪深历史15分钟与同周期指标
 
 在历史页将“周期”切换为“15分钟”，或直接打开 `http://127.0.0.1:18180/market/history?symbol=CN:600519&period=m15`。默认显示同一批分钟数据计算的MA和MACD，可切换KDJ/ATR，关闭“显示技术指标”可查看纯分钟K线。切周期自动查询一次，超过数量限制时需明确修改根数。

@@ -38,6 +38,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/health/system": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Health System */
+        get: operations["health_system_health_system_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/status": {
         parameters: {
             query?: never;
@@ -47,23 +64,6 @@ export interface paths {
         };
         /** Status */
         get: operations["status_api_v1_system_status_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/health/system": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Status */
-        get: operations["status_health_system_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -89,6 +89,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Auth Config
+         * @description 返回启用的登录方式，不含任何凭据或用户名，供前端决定默认表单。
+         */
+        get: operations["auth_config_api_v1_auth_config_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/session": {
         parameters: {
             query?: never;
@@ -100,6 +120,40 @@ export interface paths {
         get: operations["auth_session_api_v1_auth_session_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Auth Login */
+        post: operations["auth_login_api_v1_auth_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Auth Logout */
+        post: operations["auth_logout_api_v1_auth_logout_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -361,6 +415,94 @@ export interface paths {
         put?: never;
         /** Refresh Quotes */
         post: operations["refresh_quotes_api_v1_market_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exchange-quotes/quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Quote */
+        get: operations["quote_api_v1_exchange_quotes_quote_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exchange-quotes/quotes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Quotes */
+        get: operations["quotes_api_v1_exchange_quotes_quotes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exchange-quotes/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh Quotes */
+        post: operations["refresh_quotes_api_v1_exchange_quotes_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exchange-quotes/candles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Candles
+         * @description 按需只读 K 线快照，匿名可访问；30 秒内同参数复用独立缓存。
+         */
+        get: operations["candles_api_v1_exchange_quotes_candles_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exchange-quotes/candles/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh Candles */
+        post: operations["refresh_candles_api_v1_exchange_quotes_candles_refresh_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1243,7 +1385,8 @@ export interface components {
             threshold: string;
             /** Reason */
             reason: string;
-            quote: components["schemas"]["QuoteDTO"];
+            /** Quote */
+            quote: components["schemas"]["QuoteDTO"] | components["schemas"]["ExchangeQuoteDTO"];
             position: components["schemas"]["AlertPositionSnapshot"] | null;
             /**
              * Created At
@@ -1281,7 +1424,8 @@ export interface components {
             status: string;
             /** Reason */
             reason: string;
-            quote: components["schemas"]["QuoteDTO"] | null;
+            /** Quote */
+            quote: components["schemas"]["QuoteDTO"] | components["schemas"]["ExchangeQuoteDTO"] | null;
             position: components["schemas"]["AlertPositionSnapshot"] | null;
             state_before: components["schemas"]["AlertStateResponse"];
             state_after: components["schemas"]["AlertStateResponse"];
@@ -1508,6 +1652,13 @@ export interface components {
             metadata_basis: "CURRENT_METADATA";
             /** Warnings */
             warnings?: string[];
+        };
+        /** AuthConfigStatus */
+        AuthConfigStatus: {
+            /** Password Enabled */
+            password_enabled: boolean;
+            /** Token Enabled */
+            token_enabled: boolean;
         };
         /**
          * CalendarBasis
@@ -1759,6 +1910,24 @@ export interface components {
             /** Warnings */
             warnings?: string[];
         };
+        /** DailyIndicatorExtras */
+        DailyIndicatorExtras: {
+            parameters: components["schemas"]["IndicatorExtraParameters"];
+            /**
+             * Algorithm Version
+             * @default daily-extras-v1
+             * @constant
+             */
+            algorithm_version: "daily-extras-v1";
+            /** Parameter Hash */
+            parameter_hash: string;
+            /** Warmup Requested */
+            warmup_requested: number;
+            /** Points */
+            points: components["schemas"]["IndicatorExtraPoint"][];
+            /** Formula Notes */
+            formula_notes: string[];
+        };
         /** DailyIndicatorsResponse */
         DailyIndicatorsResponse: {
             history: components["schemas"]["HistoryResponse"];
@@ -1798,6 +1967,7 @@ export interface components {
             observation_only: true;
             /** Formula Notes */
             formula_notes: string[];
+            extras?: components["schemas"]["DailyIndicatorExtras"] | null;
         };
         /** ErrorResponse */
         ErrorResponse: {
@@ -1817,6 +1987,271 @@ export interface components {
          * @enum {string}
          */
         Exchange: "SSE" | "SZSE" | "BSE" | "HKEX" | "NYSE" | "NASDAQ" | "AMEX";
+        /**
+         * ExchangeCandleBar
+         * @description 单根 K 线；open_time_utc 只是源端毫秒原文的确定换算，不代表已核验语义。
+         */
+        ExchangeCandleBar: {
+            /** Open Time Raw */
+            open_time_raw: string;
+            /**
+             * Open Time Utc
+             * Format: date-time
+             */
+            open_time_utc: string;
+            /** Open */
+            open: string;
+            /** High */
+            high: string;
+            /** Low */
+            low: string;
+            /** Close */
+            close: string;
+            /** Volume */
+            volume?: string | null;
+            /** Close Time Raw */
+            close_time_raw?: string | null;
+            /** Confirmed */
+            confirmed?: boolean | null;
+        };
+        /**
+         * ExchangeCandleRequest
+         * @description 强制重取 K 线；与报价刷新一样必须走鉴权 POST。
+         */
+        ExchangeCandleRequest: {
+            /** Symbol */
+            symbol: string;
+            /**
+             * Interval
+             * @default 1m
+             */
+            interval: string;
+            /**
+             * Limit
+             * @default 120
+             */
+            limit: number;
+        };
+        /** ExchangeCandlesResponse */
+        ExchangeCandlesResponse: {
+            /** Symbol */
+            symbol: string;
+            /**
+             * Venue
+             * @enum {string}
+             */
+            venue: "BINANCE" | "BITGET";
+            /**
+             * Product
+             * @enum {string}
+             */
+            product: "PERP" | "SPOT";
+            /** Venue Symbol */
+            venue_symbol: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "binance_usdm_public" | "bitget_usdt_futures_public";
+            /**
+             * Interval
+             * @enum {string}
+             */
+            interval: "1m" | "5m" | "15m" | "1h" | "1d";
+            /** Interval Parameter */
+            interval_parameter: string;
+            /** Limit */
+            limit: number;
+            /** Source Time Field */
+            source_time_field: string;
+            /** Bars */
+            bars?: components["schemas"]["ExchangeCandleBar"][];
+            /** Field Availability */
+            field_availability: {
+                [key: string]: "AVAILABLE" | "LOCATION_RESTRICTED" | "NOT_PROVIDED_BY_SOURCE";
+            };
+            /**
+             * Timestamp Semantics
+             * @default VENDOR_RAW_UNVERIFIED
+             * @constant
+             */
+            timestamp_semantics: "VENDOR_RAW_UNVERIFIED";
+            /**
+             * Last Bar Status
+             * @default UNCONFIRMED_UNVERIFIED
+             * @constant
+             */
+            last_bar_status: "UNCONFIRMED_UNVERIFIED";
+            /**
+             * Market Status
+             * @default ALWAYS_OPEN
+             * @constant
+             */
+            market_status: "ALWAYS_OPEN";
+            /**
+             * Delay Status
+             * @default UNKNOWN
+             * @constant
+             */
+            delay_status: "UNKNOWN";
+            /**
+             * Quality Status
+             * @default UNAVAILABLE
+             * @enum {string}
+             */
+            quality_status: "UNKNOWN" | "STALE" | "UNAVAILABLE" | "INVALID";
+            /**
+             * Observation Only
+             * @default true
+             * @constant
+             */
+            observation_only: true;
+            /** Received At */
+            received_at?: string | null;
+            /** Attempted At */
+            attempted_at?: string | null;
+            /** Cache Age Seconds */
+            cache_age_seconds?: number | null;
+            /**
+             * Disclosure
+             * @default 加密平台公开接口标的，非真实股票；无股权、无投票权，永续合约无股息；美元数值报价、USDT 保证金与结算；7×24 交易，价格可能显著偏离正股；含杠杆与资金费率（永续）或发行方/托管方信用风险（代币化现货）。未核实展示/缓存授权，仅供观察。K 线为公开接口 REST 快照，非本地维护的增量行情；源端时间字段语义、最后一根是否已收盘、展示/缓存授权均未核验，仅供观察。
+             */
+            disclosure: string;
+            error?: components["schemas"]["ExchangeQuoteError"] | null;
+            /** Warnings */
+            warnings?: string[];
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+        };
+        /** ExchangeQuoteDTO */
+        ExchangeQuoteDTO: {
+            /** Symbol */
+            symbol: string;
+            /**
+             * Venue
+             * @enum {string}
+             */
+            venue: "BINANCE" | "BITGET";
+            /**
+             * Product
+             * @enum {string}
+             */
+            product: "PERP" | "SPOT";
+            /** Venue Symbol */
+            venue_symbol: string;
+            /**
+             * Asset Class
+             * @enum {string}
+             */
+            asset_class: "EXCHANGE_DERIVATIVE" | "TOKENIZED_EQUITY";
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "binance_usdm_public" | "bitget_usdt_futures_public";
+            /** Price */
+            price?: string | null;
+            /** Index Price */
+            index_price?: string | null;
+            /** Mark Price */
+            mark_price?: string | null;
+            /** Funding Rate Raw */
+            funding_rate_raw?: string | null;
+            /** Change 24H Raw */
+            change_24h_raw?: string | null;
+            /** High 24H */
+            high_24h?: string | null;
+            /** Low 24H */
+            low_24h?: string | null;
+            /** Source Time Raw */
+            source_time_raw?: string | null;
+            /** Source Time Field */
+            source_time_field?: string | null;
+            /**
+             * Timestamp Semantics
+             * @default VENDOR_RAW_UNVERIFIED
+             * @constant
+             */
+            timestamp_semantics: "VENDOR_RAW_UNVERIFIED";
+            /** Field Availability */
+            field_availability: {
+                [key: string]: "AVAILABLE" | "LOCATION_RESTRICTED" | "NOT_PROVIDED_BY_SOURCE";
+            };
+            /**
+             * Market Status
+             * @default ALWAYS_OPEN
+             * @constant
+             */
+            market_status: "ALWAYS_OPEN";
+            /**
+             * Location Restricted
+             * @default false
+             */
+            location_restricted: boolean;
+            /** Received At */
+            received_at?: string | null;
+            /** Attempted At */
+            attempted_at?: string | null;
+            /** Cache Age Seconds */
+            cache_age_seconds?: number | null;
+            /**
+             * Delay Status
+             * @default UNKNOWN
+             * @constant
+             */
+            delay_status: "UNKNOWN";
+            /**
+             * Quality Status
+             * @default UNAVAILABLE
+             * @enum {string}
+             */
+            quality_status: "UNKNOWN" | "STALE" | "UNAVAILABLE" | "INVALID";
+            /**
+             * Observation Only
+             * @default true
+             * @constant
+             */
+            observation_only: true;
+            /**
+             * Disclosure
+             * @default 加密平台公开接口标的，非真实股票；无股权、无投票权，永续合约无股息；美元数值报价、USDT 保证金与结算；7×24 交易，价格可能显著偏离正股；含杠杆与资金费率（永续）或发行方/托管方信用风险（代币化现货）。未核实展示/缓存授权，仅供观察。
+             */
+            disclosure: string;
+            error?: components["schemas"]["ExchangeQuoteError"] | null;
+            /** Warnings */
+            warnings?: string[];
+        };
+        /** ExchangeQuoteError */
+        ExchangeQuoteError: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
+        /** ExchangeQuoteRequest */
+        ExchangeQuoteRequest: {
+            /** Symbols */
+            symbols: string[];
+        };
+        /** ExchangeQuotesResponse */
+        ExchangeQuotesResponse: {
+            /** Quotes */
+            quotes: components["schemas"]["ExchangeQuoteDTO"][];
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /**
+             * Observation Only
+             * @default true
+             * @constant
+             */
+            observation_only: true;
+        };
         /** FxBatchDTO */
         FxBatchDTO: {
             /** Id */
@@ -1940,11 +2375,6 @@ export interface components {
             /** Groups */
             groups: components["schemas"]["GroupDTO"][];
         };
-        /** HTTPValidationError */
-        HTTPValidationError: {
-            /** Detail */
-            detail?: components["schemas"]["ValidationError"][];
-        };
         /** HistoryBar */
         HistoryBar: {
             /**
@@ -2027,6 +2457,43 @@ export interface components {
             history_complete: boolean;
             /** Coverage Reason */
             coverage_reason: string;
+        };
+        /**
+         * IndicatorExtraParameters
+         * @description RSI 与 BOLL 参数：仅随计算请求提交，不属于已保存配置的八项参数。
+         */
+        IndicatorExtraParameters: {
+            /**
+             * Rsi Period
+             * @default 14
+             */
+            rsi_period: number;
+            /**
+             * Boll Period
+             * @default 20
+             */
+            boll_period: number;
+            /**
+             * Boll Multiplier
+             * @default 2
+             */
+            boll_multiplier: string;
+        };
+        /** IndicatorExtraPoint */
+        IndicatorExtraPoint: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Rsi */
+            rsi: string | null;
+            /** Boll Mid */
+            boll_mid: string | null;
+            /** Boll Upper */
+            boll_upper: string | null;
+            /** Boll Lower */
+            boll_lower: string | null;
         };
         /** IndicatorParameters */
         IndicatorParameters: {
@@ -2111,6 +2578,7 @@ export interface components {
              */
             adjustment: "raw" | "qfq" | "hfq";
             parameters?: components["schemas"]["IndicatorParameters"];
+            extras?: components["schemas"]["IndicatorExtraParameters"] | null;
         };
         /** ItemCreate */
         ItemCreate: {
@@ -2198,6 +2666,13 @@ export interface components {
              * Format: date-time
              */
             checked_at: string;
+        };
+        /** LoginRequest */
+        LoginRequest: {
+            /** Username */
+            username: string;
+            /** Password */
+            password: string;
         };
         /**
          * Market
@@ -2374,6 +2849,40 @@ export interface components {
             /** Warnings */
             warnings: string[];
         };
+        /** MinuteIndicatorExtraPoint */
+        MinuteIndicatorExtraPoint: {
+            /**
+             * Timestamp
+             * Format: date-time
+             */
+            timestamp: string;
+            /** Rsi */
+            rsi: string | null;
+            /** Boll Mid */
+            boll_mid: string | null;
+            /** Boll Upper */
+            boll_upper: string | null;
+            /** Boll Lower */
+            boll_lower: string | null;
+        };
+        /** MinuteIndicatorExtras */
+        MinuteIndicatorExtras: {
+            parameters: components["schemas"]["IndicatorExtraParameters"];
+            /**
+             * Algorithm Version
+             * @default m15-extras-v1
+             * @constant
+             */
+            algorithm_version: "m15-extras-v1";
+            /** Parameter Hash */
+            parameter_hash: string;
+            /** Warmup Requested */
+            warmup_requested: number;
+            /** Points */
+            points: components["schemas"]["MinuteIndicatorExtraPoint"][];
+            /** Formula Notes */
+            formula_notes: string[];
+        };
         /** MinuteIndicatorPoint */
         MinuteIndicatorPoint: {
             /**
@@ -2408,6 +2917,7 @@ export interface components {
              */
             limit: number;
             parameters?: components["schemas"]["IndicatorParameters"];
+            extras?: components["schemas"]["IndicatorExtraParameters"] | null;
         };
         /** MinuteIndicatorsResponse */
         MinuteIndicatorsResponse: {
@@ -2448,6 +2958,7 @@ export interface components {
              * @constant
              */
             observation_only: true;
+            extras?: components["schemas"]["MinuteIndicatorExtras"] | null;
         };
         /** ModuleInfo */
         ModuleInfo: {
@@ -3853,14 +4364,16 @@ export interface components {
              * Exchange
              * @enum {string}
              */
-            exchange: "SSE" | "SZSE" | "BSE" | "HKEX" | "NASDAQ" | "NYSE" | "AMEX";
+            exchange: "SSE" | "SZSE" | "BSE" | "HKEX" | "NASDAQ" | "NYSE" | "AMEX" | "BINANCE" | "BITGET";
             /**
              * Security Type
              * @enum {string}
              */
-            security_type: "STOCK" | "ETF" | "ADR";
+            security_type: "STOCK" | "ETF" | "ADR" | "STOCK_PERP" | "TOKEN_SPOT";
             /** Name */
             name: string;
+            /** Underlying Symbol */
+            underlying_symbol?: string | null;
         };
         /** SecurityDTO */
         SecurityDTO: {
@@ -3872,17 +4385,17 @@ export interface components {
              * Market
              * @enum {string}
              */
-            market: "CN" | "HK" | "US";
+            market: "CN" | "HK" | "US" | "CX";
             /**
              * Exchange
              * @enum {string}
              */
-            exchange: "SSE" | "SZSE" | "BSE" | "HKEX" | "NASDAQ" | "NYSE" | "AMEX";
+            exchange: "SSE" | "SZSE" | "BSE" | "HKEX" | "NASDAQ" | "NYSE" | "AMEX" | "BINANCE" | "BITGET";
             /**
              * Security Type
              * @enum {string}
              */
-            security_type: "STOCK" | "ETF" | "ADR";
+            security_type: "STOCK" | "ETF" | "ADR" | "STOCK_PERP" | "TOKEN_SPOT";
             /** Name */
             name: string;
             /**
@@ -3890,6 +4403,17 @@ export interface components {
              * @enum {string}
              */
             currency: "CNY" | "HKD" | "USD";
+            /**
+             * Asset Class
+             * @enum {string}
+             */
+            asset_class: "EQUITY" | "EXCHANGE_DERIVATIVE" | "TOKENIZED_EQUITY";
+            /** Venue Symbol */
+            venue_symbol: string | null;
+            /** Underlying Symbol */
+            underlying_symbol: string | null;
+            /** Settle Asset */
+            settle_asset: string | null;
             /**
              * Status
              * @enum {string}
@@ -3899,7 +4423,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "MANUAL" | "TENCENT_LOOKUP";
+            source: "MANUAL" | "TENCENT_LOOKUP" | "EXCHANGE_MANUAL";
             /**
              * Created At
              * Format: date-time
@@ -3950,6 +4474,10 @@ export interface components {
              * @constant
              */
             authenticated: true;
+            /** Username */
+            username?: string | null;
+            /** Auth Method */
+            auth_method?: ("session" | "token") | null;
         };
         /** SnapshotComparison */
         SnapshotComparison: {
@@ -4097,19 +4625,6 @@ export interface components {
             /** Symbol Count */
             symbol_count?: number | null;
         };
-        /** ValidationError */
-        ValidationError: {
-            /** Location */
-            loc: (string | number)[];
-            /** Message */
-            msg: string;
-            /** Error Type */
-            type: string;
-            /** Input */
-            input?: unknown;
-            /** Context */
-            ctx?: Record<string, never>;
-        };
         /** ValuedPortfolioPosition */
         ValuedPortfolioPosition: {
             /** Security Id */
@@ -4187,7 +4702,7 @@ export interface operations {
             };
         };
     };
-    status_api_v1_system_status_get: {
+    health_system_health_system_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -4207,7 +4722,7 @@ export interface operations {
             };
         };
     };
-    status_health_system_get: {
+    status_api_v1_system_status_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -4223,6 +4738,51 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemStatus"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -4245,6 +4805,116 @@ export interface operations {
                     "application/json": components["schemas"]["ModulesResponse"];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    auth_config_api_v1_auth_config_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthConfigStatus"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     auth_session_api_v1_auth_session_get: {
@@ -4265,13 +4935,191 @@ export interface operations {
                     "application/json": components["schemas"]["SessionStatus"];
                 };
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    auth_login_api_v1_auth_login_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionStatus"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    auth_logout_api_v1_auth_logout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     list_securities_api_v1_securities_get: {
         parameters: {
             query?: {
                 q?: string;
-                market?: ("CN" | "HK" | "US") | null;
+                market?: ("CN" | "HK" | "US" | "CX") | null;
+                asset_class?: ("EQUITY" | "EXCHANGE_DERIVATIVE" | "TOKENIZED_EQUITY") | null;
                 page?: number;
                 page_size?: number;
             };
@@ -5387,13 +6235,49 @@ export interface operations {
                     "application/json": components["schemas"]["HistoryResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -5419,13 +6303,49 @@ export interface operations {
                     "application/json": components["schemas"]["MinuteHistoryResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -5451,13 +6371,49 @@ export interface operations {
                     "application/json": components["schemas"]["QuoteDTO"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -5483,13 +6439,49 @@ export interface operations {
                     "application/json": components["schemas"]["QuotesResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -5516,13 +6508,392 @@ export interface operations {
                     "application/json": components["schemas"]["QuotesResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    quote_api_v1_exchange_quotes_quote_get: {
+        parameters: {
+            query: {
+                symbol: string;
+                refresh?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangeQuoteDTO"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    quotes_api_v1_exchange_quotes_quotes_get: {
+        parameters: {
+            query: {
+                symbols: string;
+                refresh?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangeQuotesResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    refresh_quotes_api_v1_exchange_quotes_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExchangeQuoteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangeQuotesResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    candles_api_v1_exchange_quotes_candles_get: {
+        parameters: {
+            query: {
+                symbol: string;
+                interval?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangeCandlesResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    refresh_candles_api_v1_exchange_quotes_candles_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExchangeCandleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangeCandlesResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -5622,13 +6993,49 @@ export interface operations {
                     "application/json": components["schemas"]["CalendarSessionResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -5653,13 +7060,49 @@ export interface operations {
                     "application/json": components["schemas"]["MarketCalendarStatusesResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
