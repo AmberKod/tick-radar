@@ -38,7 +38,7 @@ onUnmounted(() => system.cancel())
         <TokenGate />
       </div>
     </div>
-    <div v-else :key="auth.epoch" class="workspace">
+    <div v-else class="workspace">
       <aside class="sidebar">
         <RouterLink to="/" class="brand" aria-label="TickRadar 首页">
           <span class="brand-mark"><NIcon :component="Radar" size="24" /></span>
@@ -67,7 +67,7 @@ onUnmounted(() => system.cancel())
             <NButton size="small" :loading="system.loading" :disabled="system.loading" @click="system.refresh()"><template #icon><NIcon :component="RefreshCw" /></template>刷新状态</NButton>
           </div>
         </header>
-        <main id="main-content" class="main-content"><RouterView /></main>
+        <main id="main-content" class="main-content"><RouterView :key="auth.epoch" /></main>
         <footer class="workspace-footer"><span>TickRadar <span class="footer-divider">/</span> 市场观察工作台</span><span>报价时效未知 · 预警仅供观察 <NIcon :component="ArrowUpRight" size="12" /></span></footer>
       </div>
     </div>
