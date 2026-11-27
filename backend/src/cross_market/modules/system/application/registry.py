@@ -47,7 +47,13 @@ MODULES = tuple(
             "foundation",
             "站内通知、飞书/Bark/Telegram 外部渠道、事务发件箱及投递记录",
         ),
-        ("analytics", "分析统计", "B", "planned", "资产分析及统计尚未实施"),
+        (
+            "analytics",
+            "分析统计",
+            "B",
+            "foundation",
+            "多币种资产分布、单票集中度与HHI、观察回报拆解及净值回撤分析",
+        ),
         ("system", "系统管理", "C", "foundation", "状态诊断、模块注册和配置存储基础"),
     ]
 )

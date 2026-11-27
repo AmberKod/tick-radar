@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from cross_market.modules.alerts.interfaces.router import router as alerts_router
 from cross_market.modules.alerts.interfaces.schedules import router as schedules_router
+from cross_market.modules.analytics.interfaces.router import router as analytics_router
 from cross_market.modules.exchange_quotes.interfaces.router import (
     router as exchange_quotes_router,
 )
@@ -155,3 +156,4 @@ def register_modules(app):
     app.include_router(alerts_router)
     app.include_router(schedules_router)
     app.include_router(notifications_router)
+    app.include_router(analytics_router)

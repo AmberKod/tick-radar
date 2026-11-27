@@ -26,7 +26,15 @@ def test_dependency_direction_and_no_api_scheduler():
 
 
 def test_business_router_and_cross_module_boundaries():
-    for module in ("watchlist", "securities", "indicators", "portfolio", "alerts", "notifications"):
+    for module in (
+        "watchlist",
+        "securities",
+        "indicators",
+        "portfolio",
+        "alerts",
+        "notifications",
+        "analytics",
+    ):
         module_root = ROOT / "modules" / module
         for path in module_root.rglob("*.py"):
             tree = ast.parse(path.read_text(encoding="utf-8"))
