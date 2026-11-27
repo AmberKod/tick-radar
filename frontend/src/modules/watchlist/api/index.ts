@@ -6,7 +6,25 @@ export const renameGroup = (id: string, name: string) => apiPut<Group>(`/watchli
 export const deleteGroup = (id: string) => apiDelete(`/watchlist-groups/${id}`)
 export const orderGroups = (ids: string[]) => apiPut<Groups>('/watchlist-groups/order', { ids })
 export const getItems = (groupId: string, options?: RequestOptions) => apiGet<Items>(`/watchlists?${new URLSearchParams({ group_id: groupId })}`, options)
-export const addItem = (group_id: string, security_id: string) => apiPost<Item>('/watchlists', { group_id, security_id })
+export type EquityExchange = 'SSE' | 'SZSE' | 'BSE' | 'HKEX' | 'NASDAQ' | 'NYSE' | 'AMEX'
+export type EquitySecurityType = 'STOCK' | 'ETF' | 'ADR'
+export interface QuickRegisterEquityInput {
+  symbol: string
+  exchange: EquityExchange
+  security_type: EquitySecurityType
+}
+export interface QuickRegisteredSecurity {
+  id: string
+  symbol: string
+  name: string
+  market: 'CN' | 'HK' | 'US'
+  exchange: EquityExchange
+  security_type: EquitySecurityType
+}
+export const registerEquityFromQuote = (body: QuickRegisterEquityInput, options?: RequestOptions) =>
+  apiPost<QuickRegisteredSecurity>('/securities/from-quote', body, options)
+export const addItem = (group_id: string, security_id: string, options?: RequestOptions) =>
+  apiPost<Item>('/watchlists', { group_id, security_id }, options)
 export const updateNote = (id: string, note: string) => apiPut<Item>(`/watchlists/${id}`, { note })
 export const deleteItem = (id: string) => apiDelete(`/watchlists/${id}`)
 export const moveItem = (id: string, group_id: string) => apiPost<Item>(`/watchlists/${id}/move`, { group_id })
