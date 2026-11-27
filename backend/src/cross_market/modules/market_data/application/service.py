@@ -421,7 +421,8 @@ class QuoteService:
                         if outcome is not None:
                             source_name, fields, received_at, provider_key = outcome
                             merged_fields = dict(fields)
-                            # Finnhub /quote 不返回名称与交易所后缀，若已有旧缓存元数据则保留。
+                            # Finnhub /quote 保留旧元数据；若缓存已有更新的 WS 成交，
+                            # 不拿更旧的 REST 快照倒退现价，只吸收 REST 昨收并重算涨跌幅。
                             if source_name == "finnhub_rest" and old is not None:
                                 if not merged_fields.get("name") and old.name:
                                     merged_fields["name"] = old.name
@@ -430,6 +431,29 @@ class QuoteService:
                                     and old.provider_exchange
                                 ):
                                     merged_fields["provider_exchange"] = old.provider_exchange
+                                new_ts = merged_fields.get("market_timestamp")
+                                if (
+                                    old.source == "finnhub_ws"
+                                    and old.price
+                                    and old.market_timestamp is not None
+                                    and (new_ts is None or old.market_timestamp > new_ts)
+                                ):
+                                    from cross_market.modules.market_data.domain.quotes import (
+                                        parse_finnhub_trade_update,
+                                    )
+
+                                    ws_ms = int(old.market_timestamp.timestamp() * 1000)
+                                    preserved = parse_finnhub_trade_update(
+                                        symbol,
+                                        old.price,
+                                        ws_ms,
+                                        existing_prev_close=merged_fields.get("prev_close")
+                                        or old.prev_close,
+                                        existing_name=merged_fields.get("name"),
+                                        existing_exchange=merged_fields.get("provider_exchange"),
+                                    )
+                                    merged_fields = preserved
+                                    source_name = "finnhub_ws"
                             if symbol in finnhub_failed_us:
                                 used_fallback = True
                             elif source_name == "finnhub_rest":

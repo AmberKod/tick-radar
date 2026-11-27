@@ -191,6 +191,34 @@ async def test_us_falls_back_to_tencent_when_finnhub_rate_limited():
         assert any("Finnhub 美股主源暂不可用" in w for w in quote.warnings)
 
 
+async def test_finnhub_rest_poll_does_not_regress_newer_ws_price():
+    newer_ts = int(datetime.now(UTC).timestamp())
+    older_ts = newer_ts - 20
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == FINNHUB_HOST
+        return httpx.Response(200, json={"c": 270.0, "pc": 268.0, "t": older_ts})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+        svc = QuoteService(
+            client,
+            redis,
+            Settings(finnhub_api_key="test-key-123"),
+            finnhub_client=client,
+        )
+        # 先写入一笔更新的 WS 实时成交（缺昨收）
+        await svc.publish_finnhub_trade("US:IWM", 272.5, newer_ts * 1000)
+        # 随后 REST 轮询返回较旧的 t，但带来昨收 268.0
+        res = await svc.get_quotes(["US:IWM"], refresh=True)
+        q = res.quotes[0]
+        assert q.source == "finnhub_ws"
+        assert q.price == "272.5"
+        assert q.prev_close == "268"
+        assert q.change == "4.5"
+        assert q.market_timestamp == datetime.fromtimestamp(newer_ts, tz=UTC)
+
+
 async def test_finnhub_rest_source_partial_success():
     def handler(request: httpx.Request) -> httpx.Response:
         symbol = request.url.params.get("symbol")
