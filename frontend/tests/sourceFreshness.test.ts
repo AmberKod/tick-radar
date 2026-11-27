@@ -63,4 +63,25 @@ describe('报价源龄与采集年龄', () => {
     expect(collectionAgeLabel(61)).toBe('采集年龄约 1 分钟 1 秒')
     expect(sourceTimeText('CN', 'invalid', null)).toBe('invalid（按沪深京市场时区推定）')
   })
+
+  it('Finnhub 美股提供 UTC_EXPLICIT 时间戳时展示来源、WS 标签与源端 UTC 时间', () => {
+    const item = quote({
+      symbol: 'US:NVDA',
+      market: 'US',
+      currency: 'USD',
+      source: 'finnhub_ws',
+      provider_symbol: 'NVDA',
+      price: '141.25',
+      timestamp_timezone_basis: 'UTC_EXPLICIT',
+      market_timestamp: '2026-11-27T15:00:00Z',
+      source_age_seconds: 2,
+      source_time_status: 'RECENT',
+      cache_age_seconds: 1,
+    })
+    const wrapper = mount(QuoteTable, { props: { quotes: [item] }, global: { stubs: { RouterLink: true } } })
+    expect(wrapper.find('[data-testid="quote-source"]').text()).toBe('Finnhub 实时流')
+    expect(wrapper.find('[data-testid="quote-ws-live"]').text()).toBe('WS')
+    expect(wrapper.text()).toContain('源端 UTC 时间戳')
+    expect(wrapper.text()).toContain('源端标记距检查约 2 秒')
+  })
 })

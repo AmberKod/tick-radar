@@ -15963,7 +15963,9 @@
             "type": "string",
             "enum": [
               "tencent_public",
-              "sina_public"
+              "sina_public",
+              "finnhub_rest",
+              "finnhub_ws"
             ],
             "title": "Source",
             "default": "tencent_public"

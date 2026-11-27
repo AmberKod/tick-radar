@@ -48,7 +48,7 @@ async def collect_once(
     symbols = list(dict.fromkeys(symbols))[:limit]
     if not symbols:
         return "idle", 0, 0, "NO_SYMBOLS"
-    async with asyncio.timeout(6):
+    async with asyncio.timeout(12):
         started_at = datetime.now(UTC)
         response = await quote_service.get_quotes(
             symbols, refresh=True, publication_guard=publication_guard

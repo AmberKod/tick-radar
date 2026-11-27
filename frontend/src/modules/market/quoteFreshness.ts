@@ -4,6 +4,7 @@ export interface QuoteFreshnessFields {
   market: 'CN' | 'HK' | 'US'
   market_timestamp?: string | null
   source_time_raw?: string | null
+  timestamp_timezone_basis?: string | null
   source_age_seconds?: number | null
   source_time_status?: SourceTimeStatus
   cache_age_seconds?: number | null
@@ -37,8 +38,20 @@ export function sourceStatusLabel(status?: SourceTimeStatus, age?: number | null
   return '源端时效未知'
 }
 
-export function sourceTimeText(market: QuoteFreshnessFields['market'], timestamp?: string | null, raw?: string | null) {
+export function sourceTimeText(
+  market: QuoteFreshnessFields['market'],
+  timestamp?: string | null,
+  raw?: string | null,
+  timezoneBasis?: string | null,
+) {
   const marketName = market === 'HK' ? '港股' : '沪深京'
+  if (market === 'US' && timestamp && timezoneBasis === 'UTC_EXPLICIT') {
+    const date = new Date(timestamp)
+    const rendered = Number.isNaN(date.getTime())
+      ? timestamp
+      : date.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })
+    return `${rendered} GMT+8（源端 UTC 时间戳）`
+  }
   if (market !== 'US' && timestamp) {
     const date = new Date(timestamp)
     const rendered = Number.isNaN(date.getTime())

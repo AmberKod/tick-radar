@@ -8,6 +8,7 @@ from cross_market.apps.worker.alert_tasks import (
 from cross_market.apps.worker.exchange_quote_collector import (
     exchange_quote_collector,
 )
+from cross_market.apps.worker.finnhub_ws_collector import finnhub_ws_collector
 from cross_market.apps.worker.quote_collector import quote_collector
 from cross_market.apps.worker.schedule_tasks import schedule_reminder
 
@@ -43,6 +44,18 @@ def registered_tasks(
                 quote_service=quote_service,
             )
         )
+        # 仅在显式配置了 Finnhub API Key 且开启 WS 推流时注册长连接任务。
+        if getattr(settings, "finnhub_enabled", False) and getattr(
+            settings, "finnhub_ws_enabled", True
+        ):
+            tasks.append(
+                partial(
+                    finnhub_ws_collector,
+                    session_factory=session_factory,
+                    list_targets=list_targets,
+                    quote_service=quote_service,
+                )
+            )
     if has_exchange_collector:
         tasks.append(
             partial(

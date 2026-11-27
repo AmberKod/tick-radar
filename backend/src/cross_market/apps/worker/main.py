@@ -79,6 +79,18 @@ async def run() -> int:
         client = await resources.enter_async_context(
             httpx.AsyncClient(timeout=5, follow_redirects=False, trust_env=False)
         )
+        # 仅配置了 Finnhub Key 时才创建独立 Finnhub client，腾讯/新浪始终直连。
+        finnhub_client = None
+        if getattr(settings, "finnhub_enabled", False):
+            finnhub_proxy = settings.finnhub_proxy_url.get_secret_value()
+            finnhub_client = await resources.enter_async_context(
+                httpx.AsyncClient(
+                    timeout=httpx.Timeout(10, connect=4),
+                    follow_redirects=False,
+                    trust_env=False,
+                    proxy=finnhub_proxy or None,
+                )
+            )
         # CX 专用 HTTP client：仅本观察域使用代理，腾讯/新浪主备链路始终直连。
         exchange_proxy = settings.exchange_quote_proxy_url.get_secret_value()
         exchange_client = await resources.enter_async_context(
@@ -97,7 +109,11 @@ async def run() -> int:
             session_factory=async_sessionmaker(engine, expire_on_commit=False),
             list_targets=list_collection_targets,
             quote_service=QuoteService(
-                client=client, redis=redis, settings=settings, calendar=calendar
+                client=client,
+                redis=redis,
+                settings=settings,
+                calendar=calendar,
+                finnhub_client=finnhub_client,
             ),
             exchange_list_targets=list_exchange_targets,
             exchange_quote_service=ExchangeQuoteService(

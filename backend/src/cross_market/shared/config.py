@@ -39,6 +39,34 @@ class Settings(BaseSettings):
     quote_max_symbols: int = Field(default=50, ge=1, le=50)
     # 主源技术失败时按标的降级到新浪公开候选源；关闭后维持单源行为。
     quote_fallback_enabled: bool = True
+    # Finnhub 美股实时行情（仅覆盖 US:* 标的；留空时不启用，保持腾讯→新浪链路不变）。
+    finnhub_api_key: SecretStr = SecretStr("")
+    finnhub_ws_enabled: bool = True
+    finnhub_budget_per_minute: int = Field(default=50, ge=1, le=300)
+    # 仅 Finnhub 使用的 HTTP(S) 代理；留空直连。容器内填 http://host.docker.internal:7890。
+    finnhub_proxy_url: SecretStr = SecretStr("")
+
+    @field_validator("finnhub_proxy_url")
+    @classmethod
+    def validate_finnhub_proxy(cls, value: SecretStr) -> SecretStr:
+        raw = value.get_secret_value()
+        if not raw:
+            return value
+        try:
+            url = urlsplit(raw)
+            valid = (
+                url.scheme in {"http", "https"}
+                and bool(url.hostname)
+                and not url.query
+                and not url.fragment
+                and url.path in {"", "/"}
+                and (url.port is None or 1 <= url.port <= 65535)
+            )
+        except ValueError:
+            valid = False
+        if not valid:
+            raise ValueError("Finnhub 代理必须是不含路径、查询或片段的 HTTP(S) 地址")
+        return value
     # 加密平台股票类标的独立观察域：独立上限、独立刷新间隔与独立预算，不挤占现有 50 标的槽位。
     exchange_quote_enabled: bool = True
     exchange_quote_refresh_interval_seconds: int = Field(default=60, ge=30, le=300)
@@ -136,6 +164,11 @@ class Settings(BaseSettings):
         if proxy.geturl() and (proxy.scheme not in ("http", "https") or not proxy.hostname):
             raise ValueError("Telegram 代理必须是 HTTP 或 HTTPS 代理地址")
         return self
+
+    @property
+    def finnhub_enabled(self) -> bool:
+        """是否已配置 Finnhub API Key（不含密钥，可安全用于状态判断）。"""
+        return bool(self.finnhub_api_key.get_secret_value().strip())
 
     @property
     def notification_channels(self) -> tuple[str, ...]:

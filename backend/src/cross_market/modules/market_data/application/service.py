@@ -19,6 +19,7 @@ from cross_market.modules.market_data.domain.quotes import (
     source_time_status,
 )
 from cross_market.modules.market_data.infrastructure.cache import LEASE_SECONDS, RedisQuoteCache
+from cross_market.modules.market_data.infrastructure.finnhub import FinnhubRestSource
 from cross_market.modules.market_data.infrastructure.sina import SinaSource
 from cross_market.modules.market_data.infrastructure.tencent import TencentSource
 
@@ -39,10 +40,24 @@ def take_local_budget() -> bool:
 
 
 class QuoteService:
-    def __init__(self, client, redis, settings, calendar: CalendarService | None = None):
-        # 主源保持不变；备用源只在主源技术失败时按标的补位，不改变主源选择口径。
+    def __init__(
+        self,
+        client,
+        redis,
+        settings,
+        calendar: CalendarService | None = None,
+        *,
+        finnhub_client=None,
+    ):
+        # 沪深/港股主源为腾讯，备用源为新浪；配置 Finnhub Key 后，美股优先走 Finnhub REST，
+        # 失败或超预算时按标的降级回腾讯→新浪。
         self.source = TencentSource(client)
         self.fallback_source = SinaSource(client)
+        finnhub_key = getattr(settings, "finnhub_api_key", None)
+        api_key = finnhub_key.get_secret_value().strip() if finnhub_key is not None else ""
+        self.finnhub_source: FinnhubRestSource | None = (
+            FinnhubRestSource(finnhub_client or client, api_key) if api_key else None
+        )
         self.calendar = calendar
         self.cache = RedisQuoteCache(redis)
         self.settings = settings
@@ -74,11 +89,19 @@ class QuoteService:
         quote = quote.model_copy(deep=True)
         # 降级说明按本轮标记动态生成，避免旧价降级为 STALE 后仍带着误导性的 warning。
         if quote.fallback_used:
-            quote.warnings.append(
-                "主源未返回可用报价，已降级到新浪公开候选源；授权与实时时效仍未核验"
-            )
+            if quote.source == "sina_public":
+                quote.warnings.append(
+                    "主源未返回可用报价，已降级到新浪公开候选源；授权与实时时效仍未核验"
+                )
+            elif quote.source == "tencent_public" and quote.market == "US":
+                quote.warnings.append(
+                    "Finnhub 美股主源暂不可用，已降级到腾讯公开源；授权与实时时效仍未核验"
+                )
         quote.source_age_seconds = source_time_age(
-            quote.market, quote.market_timestamp, checked_at
+            quote.market,
+            quote.market_timestamp,
+            checked_at,
+            timezone_basis=quote.timestamp_timezone_basis,
         )
         quote.source_time_status = source_time_status(quote.source_age_seconds)
         quote.market_state = "UNKNOWN"
@@ -257,31 +280,82 @@ class QuoteService:
                     self._attempts[symbol] = monotonic()
                     pending[symbol] = owner
                 if pending:
-                    try:
-                        allowed = await self.cache.take_budget()
-                    except Exception:
-                        cache_failed = True
-                        allowed = take_local_budget()
-                    # 主源与必要时的备用源各申请一次预算，两次请求都计入共享上限。
-                    failure = None if allowed else "UPSTREAM_BUDGET_EXCEEDED"
-                    primary_records: dict[str, str] = {}
-                    primary_received: datetime | None = None
-                    if allowed:
-                        try:
-                            primary_records, primary_received = await self.source.fetch(
-                                list(pending)
-                            )
-                        except ProviderFailure as exc:
-                            failure = exc.code
                     parsed: dict[str, tuple] = {}
                     invalid: set[str] = set()
+                    finnhub_us_symbols: list[str] = []
+                    finnhub_failure: str | None = None
+                    if self.finnhub_source is not None:
+                        finnhub_us_symbols = [
+                            symbol
+                            for symbol in pending
+                            if self.finnhub_source.symbol_key(symbol) is not None
+                        ]
+                    if finnhub_us_symbols and self.finnhub_source is not None:
+                        finnhub_budget = getattr(self.settings, "finnhub_budget_per_minute", 50)
+                        try:
+                            fh_allowed = await self.cache.take_finnhub_budget(
+                                cost=len(finnhub_us_symbols), limit=finnhub_budget
+                            )
+                        except Exception:
+                            cache_failed = True
+                            fh_allowed = take_local_budget()
+                        if fh_allowed:
+                            fh_records: dict[str, str] = {}
+                            fh_received: datetime | None = None
+                            try:
+                                fh_records, fh_received = await self.finnhub_source.fetch(
+                                    finnhub_us_symbols
+                                )
+                            except ProviderFailure as exc:
+                                finnhub_failure = exc.code
+                            for symbol in finnhub_us_symbols:
+                                outcome = self._parse_attempt(
+                                    self.finnhub_source,
+                                    symbol,
+                                    fh_records,
+                                    fh_received,
+                                    finnhub_failure,
+                                )
+                                if outcome is not None:
+                                    parsed[symbol] = outcome
+                                elif self._has_record(
+                                    self.finnhub_source, symbol, fh_records, finnhub_failure
+                                ):
+                                    invalid.add(symbol)
+                        else:
+                            finnhub_failure = "UPSTREAM_BUDGET_EXCEEDED"
+
+                    finnhub_failed_us = {s for s in finnhub_us_symbols if s not in parsed}
+                    remaining_for_tencent = [symbol for symbol in pending if symbol not in parsed]
+
+                    allowed = True
+                    failure: str | None = finnhub_failure
+                    primary_records: dict[str, str] = {}
+                    primary_received: datetime | None = None
+                    if remaining_for_tencent:
+                        try:
+                            allowed = await self.cache.take_budget()
+                        except Exception:
+                            cache_failed = True
+                            allowed = take_local_budget()
+                        # 主源与必要时的备用源各申请一次预算，两次请求都计入共享上限。
+                        failure = None if allowed else "UPSTREAM_BUDGET_EXCEEDED"
+                        if allowed:
+                            try:
+                                primary_records, primary_received = await self.source.fetch(
+                                    remaining_for_tencent
+                                )
+                            except ProviderFailure as exc:
+                                failure = exc.code
+
                     unresolved: list[str] = []
-                    for symbol in pending:
+                    for symbol in remaining_for_tencent:
                         outcome = self._parse_attempt(
                             self.source, symbol, primary_records, primary_received, failure
                         )
                         if outcome is not None:
                             parsed[symbol] = outcome
+                            invalid.discard(symbol)
                         else:
                             unresolved.append(symbol)
                             if self._has_record(
@@ -325,6 +399,7 @@ class QuoteService:
                             )
                             if outcome is not None:
                                 parsed[symbol] = outcome
+                                invalid.discard(symbol)
                                 rescued += 1
                         if rescued:
                             logging.getLogger(__name__).warning(
@@ -334,16 +409,36 @@ class QuoteService:
                     for symbol, owner in pending.items():
                         old = quotes[symbol]
                         outcome = parsed.get(symbol)
+                        symbol_failure = (
+                            failure
+                            if symbol in remaining_for_tencent
+                            else finnhub_failure
+                        )
                         quote = self.empty(
-                            symbol, failure or "SYMBOL_UNAVAILABLE", "供应商未返回可用报价"
+                            symbol, symbol_failure or "SYMBOL_UNAVAILABLE", "供应商未返回可用报价"
                         )
                         quote.attempted_at = attempted_at
                         if outcome is not None:
                             source_name, fields, received_at, provider_key = outcome
-                            used_fallback = source_name != self.source.name
+                            merged_fields = dict(fields)
+                            # Finnhub /quote 不返回名称与交易所后缀，若已有旧缓存元数据则保留。
+                            if source_name == "finnhub_rest" and old is not None:
+                                if not merged_fields.get("name") and old.name:
+                                    merged_fields["name"] = old.name
+                                if (
+                                    not merged_fields.get("provider_exchange")
+                                    and old.provider_exchange
+                                ):
+                                    merged_fields["provider_exchange"] = old.provider_exchange
+                            if symbol in finnhub_failed_us:
+                                used_fallback = True
+                            elif source_name == "finnhub_rest":
+                                used_fallback = False
+                            else:
+                                used_fallback = source_name != self.source.name
                             quote = quote.model_copy(
                                 update={
-                                    **fields,
+                                    **merged_fields,
                                     "source": source_name,
                                     "provider_symbol": provider_key,
                                     "fallback_used": used_fallback,
@@ -370,6 +465,7 @@ class QuoteService:
                                         warning
                                         for warning in old.warnings
                                         if "已降级到新浪公开候选源" not in warning
+                                        and "已降级到腾讯公开源" not in warning
                                     ],
                                 },
                             )
@@ -409,3 +505,68 @@ class QuoteService:
                 quote.warnings.append("缓存不可用，本次查询使用进程内降级缓存")
             result.append(quote)
         return QuotesResponse(quotes=result, checked_at=checked_at)
+
+    async def publish_finnhub_trade(
+        self,
+        symbol: str,
+        price_value,
+        trade_ms,
+        *,
+        received_at: datetime | None = None,
+        publication_guard: tuple[str, str] | None = None,
+    ) -> QuoteDTO | None:
+        """将 Finnhub WebSocket 单笔实时成交写入共享缓存并广播给 SSE 客户端。
+
+        若共享缓存已有同标的快照，继承其昨收/名称/交易所并即时重算涨跌与涨跌幅。
+        """
+        from cross_market.modules.market_data.domain.quotes import (
+            finnhub_symbol_key,
+            parse_finnhub_trade_update,
+        )
+
+        ticker = finnhub_symbol_key(symbol)
+        if ticker is None:
+            return None
+        old: QuoteDTO | None = None
+        try:
+            old = await self._read(symbol)
+        except Exception:
+            old = self._local.get(symbol)
+        fields = parse_finnhub_trade_update(
+            symbol,
+            price_value,
+            trade_ms,
+            existing_prev_close=old.prev_close if old else None,
+            existing_name=old.name if old else None,
+            existing_exchange=old.provider_exchange if old else None,
+        )
+        now = received_at or datetime.now(UTC)
+        base = old.model_copy(deep=True) if old is not None else self.empty(symbol, "", "")
+        quote = base.model_copy(
+            update={
+                **fields,
+                "source": "finnhub_ws",
+                "provider_symbol": ticker,
+                "fallback_used": False,
+                "received_at": now,
+                "attempted_at": now,
+                "quality_status": "UNKNOWN",
+                "error": None,
+                "warnings": [
+                    w
+                    for w in base.warnings
+                    if "已降级到新浪公开候选源" not in w and "已降级到腾讯公开源" not in w
+                ],
+            }
+        )
+        published = await self.cache.publish_stream_quote(
+            symbol,
+            quote.model_dump_json(),
+            ttl=3600,
+            publication_guard=publication_guard,
+        )
+        if not published:
+            return None
+        self._local[symbol] = quote
+        return quote
+

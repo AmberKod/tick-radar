@@ -1,6 +1,7 @@
+import json
 import re
 from datetime import UTC, datetime
-from decimal import Decimal, localcontext
+from decimal import Decimal, InvalidOperation, localcontext
 from zoneinfo import ZoneInfo
 
 TIMEZONES = {"CN": "Asia/Shanghai", "HK": "Asia/Hong_Kong", "US": "America/New_York"}
@@ -34,9 +35,15 @@ def infer_exchange(symbol: str) -> str | None:
 
 
 def source_time_age(
-    market: str, timestamp: datetime | None, checked_at: datetime
+    market: str,
+    timestamp: datetime | None,
+    checked_at: datetime,
+    *,
+    timezone_basis: str | None = None,
 ) -> float | None:
-    if market not in {"CN", "HK"} or timestamp is None:
+    if timestamp is None:
+        return None
+    if market not in {"CN", "HK"} and timezone_basis != "UTC_EXPLICIT":
         return None
     if (
         timestamp.tzinfo is None
@@ -211,3 +218,121 @@ def parse_sina_record(symbol: str, raw: str) -> dict:
         "market_timestamp": timestamp,
         "timestamp_timezone_basis": "MARKET_INFERRED" if timestamp else "UNVERIFIED",
     }
+
+
+def finnhub_symbol_key(symbol: str) -> str | None:
+    """Finnhub 美股代码映射：仅接受 US:*，不覆盖 CN/HK。"""
+    market, _, ticker = symbol.partition(":")
+    if (
+        market == "US"
+        and len(ticker) <= 20
+        and re.fullmatch(r"[A-Z][A-Z0-9]*(?:[.-][A-Z0-9]+)*", ticker)
+    ):
+        return ticker
+    return None
+
+
+def _positive_json_decimal(value) -> tuple[Decimal, str]:
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise ValueError("价格格式无效")
+    raw = str(value).strip()
+    try:
+        number = Decimal(raw)
+    except InvalidOperation as exc:
+        raise ValueError("价格格式无效") from exc
+    if not number.is_finite() or number <= 0:
+        raise ValueError("价格必须为正数")
+    formatted = format(number.normalize(), "f")
+    if "." in formatted:
+        formatted = formatted.rstrip("0").rstrip(".")
+    return number, formatted
+
+
+def parse_finnhub_quote(symbol: str, raw: str) -> dict:
+    """解析 Finnhub `/api/v1/quote` JSON 字符串。
+
+    Finnhub 响应字段：`c` 当前价、`pc` 昨收、`t` UTC Unix 秒时间戳（无效或不存在标的返回 c=0,t=0）。
+    """
+    if finnhub_symbol_key(symbol) is None:
+        raise ValueError("Finnhub 源仅覆盖美股代码")
+    try:
+        payload = json.loads(raw)
+    except ValueError as exc:
+        raise ValueError("Finnhub 报价 JSON 无效") from exc
+    if not isinstance(payload, dict):
+        raise ValueError("Finnhub 报价结构无效")
+    price, price_text = _positive_json_decimal(payload.get("c"))
+    previous, previous_text = _positive_json_decimal(payload.get("pc"))
+    with localcontext() as context:
+        context.prec = 80
+        change = price - previous
+        percent = (change / previous * 100).quantize(Decimal("0.0001"))
+    raw_ts = payload.get("t")
+    timestamp = None
+    source_time_raw = None
+    if isinstance(raw_ts, (int, float)) and not isinstance(raw_ts, bool) and raw_ts > 0:
+        try:
+            timestamp = datetime.fromtimestamp(float(raw_ts), tz=UTC)
+            source_time_raw = str(int(raw_ts))
+        except (OSError, OverflowError, ValueError):
+            timestamp = None
+    return {
+        "name": None,
+        "provider_exchange": None,
+        "price": price_text,
+        "prev_close": previous_text,
+        "change": format(change, "f"),
+        "change_percent": format(percent, ".4f"),
+        "source_time_raw": source_time_raw,
+        "market_timestamp": timestamp,
+        "timestamp_timezone_basis": "UTC_EXPLICIT" if timestamp else "UNVERIFIED",
+    }
+
+
+def parse_finnhub_trade_update(
+    symbol: str,
+    price_value,
+    trade_ms,
+    *,
+    existing_prev_close: str | None = None,
+    existing_name: str | None = None,
+    existing_exchange: str | None = None,
+) -> dict:
+    """将 Finnhub WebSocket 单笔 trade 消息规整为 QuoteDTO 更新字段。"""
+    if finnhub_symbol_key(symbol) is None:
+        raise ValueError("Finnhub WS 仅覆盖美股代码")
+    price, price_text = _positive_json_decimal(price_value)
+    prev_close_text = existing_prev_close
+    change_text = None
+    percent_text = None
+    if existing_prev_close:
+        try:
+            previous = positive_decimal(existing_prev_close)
+            with localcontext() as context:
+                context.prec = 80
+                change = price - previous
+                percent = (change / previous * 100).quantize(Decimal("0.0001"))
+            change_text = format(change, "f")
+            percent_text = format(percent, ".4f")
+        except ValueError:
+            prev_close_text = None
+    timestamp = None
+    source_time_raw = None
+    if isinstance(trade_ms, (int, float)) and not isinstance(trade_ms, bool) and trade_ms > 0:
+        try:
+            timestamp = datetime.fromtimestamp(float(trade_ms) / 1000.0, tz=UTC)
+            source_time_raw = str(int(trade_ms))
+        except (OSError, OverflowError, ValueError):
+            timestamp = None
+    return {
+        "name": existing_name,
+        "provider_exchange": existing_exchange,
+        "price": price_text,
+        "prev_close": prev_close_text,
+        "change": change_text,
+        "change_percent": percent_text,
+        "source_time_raw": source_time_raw,
+        "market_timestamp": timestamp,
+        "timestamp_timezone_basis": "UTC_EXPLICIT" if timestamp else "UNVERIFIED",
+    }
+

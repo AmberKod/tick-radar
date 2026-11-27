@@ -14,10 +14,19 @@ return 1
 BUDGET = """
 local window = math.floor(tonumber(redis.call('TIME')[1]) / 60)
 local key = KEYS[1] .. ':' .. window
+local limit = tonumber(ARGV[1] or '30')
+local cost = tonumber(ARGV[2] or '1')
 local count = tonumber(redis.call('get', key) or '0')
-if count >= 30 then return 0 end
-redis.call('incr', key)
+if count + cost > limit then return 0 end
+redis.call('incrby', key, cost)
 redis.call('expire', key, 120)
+return 1
+"""
+
+PUBLISH_DIRECT = """
+if #KEYS == 2 and redis.call('get', KEYS[2]) ~= ARGV[3] then return 0 end
+redis.call('set', KEYS[1], ARGV[1], 'EX', ARGV[2])
+redis.call('publish', 'market:quote.updated', KEYS[1])
 return 1
 """
 
@@ -53,6 +62,22 @@ class RedisQuoteCache:
             arguments.append(publication_guard[1])
         return bool(await self.redis.eval(PUBLISH, len(keys), *keys, *arguments))
 
+    async def publish_stream_quote(
+        self,
+        symbol: str,
+        payload: str,
+        *,
+        ttl: int = 3600,
+        publication_guard: tuple[str, str] | None = None,
+    ) -> bool:
+        """WebSocket 实时推送直写共享缓存并广播失效通知，受 Worker 实例锁保护。"""
+        keys = [f"market:quote:{symbol}"]
+        arguments: list[object] = [payload, ttl]
+        if publication_guard is not None:
+            keys.append(publication_guard[0])
+            arguments.append(publication_guard[1])
+        return bool(await self.redis.eval(PUBLISH_DIRECT, len(keys), *keys, *arguments))
+
     async def acquire(self, symbol: str) -> str | None:
         owner = uuid4().hex
         acquired = await self.redis.set(
@@ -61,4 +86,9 @@ class RedisQuoteCache:
         return owner if acquired else None
 
     async def take_budget(self) -> bool:
-        return bool(await self.redis.eval(BUDGET, 1, "market:upstream:budget"))
+        return bool(await self.redis.eval(BUDGET, 1, "market:upstream:budget", 30, 1))
+
+    async def take_finnhub_budget(self, cost: int = 1, limit: int = 50) -> bool:
+        if cost <= 0:
+            return True
+        return bool(await self.redis.eval(BUDGET, 1, "market:upstream:finnhub:budget", limit, cost))

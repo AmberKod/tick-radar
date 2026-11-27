@@ -43,6 +43,12 @@ CHANNEL_DETAILS = {
     "error": "外部渠道通知投递任务失败",
     "idle": "暂无待投递的外部渠道通知",
 }
+FINNHUB_WS_DETAILS = {
+    "success": "Finnhub 美股 WebSocket 实时推流已连接",
+    "partial": "Finnhub 美股 WebSocket 部分标的未同步",
+    "error": "Finnhub 美股 WebSocket 连接异常，将自动退避重连",
+    "idle": "暂无活跃美股监控标的，添加 US:* 标的后自动订阅",
+}
 
 
 def parse_status(raw, interval: int, name="quote_collector", details=None) -> TaskStatus:
@@ -116,7 +122,19 @@ async def task_statuses(redis, settings) -> list[TaskStatus]:
                 EXCHANGE_DETAILS,
             ),
         )
+    # 仅在显式配置了 Finnhub Key 时暴露美股 WebSocket 推流状态，未配置时保持既有任务列表不变。
+    if getattr(settings, "finnhub_enabled", False):
+        specs.insert(
+            1,
+            (
+                "finnhub_ws_collector",
+                bool(market and getattr(settings, "finnhub_ws_enabled", True)),
+                45,
+                FINNHUB_WS_DETAILS,
+            ),
+        )
     disabled = {
+        "finnhub_ws_collector": "Finnhub 美股 WebSocket 推流已关闭",
         "exchange_quote_collector": "独立币股观察采集已关闭",
         "schedule_reminder": "定时提醒任务已关闭",
         "notification_channel_dispatcher": "未配置外部通知渠道",

@@ -1,4 +1,4 @@
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 import httpx
 from fastapi import FastAPI
@@ -51,9 +51,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             InfrastructureProbes(engine, redis, settings), settings.version
         )
         try:
-            async with httpx.AsyncClient(
-                timeout=httpx.Timeout(6, connect=2), trust_env=False
-            ) as client:
+            async with AsyncExitStack() as stack:
+                client = await stack.enter_async_context(
+                    httpx.AsyncClient(timeout=httpx.Timeout(6, connect=2), trust_env=False)
+                )
                 app.state.fx_service = FxRateService(client)
                 app.state.history_service = HistoryService(client, settings)
                 app.state.indicator_service = IndicatorService(app.state.history_service)
@@ -61,29 +62,48 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.minute_indicator_service = MinuteIndicatorService(
                     app.state.minute_history_service
                 )
-                app.state.quote_service = QuoteService(client, redis, settings, calendar=calendar)
+                # 仅配置了 Finnhub Key 时才创建独立 Finnhub client，避免未启用时产生多余连接池。
+                finnhub_client = None
+                if getattr(settings, "finnhub_enabled", False):
+                    finnhub_proxy = settings.finnhub_proxy_url.get_secret_value()
+                    finnhub_client = await stack.enter_async_context(
+                        httpx.AsyncClient(
+                            timeout=httpx.Timeout(10, connect=4),
+                            trust_env=False,
+                            proxy=finnhub_proxy or None,
+                        )
+                    )
+                app.state.quote_service = QuoteService(
+                    client,
+                    redis,
+                    settings,
+                    calendar=calendar,
+                    finnhub_client=finnhub_client,
+                )
                 app.state.quote_stream = QuoteStreamService(
                     app.state.quote_service, RedisQuoteEvents(redis)
                 )
                 # 独立观察域：不注入交易日历、不接 SSE、不共用报价预算。
                 # 专用 client + 可选代理（仅本域生效，腾讯/新浪主备链路不受影响）。
                 exchange_proxy = settings.exchange_quote_proxy_url.get_secret_value()
-                async with httpx.AsyncClient(
-                    timeout=httpx.Timeout(20, connect=10),
-                    trust_env=False,
-                    proxy=exchange_proxy or None,
-                ) as exchange_client:
-                    app.state.exchange_quote_service = ExchangeQuoteService(
-                        exchange_client, redis, settings
+                exchange_client = await stack.enter_async_context(
+                    httpx.AsyncClient(
+                        timeout=httpx.Timeout(20, connect=10),
+                        trust_env=False,
+                        proxy=exchange_proxy or None,
                     )
-                    # CX K 线：复用同一专用 client，但独立缓存/预算键与 DTO。
-                    app.state.exchange_candle_service = ExchangeCandleService(
-                        exchange_client, redis, settings
-                    )
-                    try:
-                        yield
-                    finally:
-                        await app.state.quote_stream.close()
+                )
+                app.state.exchange_quote_service = ExchangeQuoteService(
+                    exchange_client, redis, settings
+                )
+                # CX K 线：复用同一专用 client，但独立缓存/预算键与 DTO。
+                app.state.exchange_candle_service = ExchangeCandleService(
+                    exchange_client, redis, settings
+                )
+                try:
+                    yield
+                finally:
+                    await app.state.quote_stream.close()
         finally:
             try:
                 await redis.aclose()
