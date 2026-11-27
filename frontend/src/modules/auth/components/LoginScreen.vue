@@ -31,7 +31,7 @@ const highlights = [
   <div class="login-page" data-testid="site-auth-shell">
     <section class="login-hero" aria-hidden="false">
       <div class="hero-backdrop" aria-hidden="true">
-        <svg class="hero-graphic" viewBox="0 0 720 680" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <svg class="hero-graphic" viewBox="0 0 720 680" preserveAspectRatio="xMidYMid slice" fill="none" xmlns="http://www.w3.org/2000/svg">
           <defs>
             <radialGradient id="trGlow" cx="76%" cy="22%" r="60%">
               <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.28" />
