@@ -8836,6 +8836,111 @@
           }
         ]
       }
+    },
+    "/api/v1/analytics/overview": {
+      "get": {
+        "tags": [
+          "analytics"
+        ],
+        "summary": "Analytics Overview",
+        "operationId": "analytics_overview_api_v1_analytics_overview_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "base_currency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "CNY",
+                "HKD",
+                "USD"
+              ],
+              "type": "string",
+              "default": "CNY",
+              "title": "Base Currency"
+            }
+          },
+          {
+            "name": "snapshot_limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 2,
+              "default": 60,
+              "title": "Snapshot Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsOverviewResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -9510,6 +9615,226 @@
           "trigger_count"
         ],
         "title": "AlertStateResponse"
+      },
+      "AllocationBucket": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          },
+          "weight_pct": {
+            "type": "string",
+            "title": "Weight Pct"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "amount",
+          "weight_pct"
+        ],
+        "title": "AllocationBucket"
+      },
+      "AnalyticsOverviewResponse": {
+        "properties": {
+          "base_currency": {
+            "type": "string",
+            "enum": [
+              "CNY",
+              "HKD",
+              "USD"
+            ],
+            "title": "Base Currency"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked At"
+          },
+          "observation_only": {
+            "type": "boolean",
+            "const": true,
+            "title": "Observation Only",
+            "default": true
+          },
+          "complete": {
+            "type": "boolean",
+            "title": "Complete"
+          },
+          "net_asset_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Asset Value"
+          },
+          "known_net_asset_value": {
+            "type": "string",
+            "title": "Known Net Asset Value"
+          },
+          "cash_balance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Balance"
+          },
+          "known_cash_balance": {
+            "type": "string",
+            "title": "Known Cash Balance"
+          },
+          "market_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Value"
+          },
+          "known_market_value": {
+            "type": "string",
+            "title": "Known Market Value"
+          },
+          "position_ratio_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position Ratio Pct"
+          },
+          "cash_ratio_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Ratio Pct"
+          },
+          "total_accounts": {
+            "type": "integer",
+            "title": "Total Accounts"
+          },
+          "valued_accounts": {
+            "type": "integer",
+            "title": "Valued Accounts"
+          },
+          "total_positions": {
+            "type": "integer",
+            "title": "Total Positions"
+          },
+          "hhi_index": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hhi Index"
+          },
+          "top_holding_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Holding Pct"
+          },
+          "returns": {
+            "$ref": "#/components/schemas/ReturnBreakdown"
+          },
+          "by_currency": {
+            "items": {
+              "$ref": "#/components/schemas/AllocationBucket"
+            },
+            "type": "array",
+            "title": "By Currency"
+          },
+          "by_market": {
+            "items": {
+              "$ref": "#/components/schemas/AllocationBucket"
+            },
+            "type": "array",
+            "title": "By Market"
+          },
+          "by_account": {
+            "items": {
+              "$ref": "#/components/schemas/AllocationBucket"
+            },
+            "type": "array",
+            "title": "By Account"
+          },
+          "top_positions": {
+            "items": {
+              "$ref": "#/components/schemas/PositionConcentrationItem"
+            },
+            "type": "array",
+            "title": "Top Positions"
+          },
+          "nav_trend": {
+            "items": {
+              "$ref": "#/components/schemas/NavTrendPoint"
+            },
+            "type": "array",
+            "title": "Nav Trend"
+          },
+          "drawdown": {
+            "$ref": "#/components/schemas/DrawdownSummary"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "base_currency",
+          "checked_at",
+          "complete",
+          "known_net_asset_value",
+          "known_cash_balance",
+          "known_market_value",
+          "total_accounts",
+          "valued_accounts",
+          "total_positions",
+          "returns",
+          "drawdown"
+        ],
+        "title": "AnalyticsOverviewResponse"
       },
       "AsOfRequest": {
         "properties": {
@@ -10523,6 +10848,119 @@
           "formula_notes"
         ],
         "title": "DailyIndicatorsResponse"
+      },
+      "DrawdownSummary": {
+        "properties": {
+          "snapshot_count": {
+            "type": "integer",
+            "title": "Snapshot Count"
+          },
+          "complete_snapshot_count": {
+            "type": "integer",
+            "title": "Complete Snapshot Count"
+          },
+          "max_drawdown_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Drawdown Pct"
+          },
+          "peak_nav": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peak Nav"
+          },
+          "trough_nav": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trough Nav"
+          },
+          "peak_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peak At"
+          },
+          "trough_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trough At"
+          },
+          "min_nav": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Nav"
+          },
+          "max_nav": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Nav"
+          },
+          "cumulative_interval_pnl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cumulative Interval Pnl"
+          },
+          "comparable_intervals": {
+            "type": "integer",
+            "title": "Comparable Intervals",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "snapshot_count",
+          "complete_snapshot_count"
+        ],
+        "title": "DrawdownSummary"
       },
       "ErrorResponse": {
         "properties": {
@@ -12998,6 +13436,57 @@
         ],
         "title": "ModulesResponse"
       },
+      "NavTrendPoint": {
+        "properties": {
+          "snapshot_id": {
+            "type": "string",
+            "title": "Snapshot Id"
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "complete": {
+            "type": "boolean",
+            "title": "Complete"
+          },
+          "net_asset_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Asset Value"
+          },
+          "known_net_asset_value": {
+            "type": "string",
+            "title": "Known Net Asset Value"
+          },
+          "interval_pnl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Pnl"
+          }
+        },
+        "type": "object",
+        "required": [
+          "snapshot_id",
+          "generated_at",
+          "complete",
+          "known_net_asset_value"
+        ],
+        "title": "NavTrendPoint"
+      },
       "NotificationChannel": {
         "properties": {
           "channel": {
@@ -14881,6 +15370,81 @@
         ],
         "title": "PortfolioValuationResponse"
       },
+      "PositionConcentrationItem": {
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "market": {
+            "type": "string",
+            "title": "Market"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "CNY",
+              "HKD",
+              "USD"
+            ],
+            "title": "Currency"
+          },
+          "native_market_value": {
+            "type": "string",
+            "title": "Native Market Value"
+          },
+          "base_market_value": {
+            "type": "string",
+            "title": "Base Market Value"
+          },
+          "weight_pct": {
+            "type": "string",
+            "title": "Weight Pct"
+          },
+          "native_unrealized_pnl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Native Unrealized Pnl"
+          },
+          "base_unrealized_pnl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Unrealized Pnl"
+          },
+          "concentration_warning": {
+            "type": "boolean",
+            "title": "Concentration Warning",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbol",
+          "name",
+          "market",
+          "currency",
+          "native_market_value",
+          "base_market_value",
+          "weight_pct"
+        ],
+        "title": "PositionConcentrationItem"
+      },
       "ProfileContext": {
         "properties": {
           "timeframe": {
@@ -15782,6 +16346,102 @@
           "symbols"
         ],
         "title": "RefreshRequest"
+      },
+      "ReturnBreakdown": {
+        "properties": {
+          "complete": {
+            "type": "boolean",
+            "title": "Complete"
+          },
+          "unrealized_pnl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrealized Pnl"
+          },
+          "realized_pnl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Realized Pnl"
+          },
+          "dividend_income": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dividend Income"
+          },
+          "standalone_fees": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standalone Fees"
+          },
+          "total_observation_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Observation Return"
+          },
+          "known_unrealized_pnl": {
+            "type": "string",
+            "title": "Known Unrealized Pnl"
+          },
+          "known_realized_pnl": {
+            "type": "string",
+            "title": "Known Realized Pnl"
+          },
+          "known_dividend_income": {
+            "type": "string",
+            "title": "Known Dividend Income"
+          },
+          "known_standalone_fees": {
+            "type": "string",
+            "title": "Known Standalone Fees"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "complete",
+          "known_unrealized_pnl",
+          "known_realized_pnl",
+          "known_dividend_income",
+          "known_standalone_fees"
+        ],
+        "title": "ReturnBreakdown",
+        "description": "观察口径收益拆解；任一持仓/账户缺少有效汇率或报价时对应汇总项为 None，不伪造零值。"
       },
       "ScheduleCreate": {
         "properties": {

@@ -9,8 +9,7 @@ import { workspaceModules } from '../src/app/router/modules'
 import { useAuthStore } from '../src/modules/auth/stores/auth'
 import { useSystemStore } from '../src/modules/system/stores/system'
 import * as dashboardApi from '../src/modules/dashboard/api'
-import * as consolidatedApi from '../src/modules/portfolio/api/consolidated'
-import * as snapshotsApi from '../src/modules/portfolio/api/snapshots'
+import * as analyticsApi from '../src/modules/analytics/api'
 import * as notificationsApi from '../src/modules/notifications/api'
 
 vi.mock('../src/modules/dashboard/api', async importOriginal => {
@@ -29,12 +28,8 @@ vi.mock('../src/modules/dashboard/api', async importOriginal => {
   }
 })
 
-vi.mock('../src/modules/portfolio/api/consolidated', () => ({
-  getConsolidatedValuation: vi.fn(),
-}))
-
-vi.mock('../src/modules/portfolio/api/snapshots', () => ({
-  getSnapshots: vi.fn(),
+vi.mock('../src/modules/analytics/api', () => ({
+  getAnalyticsOverview: vi.fn(),
 }))
 
 vi.mock('../src/modules/notifications/api', () => ({
@@ -122,62 +117,85 @@ describe('P0 工作台主视图与正式页面', () => {
     wrapper.unmount()
   })
 
-  it('分析研究页展示币种分布、单票集中度提醒与观察快照趋势图', async () => {
-    vi.mocked(consolidatedApi.getConsolidatedValuation).mockResolvedValue({
+  it('分析研究页消费后端 analytics 接口，展示回报拆解、HHI 集中度、最大回撤与趋势图', async () => {
+    vi.mocked(analyticsApi.getAnalyticsOverview).mockResolvedValue({
       base_currency: 'CNY',
-      complete: true,
-      net_asset_value: '100000',
-      cash_balance: '20000',
-      market_value: '80000',
-      known_cash_balance: '20000',
-      known_market_value: '80000',
-      known_net_asset_value: '100000',
-      valued_accounts: 1,
-      total_accounts: 1,
       checked_at: '2026-11-27T14:00:00Z',
-      warnings: [],
-      fx: { status: 'REFERENCE', batch: null, age_days: 0, warnings: [] },
-      accounts: [
+      observation_only: true,
+      complete: true,
+      net_asset_value: '100000.00000000',
+      known_net_asset_value: '100000.00000000',
+      cash_balance: '20000.00000000',
+      known_cash_balance: '20000.00000000',
+      market_value: '80000.00000000',
+      known_market_value: '80000.00000000',
+      position_ratio_pct: '80.00',
+      cash_ratio_pct: '20.00',
+      total_accounts: 1,
+      valued_accounts: 1,
+      total_positions: 1,
+      hhi_index: '6400.00',
+      top_holding_pct: '80.00',
+      returns: {
+        complete: true,
+        unrealized_pnl: '5000.00000000',
+        realized_pnl: '1200.00000000',
+        dividend_income: '300.00000000',
+        standalone_fees: '50.00000000',
+        total_observation_return: '6450.00000000',
+        known_unrealized_pnl: '5000.00000000',
+        known_realized_pnl: '1200.00000000',
+        known_dividend_income: '300.00000000',
+        known_standalone_fees: '50.00000000',
+        warnings: [],
+      },
+      by_currency: [{ key: 'CNY', label: '人民币 (CNY)', amount: '100000.00000000', weight_pct: '100.00' }],
+      by_market: [
+        { key: 'CN', label: 'A股 (CN)', amount: '80000.00000000', weight_pct: '80.00' },
+        { key: 'CASH', label: '现金余额', amount: '20000.00000000', weight_pct: '20.00' },
+      ],
+      by_account: [{ key: 'acc-1', label: 'A股主账户 (CNY)', amount: '100000.00000000', weight_pct: '100.00' }],
+      top_positions: [
         {
-          account_id: 'acc-1',
-          name: 'A股主账户',
+          symbol: 'CN:600519',
+          name: '贵州茅台',
+          market: 'CN',
           currency: 'CNY',
-          is_active: true,
-          complete: true,
-          fx_status: 'IDENTITY',
-          fx_rate_to_base: '1',
-          cash_balance: '20000',
-          market_value: '80000',
-          known_market_value: '80000',
-          net_asset_value: '100000',
-          base_cash_balance: '20000',
-          base_market_value: '80000',
-          base_known_market_value: '80000',
-          base_net_asset_value: '100000',
-          valued_positions: 1,
-          total_positions: 1,
-          warnings: [],
-          positions: [
-            { security_id: 's1', symbol: 'CN:600519', name: '贵州茅台', currency: 'CNY', quantity: '50', price: '1600', market_value: '80000', quote: null },
-          ],
+          native_market_value: '80000.00000000',
+          base_market_value: '80000.00000000',
+          weight_pct: '80.00',
+          native_unrealized_pnl: '5000.00000000',
+          base_unrealized_pnl: '5000.00000000',
+          concentration_warning: true,
         },
       ],
-    } as never)
-    vi.mocked(snapshotsApi.getSnapshots).mockResolvedValue({
-      page: 1,
-      page_size: 20,
-      total: 2,
-      items: [
-        { id: 'sn2', base_currency: 'CNY', generated_at: '2026-11-27T10:00:00Z', complete: true, net_asset_value: '100000', known_net_asset_value: '100000', comparison_status: 'COMPARABLE', interval_pnl: '2000', note: '' },
-        { id: 'sn1', base_currency: 'CNY', generated_at: '2026-11-26T10:00:00Z', complete: true, net_asset_value: '98000', known_net_asset_value: '98000', comparison_status: 'BASELINE', interval_pnl: null, note: '' },
+      nav_trend: [
+        { snapshot_id: 'sn1', generated_at: '2026-11-26T10:00:00Z', complete: true, net_asset_value: '98000.00000000', known_net_asset_value: '98000.00000000', interval_pnl: null },
+        { snapshot_id: 'sn2', generated_at: '2026-11-27T10:00:00Z', complete: true, net_asset_value: '100000.00000000', known_net_asset_value: '100000.00000000', interval_pnl: '2000.00000000' },
       ],
-    } as never)
+      drawdown: {
+        snapshot_count: 2,
+        complete_snapshot_count: 2,
+        max_drawdown_pct: '1.25',
+        peak_nav: '100000.00000000',
+        trough_nav: '98750.00000000',
+        peak_at: '2026-11-26T10:00:00Z',
+        trough_at: '2026-11-27T10:00:00Z',
+        min_nav: '98000.00000000',
+        max_nav: '100000.00000000',
+        cumulative_interval_pnl: '2000.00000000',
+        comparable_intervals: 1,
+      },
+      warnings: [],
+    })
 
     const wrapper = mount(AnalyticsPage, { global: { stubs: routerStub } })
     await flushPromises()
-    expect(wrapper.text()).toContain('单票集中度提醒')
+    expect(wrapper.find('[data-testid="concentration-alert"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('CN:600519')
-    expect(wrapper.text()).toContain('80%')
+    expect(wrapper.text()).toContain('6400.00')
+    expect(wrapper.text()).toContain('-1.25%')
+    expect(wrapper.text()).toContain('+¥6,450')
     expect(wrapper.find('svg.trend-svg').exists()).toBe(true)
     wrapper.unmount()
   })

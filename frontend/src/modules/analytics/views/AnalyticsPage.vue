@@ -2,100 +2,72 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { NButton, NIcon } from 'naive-ui'
-import { RefreshCw, ArrowUpRight, AlertTriangle } from 'lucide-vue-next'
-import { getConsolidatedValuation } from '../../portfolio/api/consolidated'
-import { getSnapshots } from '../../portfolio/api/snapshots'
+import { RefreshCw, ArrowUpRight, AlertTriangle, TrendingUp, ShieldAlert, PieChart, Wallet } from 'lucide-vue-next'
+import { getAnalyticsOverview, type AnalyticsOverviewResponse } from '../api'
 import { decimalLabel, beijingTime } from '../../portfolio/composables/format'
-import type { ConsolidatedCurrency, ConsolidatedValuationResponse } from '../../portfolio/types/consolidated'
-import type { SnapshotListItem } from '../../portfolio/types/snapshots'
+import type { ConsolidatedCurrency } from '../../portfolio/types/consolidated'
 import { errorMessage } from '../../../shared/api/client'
 
 const baseCurrency = ref<ConsolidatedCurrency>('CNY')
 const loading = ref(false)
 const error = ref('')
-const valuation = ref<ConsolidatedValuationResponse | null>(null)
-const snapshots = ref<SnapshotListItem[]>([])
+const overview = ref<AnalyticsOverviewResponse | null>(null)
 
 let controller: AbortController | undefined
 let revision = 0
 
 const currencySymbol: Record<ConsolidatedCurrency, string> = { CNY: '¥', HKD: 'HK$', USD: '$' }
+const palette: Record<string, string> = {
+  CNY: '#2563eb', HKD: '#0ea5e9', USD: '#6366f1',
+  CN: '#2563eb', HK: '#0ea5e9', US: '#6366f1', CASH: '#94a3b8',
+}
 
-const totalKnownNav = computed(() => {
-  const v = valuation.value
-  if (!v) return 0
-  const n = Number(v.net_asset_value ?? v.known_net_asset_value ?? 0)
-  return Number.isFinite(n) ? n : 0
-})
+function fmtMoney(val: string | null | undefined): string {
+  if (val == null) return '未覆盖'
+  const sign = val.startsWith('-') ? '-' : ''
+  const abs = sign ? val.slice(1) : val
+  return `${sign}${currencySymbol[baseCurrency.value]}${decimalLabel(abs)}`
+}
 
-// 按账户原币种聚合资产分布
-const currencyBreakdown = computed(() => {
-  const v = valuation.value
-  if (!v || totalKnownNav.value <= 0) return []
-  const map = new Map<string, number>()
-  for (const acc of v.accounts) {
-    const val = Number(acc.base_net_asset_value ?? acc.base_known_market_value ?? 0)
-    if (!Number.isFinite(val) || val <= 0) continue
-    map.set(acc.currency, (map.get(acc.currency) || 0) + val)
-  }
-  const palette: Record<string, string> = { CNY: '#2563eb', HKD: '#0ea5e9', USD: '#6366f1' }
-  return [...map.entries()]
-    .map(([cur, amount]) => ({
-      key: cur,
-      label: cur,
-      amount,
-      pct: Math.round((amount / totalKnownNav.value) * 1000) / 10,
-      color: palette[cur] || '#64748b',
-    }))
-    .sort((a, b) => b.amount - a.amount)
-})
+function fmtSignedMoney(val: string | null | undefined): string {
+  if (val == null) return '未覆盖'
+  const n = Number(val)
+  if (!Number.isFinite(n)) return '—'
+  if (n === 0) return `${currencySymbol[baseCurrency.value]}0`
+  const prefix = n > 0 ? '+' : '-'
+  return `${prefix}${currencySymbol[baseCurrency.value]}${decimalLabel(val.replace(/^-/, ''))}`
+}
 
-// 按单票聚合持仓集中度
-const positionConcentration = computed(() => {
-  const v = valuation.value
-  if (!v || totalKnownNav.value <= 0) return []
-  const map = new Map<string, { symbol: string; name: string; currency: string; baseAmount: number }>()
-  for (const acc of v.accounts) {
-    const rate = Number(acc.fx_rate_to_base ?? (acc.currency === v.base_currency ? 1 : 0))
-    for (const pos of acc.positions) {
-      const mv = Number(pos.market_value ?? 0)
-      if (!Number.isFinite(mv) || mv <= 0 || !Number.isFinite(rate) || rate <= 0) continue
-      const baseMv = mv * rate
-      const existing = map.get(pos.symbol)
-      if (existing) existing.baseAmount += baseMv
-      else map.set(pos.symbol, { symbol: pos.symbol, name: pos.name, currency: pos.currency, baseAmount: baseMv })
-    }
-  }
-  return [...map.values()]
-    .map(item => ({
-      ...item,
-      pct: Math.round((item.baseAmount / totalKnownNav.value) * 1000) / 10,
-    }))
-    .sort((a, b) => b.baseAmount - a.baseAmount)
-})
+function pnlClass(val: string | null | undefined): string {
+  if (val == null) return 'neutral'
+  const n = Number(val)
+  if (!Number.isFinite(n) || n === 0) return 'neutral'
+  return n > 0 ? 'up' : 'down'
+}
 
-const topHoldingWarning = computed(() => {
-  const top = positionConcentration.value[0]
-  return top && top.pct >= 35 ? top : null
-})
+const topWarning = computed(() => overview.value?.top_positions?.find(item => item.concentration_warning) || null)
 
-// 观察净值快照趋势点（按时间升序，只绘制有有效净值的点）
-const trendPoints = computed(() => {
-  return [...snapshots.value]
-    .reverse()
-    .map(item => ({
-      id: item.id,
-      time: item.generated_at,
-      value: Number(item.net_asset_value ?? item.known_net_asset_value ?? NaN),
-      complete: item.complete,
-    }))
-    .filter(item => Number.isFinite(item.value))
+const hhiLevel = computed(() => {
+  const raw = overview.value?.hhi_index
+  if (!raw) return null
+  const val = Number(raw)
+  if (!Number.isFinite(val)) return null
+  if (val >= 2500) return { label: '高度集中', cls: 'up' }
+  if (val >= 1500) return { label: '中度集中', cls: 'warn' }
+  return { label: '相对分散', cls: 'down' }
 })
 
 const trendSvg = computed(() => {
-  const pts = trendPoints.value
+  const pts = (overview.value?.nav_trend || [])
+    .map(item => ({
+      id: item.snapshot_id,
+      time: item.generated_at,
+      value: Number(item.net_asset_value ?? item.known_net_asset_value),
+      complete: item.complete,
+    }))
+    .filter(item => Number.isFinite(item.value))
   if (pts.length < 2) return null
-  const width = 620, height = 180, padX = 24, padY = 20
+  const width = 640, height = 190, padX = 24, padY = 20
   const vals = pts.map(p => p.value)
   const min = Math.min(...vals), max = Math.max(...vals)
   const span = max - min || 1
@@ -106,7 +78,7 @@ const trendSvg = computed(() => {
   })
   const line = coords.map(c => `${c.x},${c.y}`).join(' ')
   const area = `${coords[0]!.x},${height - padY} ${line} ${coords[coords.length - 1]!.x},${height - padY}`
-  return { width, height, line, area, coords, min, max }
+  return { width, height, line, area, coords, min, max, count: pts.length, latestAt: pts[pts.length - 1]!.time }
 })
 
 async function load() {
@@ -117,13 +89,9 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const [valRes, snapRes] = await Promise.all([
-      getConsolidatedValuation(baseCurrency.value, { signal: request.signal }),
-      getSnapshots(baseCurrency.value, 1, { signal: request.signal }),
-    ])
+    const data = await getAnalyticsOverview(baseCurrency.value, 60, { signal: request.signal })
     if (request.signal.aborted || current !== revision) return
-    valuation.value = valRes
-    snapshots.value = snapRes.items
+    overview.value = data
   } catch (cause) {
     if (request.signal.aborted || current !== revision) return
     error.value = errorMessage(cause)
@@ -148,7 +116,7 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
       <div>
         <div class="eyebrow">PORTFOLIO ANALYTICS</div>
         <h1>分析研究</h1>
-        <p>基于真实持仓与已冻结观察快照，检视跨币种分布、单票集中度与资产净值走势。</p>
+        <p>由后端十进制引擎统一聚合：回报拆解、跨市场/币种结构、单票集中度 HHI 与观察净值最大回撤。</p>
       </div>
       <div class="an-actions">
         <div class="currency-pills" role="group" aria-label="分析基准币种">
@@ -172,65 +140,194 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
 
     <p v-if="error" role="alert" class="an-error">读取分析数据失败：{{ error }}</p>
 
-    <div v-if="topHoldingWarning" class="panel an-risk-alert">
+    <div v-if="topWarning" class="panel an-risk-alert" data-testid="concentration-alert">
       <NIcon :component="AlertTriangle" size="18" />
       <span>
-        单票集中度提醒：<strong>{{ topHoldingWarning.symbol }}（{{ topHoldingWarning.name }}）</strong>
-        约占已覆盖净资产的 <strong>{{ topHoldingWarning.pct }}%</strong>，请结合个人风险承受度复核仓位结构。
+        单票集中度提醒：<strong>{{ topWarning.symbol }}（{{ topWarning.name }}）</strong>
+        占已覆盖净资产的 <strong>{{ topWarning.weight_pct }}%</strong>（超过 35% 阈值），请结合风险承受度复核仓位结构。
       </span>
     </div>
 
-    <div class="an-grid">
-      <!-- 币种与账户结构 -->
+    <section v-if="overview" class="an-kpi-grid">
+      <article class="panel an-kpi">
+        <div class="an-kpi-head">
+          <span>净资产总额（{{ baseCurrency }}）</span>
+          <NIcon :component="Wallet" size="16" class="an-icon" />
+        </div>
+        <strong class="tr-num">{{ fmtMoney(overview.complete ? overview.net_asset_value : overview.known_net_asset_value) }}</strong>
+        <div class="an-kpi-foot">
+          <span class="tr-pill" :class="overview.complete ? 'brand' : 'warn'">
+            {{ overview.complete ? `覆盖 ${overview.valued_accounts}/${overview.total_accounts} 账户` : '已覆盖小计' }}
+          </span>
+          <span v-if="overview.position_ratio_pct" class="an-sub">仓位 {{ overview.position_ratio_pct }}% · 现金 {{ overview.cash_ratio_pct }}%</span>
+        </div>
+      </article>
+
+      <article class="panel an-kpi">
+        <div class="an-kpi-head">
+          <span>观察总回报（未实现+已实现+分红-费用）</span>
+          <NIcon :component="TrendingUp" size="16" class="an-icon" />
+        </div>
+        <strong class="tr-num" :class="`${pnlClass(overview.returns.total_observation_return)}-txt`">
+          {{ fmtSignedMoney(overview.returns.total_observation_return) }}
+        </strong>
+        <div class="an-kpi-foot tr-num">
+          <span class="an-sub">未实现 {{ fmtSignedMoney(overview.returns.known_unrealized_pnl) }}</span>
+          <span class="an-sub">已实现 {{ fmtSignedMoney(overview.returns.known_realized_pnl) }}</span>
+        </div>
+      </article>
+
+      <article class="panel an-kpi">
+        <div class="an-kpi-head">
+          <span>组合集中度（HHI 指数）</span>
+          <NIcon :component="PieChart" size="16" class="an-icon" />
+        </div>
+        <strong class="tr-num">{{ overview.hhi_index ?? '—' }}</strong>
+        <div class="an-kpi-foot">
+          <span v-if="hhiLevel" class="tr-pill" :class="hhiLevel.cls">{{ hhiLevel.label }}</span>
+          <span v-if="overview.top_holding_pct" class="an-sub">第一重仓 {{ overview.top_holding_pct }}%</span>
+          <span v-else class="an-sub">暂无有效持仓</span>
+        </div>
+      </article>
+
+      <article class="panel an-kpi">
+        <div class="an-kpi-head">
+          <span>观察快照最大回撤</span>
+          <NIcon :component="ShieldAlert" size="16" class="an-icon" />
+        </div>
+        <strong class="tr-num">{{ overview.drawdown.max_drawdown_pct ? `-${overview.drawdown.max_drawdown_pct}%` : '—' }}</strong>
+        <div class="an-kpi-foot">
+          <span class="an-sub">完整快照 {{ overview.drawdown.complete_snapshot_count }} 条</span>
+          <span v-if="overview.drawdown.cumulative_interval_pnl" class="an-sub tr-num">
+            区间累计 {{ fmtSignedMoney(overview.drawdown.cumulative_interval_pnl) }}
+          </span>
+        </div>
+      </article>
+    </section>
+
+    <section v-if="overview" class="panel business-panel an-card">
+      <header class="an-card-head">
+        <div>
+          <h2>观察回报结构拆解（{{ baseCurrency }}）</h2>
+          <p class="an-sub">按当前有效日参考汇率与观察报价合并，与原币账本事实保持可追溯</p>
+        </div>
+        <RouterLink to="/portfolio" class="tr-btn ghost">账本明细 <NIcon :component="ArrowUpRight" size="14" /></RouterLink>
+      </header>
+      <div class="return-strip tr-num">
+        <div class="return-cell">
+          <span>未实现盈亏</span>
+          <strong :class="`${pnlClass(overview.returns.known_unrealized_pnl)}-txt`">{{ fmtSignedMoney(overview.returns.known_unrealized_pnl) }}</strong>
+        </div>
+        <div class="return-cell">
+          <span>累计已实现盈亏</span>
+          <strong :class="`${pnlClass(overview.returns.known_realized_pnl)}-txt`">{{ fmtSignedMoney(overview.returns.known_realized_pnl) }}</strong>
+        </div>
+        <div class="return-cell">
+          <span>累计现金分红</span>
+          <strong :class="`${pnlClass(overview.returns.known_dividend_income)}-txt`">{{ fmtSignedMoney(overview.returns.known_dividend_income) }}</strong>
+        </div>
+        <div class="return-cell">
+          <span>独立费用支出</span>
+          <strong>{{ fmtMoney(overview.returns.known_standalone_fees) }}</strong>
+        </div>
+      </div>
+    </section>
+
+    <div v-if="overview" class="an-grid">
       <section class="panel business-panel an-card">
         <header class="an-card-head">
-          <h2>币种分布（折算 {{ baseCurrency }}）</h2>
-          <RouterLink to="/portfolio" class="tr-btn ghost">账本明细 <NIcon :component="ArrowUpRight" size="14" /></RouterLink>
+          <h2>市场与现金结构</h2>
+          <span class="an-sub">CN / HK / US 持仓与现金占比</span>
         </header>
-        <div v-if="currencyBreakdown.length" class="bar-list">
-          <div v-for="row in currencyBreakdown" :key="row.key" class="bar-item">
+        <div v-if="overview.by_market?.length" class="bar-list">
+          <div v-for="row in overview.by_market" :key="row.key" class="bar-item">
             <div class="bar-meta">
-              <strong>{{ row.label }} 账户</strong>
-              <span class="tr-num">{{ currencySymbol[baseCurrency] }}{{ decimalLabel(row.amount.toFixed(2)) }} · {{ row.pct }}%</span>
+              <strong>{{ row.label }}</strong>
+              <span class="tr-num">{{ fmtMoney(row.amount) }} · <strong>{{ row.weight_pct }}%</strong></span>
             </div>
             <div class="bar-track">
-              <div class="bar-fill" :style="{ width: `${Math.min(100, row.pct)}%`, background: row.color }"></div>
+              <div class="bar-fill" :style="{ width: `${Math.min(100, Number(row.weight_pct))}%`, background: palette[row.key] || '#2563eb' }"></div>
             </div>
           </div>
         </div>
         <div v-else class="an-empty">
-          <p>暂无已覆盖的账户资产数据。前往「资产组合」创建账户并录入资金与持仓后，此处自动生成分布图。</p>
+          <p>暂无已覆盖的资产结构数据。前往「资产组合」创建账户并录入资金或持仓后自动生成。</p>
           <RouterLink to="/portfolio" class="tr-btn">前往资产组合</RouterLink>
         </div>
       </section>
 
-      <!-- 单票集中度 Top 持仓 -->
       <section class="panel business-panel an-card">
         <header class="an-card-head">
-          <h2>单票持仓集中度</h2>
-          <span class="an-sub">按估值占已覆盖净资产比例排序</span>
+          <h2>币种分布（折算 {{ baseCurrency }}）</h2>
+          <span class="an-sub">CNY / HKD / USD 账户权重</span>
         </header>
-        <div v-if="positionConcentration.length" class="bar-list">
-          <div v-for="pos in positionConcentration.slice(0, 8)" :key="pos.symbol" class="bar-item">
+        <div v-if="overview.by_currency?.length" class="bar-list">
+          <div v-for="row in overview.by_currency" :key="row.key" class="bar-item">
             <div class="bar-meta">
-              <RouterLink :to="{ path: '/market/history', query: { symbol: pos.symbol } }" class="pos-link">
-                <strong>{{ pos.symbol }}</strong> <small>{{ pos.name }}</small>
-              </RouterLink>
-              <span class="tr-num">{{ currencySymbol[baseCurrency] }}{{ decimalLabel(pos.baseAmount.toFixed(2)) }} · <strong>{{ pos.pct }}%</strong></span>
+              <strong>{{ row.label }}</strong>
+              <span class="tr-num">{{ fmtMoney(row.amount) }} · <strong>{{ row.weight_pct }}%</strong></span>
             </div>
             <div class="bar-track">
-              <div class="bar-fill" :style="{ width: `${Math.min(100, pos.pct)}%`, background: pos.pct >= 35 ? '#dc2626' : '#2563eb' }"></div>
+              <div class="bar-fill" :style="{ width: `${Math.min(100, Number(row.weight_pct))}%`, background: palette[row.key] || '#2563eb' }"></div>
             </div>
           </div>
         </div>
         <div v-else class="an-empty">
-          <p>当前暂无有效估值的股票持仓。录入买入流水并刷新估值后即可检视集中度。</p>
+          <p>暂无币种分布数据。</p>
         </div>
       </section>
     </div>
 
-    <!-- 观察净值快照趋势 -->
-    <section class="panel business-panel an-card">
+    <section v-if="overview" class="panel business-panel an-card">
+      <header class="an-card-head">
+        <div>
+          <h2>单票持仓集中度与未实现盈亏</h2>
+          <p class="an-sub">点击标的代码直达历史 K 线与指标图表</p>
+        </div>
+        <span class="an-sub">共 {{ overview.top_positions?.length || 0 }} 只有效估值标的</span>
+      </header>
+      <div v-if="overview.top_positions?.length" class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>标的</th>
+              <th>市场 / 币种</th>
+              <th>折算市值 ({{ baseCurrency }})</th>
+              <th>仓位占比</th>
+              <th>未实现盈亏 ({{ baseCurrency }})</th>
+              <th>状态</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="pos in overview.top_positions" :key="pos.symbol">
+              <td>
+                <RouterLink :to="{ path: '/market/history', query: { symbol: pos.symbol } }" class="pos-link">
+                  <strong>{{ pos.symbol }}</strong>
+                  <small>{{ pos.name }}</small>
+                </RouterLink>
+              </td>
+              <td>{{ pos.market }} · {{ pos.currency }}</td>
+              <td class="tr-num">{{ fmtMoney(pos.base_market_value) }}</td>
+              <td class="tr-num"><strong>{{ pos.weight_pct }}%</strong></td>
+              <td class="tr-num">
+                <span class="tr-pill" :class="pnlClass(pos.base_unrealized_pnl)">
+                  {{ fmtSignedMoney(pos.base_unrealized_pnl) }}
+                </span>
+              </td>
+              <td>
+                <span v-if="pos.concentration_warning" class="tr-pill warn">高集中度</span>
+                <span v-else class="tr-pill neutral">正常</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div v-else class="an-empty">
+        <p>当前暂无有效估值的持仓记录。录入买入流水并刷新估值后即可展示单票集中度排行。</p>
+      </div>
+    </section>
+
+    <section v-if="overview" class="panel business-panel an-card">
       <header class="an-card-head">
         <div>
           <h2>观察净值快照趋势（{{ baseCurrency }}）</h2>
@@ -252,41 +349,57 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
           <circle v-for="pt in trendSvg.coords" :key="pt.id" :cx="pt.x" :cy="pt.y" r="4" fill="#ffffff" stroke="#2563eb" stroke-width="2" />
         </svg>
         <div class="trend-legend tr-num">
-          <span>区间低点：{{ currencySymbol[baseCurrency] }}{{ decimalLabel(trendSvg.min.toFixed(2)) }}</span>
-          <span>区间高点：{{ currencySymbol[baseCurrency] }}{{ decimalLabel(trendSvg.max.toFixed(2)) }}</span>
-          <span>共 {{ trendPoints.length }} 个冻结快照（最新 {{ beijingTime(trendPoints[trendPoints.length - 1]?.time) }}）</span>
+          <span>区间低点：{{ fmtMoney(trendSvg.min.toFixed(2)) }}</span>
+          <span>区间高点：{{ fmtMoney(trendSvg.max.toFixed(2)) }}</span>
+          <span>共 {{ trendSvg.count }} 个冻结快照（最新 {{ beijingTime(trendSvg.latestAt) }}）</span>
         </div>
       </div>
       <div v-else class="an-empty">
-        <p>{{ trendPoints.length === 1 ? '当前仅有 1 条观察快照，至少冻结 2 条后即可绘制趋势曲线。' : '尚未冻结任何观察快照。可在「资产组合 → 观察快照」随时冻结当前资产状态。' }}</p>
+        <p>{{ (overview.nav_trend?.length || 0) === 1 ? '当前仅有 1 条观察快照，至少冻结 2 条后即可绘制趋势曲线与最大回撤。' : '尚未冻结任何观察快照。可在「资产组合 → 观察快照」随时冻结当前资产状态。' }}</p>
       </div>
     </section>
 
     <details class="tr-disclosure-fold">
-      <summary>口径边界说明（观察估值 · 非正式日终收益曲线）</summary>
-      <p>当前分析基于观察估值与手工冻结的观察快照，价格来自跨市场异步公开报价、汇率来自已归档日参考汇率；正式日终统一快照、当日盈亏及价格/汇率收益归因拆解待阶段 0 行情与正式日终口径核验完成后启用。</p>
+      <summary>口径边界说明（观察估值 · 非正式日终收益归因）</summary>
+      <p v-for="w in overview?.warnings || []" :key="w">{{ w }}</p>
+      <p v-for="w in overview?.returns.warnings || []" :key="w">{{ w }}</p>
+      <p>正式日终统一快照、当日盈亏及价格/汇率收益归因拆解待阶段 0 行情与正式日终口径核验完成后启用。</p>
     </details>
   </div>
 </template>
 
 <style scoped>
-.analytics-page { gap: 20px; }
+.analytics-page { gap: 18px; }
 .an-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .currency-pills { display: inline-flex; padding: 3px; border-radius: 9px; background: var(--tr-surface); border: 1px solid var(--tr-border); }
 .currency-pill { border: 0; background: transparent; color: var(--tr-text-secondary); padding: 4px 11px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; }
 .currency-pill.active { background: var(--tr-brand); color: #fff; }
 .an-error { color: var(--tr-up); font-size: 13px; }
 .an-risk-alert { padding: 12px 16px; display: flex; align-items: center; gap: 10px; background: var(--tr-warn-soft); border-color: #fde68a; color: var(--tr-warn); font-size: 13px; }
+
+.an-kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.an-kpi { padding: 18px 20px; display: grid; gap: 10px; align-content: space-between; }
+.an-kpi-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 600; color: var(--tr-text-secondary); }
+.an-icon { color: var(--tr-brand); }
+.an-kpi strong { font-size: 22px; font-weight: 750; color: var(--tr-text); overflow-wrap: anywhere; }
+.an-kpi-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.up-txt { color: var(--tr-up) !important; }
+.down-txt { color: var(--tr-down) !important; }
+
+.return-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.return-cell { padding: 14px; border-radius: 10px; background: var(--tr-surface-soft); border: 1px solid var(--tr-border); display: grid; gap: 6px; }
+.return-cell span { font-size: 12px; color: var(--tr-text-secondary); }
+.return-cell strong { font-size: 18px; font-weight: 700; color: var(--tr-text); }
+
 .an-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
 .an-card { display: grid; gap: 16px; align-content: start; }
 .an-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .an-card-head h2 { margin-bottom: 0; }
-.an-sub { font-size: 12px; color: var(--tr-text-muted); margin-top: 3px; }
+.an-sub { font-size: 12px; color: var(--tr-text-muted); margin-top: 2px; }
 .bar-list { display: grid; gap: 14px; }
 .bar-item { display: grid; gap: 6px; }
 .bar-meta { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 13px; }
 .bar-meta strong { color: var(--tr-text); }
-.bar-meta small { color: var(--tr-text-muted); font-size: 11px; margin-left: 4px; }
 .pos-link:hover strong { color: var(--tr-brand); }
 .bar-track { height: 8px; border-radius: 999px; background: var(--tr-surface-muted); overflow: hidden; }
 .bar-fill { height: 100%; border-radius: 999px; transition: width 0.25s ease; }
@@ -295,7 +408,13 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
 .trend-svg { width: 100%; height: auto; max-height: 210px; background: var(--tr-surface-soft); border: 1px solid var(--tr-border); border-radius: 10px; }
 .trend-legend { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--tr-text-secondary); }
 
+@media (max-width: 1180px) {
+  .an-kpi-grid, .return-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 960px) {
   .an-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .an-kpi-grid, .return-strip { grid-template-columns: 1fr; }
 }
 </style>

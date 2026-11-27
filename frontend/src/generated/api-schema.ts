@@ -1340,6 +1340,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analytics/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Analytics Overview */
+        get: operations["analytics_overview_api_v1_analytics_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1593,6 +1610,78 @@ export interface components {
             checked_at: string | null;
             /** Trigger Count */
             trigger_count: number;
+        };
+        /** AllocationBucket */
+        AllocationBucket: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Amount */
+            amount: string;
+            /** Weight Pct */
+            weight_pct: string;
+        };
+        /** AnalyticsOverviewResponse */
+        AnalyticsOverviewResponse: {
+            /**
+             * Base Currency
+             * @enum {string}
+             */
+            base_currency: "CNY" | "HKD" | "USD";
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /**
+             * Observation Only
+             * @default true
+             * @constant
+             */
+            observation_only: true;
+            /** Complete */
+            complete: boolean;
+            /** Net Asset Value */
+            net_asset_value?: string | null;
+            /** Known Net Asset Value */
+            known_net_asset_value: string;
+            /** Cash Balance */
+            cash_balance?: string | null;
+            /** Known Cash Balance */
+            known_cash_balance: string;
+            /** Market Value */
+            market_value?: string | null;
+            /** Known Market Value */
+            known_market_value: string;
+            /** Position Ratio Pct */
+            position_ratio_pct?: string | null;
+            /** Cash Ratio Pct */
+            cash_ratio_pct?: string | null;
+            /** Total Accounts */
+            total_accounts: number;
+            /** Valued Accounts */
+            valued_accounts: number;
+            /** Total Positions */
+            total_positions: number;
+            /** Hhi Index */
+            hhi_index?: string | null;
+            /** Top Holding Pct */
+            top_holding_pct?: string | null;
+            returns: components["schemas"]["ReturnBreakdown"];
+            /** By Currency */
+            by_currency?: components["schemas"]["AllocationBucket"][];
+            /** By Market */
+            by_market?: components["schemas"]["AllocationBucket"][];
+            /** By Account */
+            by_account?: components["schemas"]["AllocationBucket"][];
+            /** Top Positions */
+            top_positions?: components["schemas"]["PositionConcentrationItem"][];
+            /** Nav Trend */
+            nav_trend?: components["schemas"]["NavTrendPoint"][];
+            drawdown: components["schemas"]["DrawdownSummary"];
+            /** Warnings */
+            warnings?: string[];
         };
         /** AsOfRequest */
         AsOfRequest: {
@@ -1968,6 +2057,34 @@ export interface components {
             /** Formula Notes */
             formula_notes: string[];
             extras?: components["schemas"]["DailyIndicatorExtras"] | null;
+        };
+        /** DrawdownSummary */
+        DrawdownSummary: {
+            /** Snapshot Count */
+            snapshot_count: number;
+            /** Complete Snapshot Count */
+            complete_snapshot_count: number;
+            /** Max Drawdown Pct */
+            max_drawdown_pct?: string | null;
+            /** Peak Nav */
+            peak_nav?: string | null;
+            /** Trough Nav */
+            trough_nav?: string | null;
+            /** Peak At */
+            peak_at?: string | null;
+            /** Trough At */
+            trough_at?: string | null;
+            /** Min Nav */
+            min_nav?: string | null;
+            /** Max Nav */
+            max_nav?: string | null;
+            /** Cumulative Interval Pnl */
+            cumulative_interval_pnl?: string | null;
+            /**
+             * Comparable Intervals
+             * @default 0
+             */
+            comparable_intervals: number;
         };
         /** ErrorResponse */
         ErrorResponse: {
@@ -2984,6 +3101,24 @@ export interface components {
             /** Modules */
             modules: components["schemas"]["ModuleInfo"][];
         };
+        /** NavTrendPoint */
+        NavTrendPoint: {
+            /** Snapshot Id */
+            snapshot_id: string;
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Complete */
+            complete: boolean;
+            /** Net Asset Value */
+            net_asset_value?: string | null;
+            /** Known Net Asset Value */
+            known_net_asset_value: string;
+            /** Interval Pnl */
+            interval_pnl?: string | null;
+        };
         /** NotificationChannel */
         NotificationChannel: {
             /**
@@ -3774,6 +3909,35 @@ export interface components {
             /** Warnings */
             warnings?: string[];
         };
+        /** PositionConcentrationItem */
+        PositionConcentrationItem: {
+            /** Symbol */
+            symbol: string;
+            /** Name */
+            name: string;
+            /** Market */
+            market: string;
+            /**
+             * Currency
+             * @enum {string}
+             */
+            currency: "CNY" | "HKD" | "USD";
+            /** Native Market Value */
+            native_market_value: string;
+            /** Base Market Value */
+            base_market_value: string;
+            /** Weight Pct */
+            weight_pct: string;
+            /** Native Unrealized Pnl */
+            native_unrealized_pnl?: string | null;
+            /** Base Unrealized Pnl */
+            base_unrealized_pnl?: string | null;
+            /**
+             * Concentration Warning
+             * @default false
+             */
+            concentration_warning: boolean;
+        };
         /** ProfileContext */
         ProfileContext: {
             /**
@@ -4156,6 +4320,34 @@ export interface components {
         RefreshRequest: {
             /** Symbols */
             symbols: string[];
+        };
+        /**
+         * ReturnBreakdown
+         * @description 观察口径收益拆解；任一持仓/账户缺少有效汇率或报价时对应汇总项为 None，不伪造零值。
+         */
+        ReturnBreakdown: {
+            /** Complete */
+            complete: boolean;
+            /** Unrealized Pnl */
+            unrealized_pnl?: string | null;
+            /** Realized Pnl */
+            realized_pnl?: string | null;
+            /** Dividend Income */
+            dividend_income?: string | null;
+            /** Standalone Fees */
+            standalone_fees?: string | null;
+            /** Total Observation Return */
+            total_observation_return?: string | null;
+            /** Known Unrealized Pnl */
+            known_unrealized_pnl: string;
+            /** Known Realized Pnl */
+            known_realized_pnl: string;
+            /** Known Dividend Income */
+            known_dividend_income: string;
+            /** Known Standalone Fees */
+            known_standalone_fees: string;
+            /** Warnings */
+            warnings?: string[];
         };
         /** ScheduleCreate */
         ScheduleCreate: {
@@ -11188,6 +11380,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotificationOutbox"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    analytics_overview_api_v1_analytics_overview_get: {
+        parameters: {
+            query?: {
+                base_currency?: "CNY" | "HKD" | "USD";
+                snapshot_limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalyticsOverviewResponse"];
                 };
             };
             /** @description Unauthorized */
