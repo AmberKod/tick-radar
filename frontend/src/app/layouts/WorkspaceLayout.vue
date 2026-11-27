@@ -5,7 +5,7 @@ import { NButton, NIcon } from 'naive-ui'
 import { Radar, RefreshCw, ChevronRight, ArrowUpRight } from 'lucide-vue-next'
 import { workspaceModules } from '../router/modules'
 import { useSystemStore } from '../../modules/system/stores/system'
-import { TokenGate, useAuthStore } from '../../modules/auth'
+import { LoginScreen, useAuthStore } from '../../modules/auth'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -26,18 +26,7 @@ onUnmounted(() => system.cancel())
 
 <template>
   <div class="app-root">
-    <div v-if="!auth.authenticated" class="auth-shell" data-testid="site-auth-shell">
-      <div class="auth-shell-card">
-        <div class="auth-shell-brand">
-          <span class="brand-mark"><NIcon :component="Radar" size="26" /></span>
-          <div>
-            <strong>TickRadar</strong>
-            <small>跨市场观察与资产工作台</small>
-          </div>
-        </div>
-        <TokenGate />
-      </div>
-    </div>
+    <LoginScreen v-if="!auth.authenticated" />
     <div v-else class="workspace">
       <aside class="sidebar">
         <RouterLink to="/" class="brand" aria-label="TickRadar 首页">
@@ -75,31 +64,5 @@ onUnmounted(() => system.cancel())
 </template>
 
 <style scoped>
-.app-root { min-height: 100vh; }
-.auth-shell {
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: 24px 16px;
-  background: linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%);
-}
-.auth-shell-card {
-  width: 100%;
-  max-width: 640px;
-}
-.auth-shell-brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-.auth-shell-brand strong {
-  display: block;
-  font-size: 20px;
-  color: #0f172a;
-}
-.auth-shell-brand small {
-  color: #64748b;
-  font-size: 12px;
-}
+.app-root { min-height: 100dvh; }
 </style>
