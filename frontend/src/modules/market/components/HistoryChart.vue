@@ -6,6 +6,7 @@ type Bar = HistoryBar | MinuteBar
 type Point = IndicatorPoint | MinuteIndicatorPoint
 type ExtraPoint = IndicatorExtraPoint | MinuteIndicatorExtraPoint
 const props = withDefaults(defineProps<{ bars: Bar[]; points?: Point[]; parameters?: IndicatorParameters; extraPoints?: ExtraPoint[]; extraParameters?: IndicatorExtraParameters; period?: 'day' | 'm15' }>(), { period: 'day', points: undefined, parameters: undefined, extraPoints: undefined, extraParameters: undefined })
+const emit = defineEmits<{ (e: 'quick-alert', price: string): void }>()
 function chartKey(value: Bar | Point | ExtraPoint): Time { return 'timestamp' in value ? Math.floor(Date.parse(value.timestamp) / 1000) as Time : value.date as Time }
 function shanghaiTime(value: number) {
   const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(value * 1000))
@@ -44,6 +45,7 @@ const barMetrics = computed(() => {
 
 let chart: IChartApi | undefined
 let observer: ResizeObserver | undefined
+let candlesSeries: ISeriesApi<'Candlestick'> | undefined
 let ma: ISeriesApi<'Line'> | undefined
 let indicatorSeries: ISeriesApi<'Line' | 'Histogram'>[] = []
 let bollSeries: ISeriesApi<'Line'>[] = []
@@ -115,6 +117,7 @@ onMounted(() => {
     ...(props.period === 'm15' ? { localization: { timeFormatter: (time: Time) => typeof time === 'number' ? shanghaiTime(time) : String(time) } } : {}),
   })
   const candles = chart.addSeries(CandlestickSeries, { upColor: '#dc2626', downColor: '#15803d', wickUpColor: '#dc2626', wickDownColor: '#15803d', borderVisible: false })
+  candlesSeries = candles
   const volume = chart.addSeries(HistogramSeries, { priceFormat: { type: 'custom', minMove: 1, formatter: compactVolume } }, 1)
   candles.setData(props.bars.map(bar => ({ time: chartKey(bar), open: Number(bar.open), high: Number(bar.high), low: Number(bar.low), close: Number(bar.close) })))
   volume.setData(props.bars.map(bar => ({ time: chartKey(bar), value: Number(bar.volume), color: Number(bar.close) >= Number(bar.open) ? 'rgba(220, 38, 38, 0.36)' : 'rgba(21, 128, 61, 0.36)' })))
@@ -142,8 +145,24 @@ onMounted(() => {
   observer = new ResizeObserver(() => { if (container.value) chart?.resize(container.value.clientWidth, height) })
   observer.observe(container.value)
 })
-onBeforeUnmount(() => { observer?.disconnect(); chart?.remove(); chart = undefined })
+onBeforeUnmount(() => { observer?.disconnect(); chart?.remove(); chart = undefined; candlesSeries = undefined })
 function fit() { chart?.timeScale().fitContent() }
+function triggerQuickAlert(price?: number | string | null) {
+  const num = Number(price)
+  if (!Number.isFinite(num) || num <= 0) return
+  emit('quick-alert', num.toFixed(4).replace(/\.?0+$/, ''))
+}
+function handleCanvasDblClick(event: MouseEvent) {
+  if (!container.value) return
+  const rect = container.value.getBoundingClientRect()
+  const y = event.clientY - rect.top
+  const converted = candlesSeries?.coordinateToPrice(y)
+  if (converted != null && Number.isFinite(Number(converted)) && Number(converted) > 0) {
+    triggerQuickAlert(Number(converted))
+    return
+  }
+  if (selected.value?.close) triggerQuickAlert(selected.value.close)
+}
 </script>
 <template>
   <div class="history-chart">
@@ -170,6 +189,7 @@ function fit() { chart?.timeScale().fitContent() }
       <span v-if="barMetrics" class="hc-kv">振幅 <b>{{ barMetrics.ampText }}</b></span>
       <span class="volume-readout" :title="`完整数值：${fullVolume(selected.volume)}；源端原值：${selected.volume}`">成交量 {{ showRawVolume ? fullVolume(selected.volume) : compactVolume(selected.volume) }}</span>
       <button type="button" class="volume-format" :aria-pressed="showRawVolume" @click="showRawVolume = !showRawVolume">{{ showRawVolume ? '简写显示' : '完整数值' }}</button>
+      <button type="button" class="quick-alert-btn" data-testid="chart-quick-alert-btn" title="以当前收盘价快速创建价格穿越观察预警（也可直接双击K线图价格位置）" @click="triggerQuickAlert(selected.close)">设价格预警</button>
     </div>
 
     <div v-if="selectedPoint" class="indicator-readout" aria-live="polite">
@@ -186,11 +206,11 @@ function fit() { chart?.timeScale().fitContent() }
     </div>
 
     <div class="hc-canvas-frame">
-      <div ref="container" class="chart-canvas" :style="{ height: `${height}px` }" :aria-label="period === 'm15' ? '历史15分钟与原始成交量图' : '历史日线与原始成交量图'" />
+      <div ref="container" class="chart-canvas" :style="{ height: `${height}px` }" :aria-label="period === 'm15' ? '历史15分钟与原始成交量图' : '历史日线与原始成交量图'" @dblclick="handleCanvasDblClick" />
     </div>
 
     <div class="chart-caption">
-      <span>红涨绿跌 · 支持缩放、拖拽与悬停读数 · 成交量以万/亿简写，可切完整数值；源端单位保持不变，未经确认</span>
+      <span>红涨绿跌 · 支持缩放、拖拽、悬停读数与<strong>双击价格线设预警</strong> · 成交量可切完整数值</span>
       <button type="button" @click="fit">适应全部数据</button>
     </div>
     <p class="chart-notice"><a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView</a> · TradingView Lightweight Charts™ Copyright (с) 2025 TradingView, Inc. https://www.tradingview.com/</p>
@@ -213,6 +233,8 @@ function fit() { chart?.timeScale().fitContent() }
 .up-txt { color: #dc2626 !important; }
 .down-txt { color: #15803d !important; }
 .volume-readout { color: #475569; }
+.quick-alert-btn { margin-left: auto; border: 1px solid #bfdbfe; background: #eff6ff; color: #1d4ed8; padding: 3px 9px; border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer; }
+.quick-alert-btn:hover { background: #dbeafe; }
 
 .indicator-readout { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 2px 2px; font-size: 11px; font-variant-numeric: tabular-nums; }
 .hc-ind-tag { padding: 2px 8px; border-radius: 6px; background: #f1f5f9; color: #334155; font-weight: 500; }

@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NAlert, NButton, NInput, NSelect } from 'naive-ui'
 import { getHistory, getIndicators, getMinuteHistory, getMinuteIndicators } from '../api'
+import { getGroups, getItems } from '../../watchlist/api'
 import { ApiError } from '../../../shared/api/client'
 import type { DailyIndicatorsResponse, IndicatorExtraParameters, IndicatorParameters, HistoryAdjustment, HistoryResponse, MinuteHistoryResponse, MinuteIndicatorsResponse } from '../types'
 import HistoryChart from '../components/HistoryChart.vue'
+import QuickPriceAlertModal from '../components/QuickPriceAlertModal.vue'
 import IndicatorProfilePanel from '../../indicators/components/IndicatorProfilePanel.vue'
 import { useAuthStore } from '../../auth/stores/auth'
 const route = useRoute(), router = useRouter()
@@ -103,7 +105,77 @@ watch(() => [route.query.symbol, route.query.period, route.query.indicators], ([
   period.value = requestedPeriod === 'm15' ? 'm15' : 'day'
   void load(typeof value === 'string' ? value : '')
 }, { immediate: true })
-onBeforeUnmount(() => { ++revision; controller?.abort() })
+
+// 自选标的快捷切换条 + 键盘 ←/→ 极速切股 + 邻股静默预取（借鉴 all-stock-panel useListNav）。
+const navSymbols = ref<string[]>([])
+const quickAlertOpen = ref(false)
+const quickAlertPrice = ref('')
+const quickAlertNotice = ref('')
+const prefetched = new Set<string>()
+const currentNavIndex = computed(() => navSymbols.value.indexOf(symbol.value.trim().toUpperCase()))
+
+async function loadWatchlistNav() {
+  if (!auth.authenticated) { navSymbols.value = []; return }
+  try {
+    const res = await getGroups()
+    const collected: string[] = []
+    for (const group of res.groups.slice(0, 6)) {
+      const items = await getItems(group.id)
+      for (const item of items.items) {
+        if (!collected.includes(item.security.symbol)) collected.push(item.security.symbol)
+      }
+    }
+    navSymbols.value = collected
+  } catch {
+    navSymbols.value = []
+  }
+}
+
+function prefetchNeighbor(target: string) {
+  if (period.value !== 'day' || !target) return
+  const key = `${target}:${limit.value}:${adjustment.value}`
+  if (prefetched.has(key)) return
+  prefetched.add(key)
+  void getHistory(target, limit.value, adjustment.value).catch(() => { prefetched.delete(key) })
+}
+
+watch([currentNavIndex, navSymbols, period], ([idx, list, p]) => {
+  if (p !== 'day' || idx < 0 || list.length < 2) return
+  const prev = list[(idx - 1 + list.length) % list.length]
+  const next = list[(idx + 1) % list.length]
+  if (prev && prev !== symbol.value) prefetchNeighbor(prev)
+  if (next && next !== symbol.value) prefetchNeighbor(next)
+})
+
+function stepWatchlist(delta: -1 | 1) {
+  const list = navSymbols.value
+  if (list.length < 2) return
+  const idx = currentNavIndex.value
+  const nextIndex = idx < 0 ? 0 : (idx + delta + list.length) % list.length
+  const target = list[nextIndex]
+  if (target) void lookup(target)
+}
+
+function onKeydown(event: KeyboardEvent) {
+  if (quickAlertOpen.value || navSymbols.value.length < 2) return
+  const target = event.target as HTMLElement | null
+  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return
+  if (event.key === 'ArrowLeft') { event.preventDefault(); stepWatchlist(-1) }
+  else if (event.key === 'ArrowRight') { event.preventDefault(); stepWatchlist(1) }
+}
+
+function openQuickAlert(price: string) {
+  quickAlertPrice.value = price
+  quickAlertOpen.value = true
+}
+
+function onQuickAlertCreated(message: string) {
+  quickAlertNotice.value = message
+}
+
+watch(() => auth.epoch, () => { navSymbols.value = []; quickAlertOpen.value = false; quickAlertNotice.value = ''; prefetched.clear() })
+onMounted(() => { void loadWatchlistNav(); window.addEventListener('keydown', onKeydown) })
+onBeforeUnmount(() => { ++revision; controller?.abort(); window.removeEventListener('keydown', onKeydown) })
 function time(value: string) {
   const parsed = new Date(value)
   return Number.isNaN(parsed.getTime()) ? value : `${parsed.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })} GMT+8`
@@ -132,9 +204,17 @@ function time(value: string) {
       </details>
       <p v-if="parameterError" role="alert" class="parameter-error">{{ parameterError }}</p>
       <div class="sample-actions"><span>示例代码</span><NButton v-for="sample in ['CN:600519', 'CN:000001', 'HK:00700', 'US:AAPL']" :key="sample" text @click="lookup(sample)">{{ sample }}</NButton></div>
+      <div v-if="navSymbols.length" class="watchlist-nav-bar" data-testid="watchlist-nav-bar">
+        <span class="nav-label">自选快切</span>
+        <NButton v-if="navSymbols.length > 1" size="tiny" data-testid="watchlist-prev-btn" @click="stepWatchlist(-1)">← 上一只</NButton>
+        <button v-for="item in navSymbols" :key="item" type="button" class="nav-chip" :class="{ active: item === symbol }" @click="lookup(item)">{{ item }}</button>
+        <NButton v-if="navSymbols.length > 1" size="tiny" data-testid="watchlist-next-btn" @click="stepWatchlist(1)">下一只 →</NButton>
+        <span v-if="navSymbols.length > 1" class="nav-shortcut-hint">支持键盘 ← / → 切换</span>
+      </div>
       <p v-if="period === 'day'" class="muted">周期：日线 · 排除交易所当地日期为今天的 Bar · 成交量保留原始口径 · 美股暂不支持后复权</p>
       <p v-else class="muted">周期：15分钟 · 仅支持沪深证券 · 供应商复权口径未经核验 · 时间标签起止含义未经确认 · 保守排除距当前不足15分钟的 Bar；不代表历史连续性，不自动刷新。</p>
     </section>
+    <NAlert v-if="quickAlertNotice" type="success" closable data-testid="quick-alert-notice" @close="quickAlertNotice = ''">{{ quickAlertNotice }}</NAlert>
     <NAlert v-if="error" type="error" :title="`${title}读取失败`" role="alert">{{ error }}</NAlert>
     <p v-if="loading" class="small-empty" role="status">正在读取{{ title }}…</p>
     <section v-if="result" class="panel business-panel">
@@ -152,11 +232,18 @@ function time(value: string) {
         <details class="indicator-notes"><summary>指标公式与计算口径</summary><p class="parameter-hash">参数摘要 {{ indicators.parameter_hash }}</p><p v-for="note in indicators.formula_notes" :key="note">{{ note }}</p><template v-if="indicators.extras"><p class="parameter-hash">RSI/BOLL 参数摘要 {{ indicators.extras.parameter_hash }}</p><p v-for="note in indicators.extras.formula_notes" :key="note">{{ note }}</p></template><p v-for="warning in indicators.warnings" :key="warning">{{ warning }}</p></details>
         <p>仅用于观察，不提供买卖信号。</p>
       </section>
-      <HistoryChart v-if="result.bars.length" :key="`${result.symbol}-${result.adjustment}-${result.requested_limit}-${result.checked_at}-${indicators?.parameter_hash || ''}-${indicators?.extras?.parameter_hash || ''}-${indicators?.calculated_at || ''}`" :period="period" :bars="result.bars" :points="indicators?.points" :parameters="indicators?.parameters" :extra-points="indicators?.extras?.points" :extra-parameters="indicators?.extras?.parameters" />
+      <HistoryChart v-if="result.bars.length" :key="`${result.symbol}-${result.adjustment}-${result.requested_limit}-${result.checked_at}-${indicators?.parameter_hash || ''}-${indicators?.extras?.parameter_hash || ''}-${indicators?.calculated_at || ''}`" :period="period" :bars="result.bars" :points="indicators?.points" :parameters="indicators?.parameters" :extra-points="indicators?.extras?.points" :extra-parameters="indicators?.extras?.parameters" @quick-alert="openQuickAlert" />
       <p v-else class="small-empty">暂无可用{{ title }}，请更换标的或稍后重试。</p>
       <p class="muted">仅用于观察。历史数据不是实时行情，不拼接当前报价。</p>
     </section>
     <p v-else-if="!loading && !error" class="small-empty">输入标准证券代码或点击示例，查询{{ title }}。</p>
+    <QuickPriceAlertModal
+      v-model:show="quickAlertOpen"
+      :symbol="result?.symbol || symbol"
+      :suggested-price="quickAlertPrice"
+      :reference-close="result?.bars.at(-1)?.close ?? null"
+      @created="onQuickAlertCreated"
+    />
   </div>
 </template>
 <style scoped>
@@ -174,5 +261,10 @@ function time(value: string) {
 .history-source-details { margin: 12px 0 18px; color: #596579; font-size: 12px; line-height: 1.8; }
 .history-source-details summary { cursor: pointer; }
 .history-source-details p { margin: 6px 0; }
+.watchlist-nav-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 6px; padding: 8px 10px; border-radius: 8px; background: #f8fafd; border: 1px solid #e4eaf3; font-size: 12px; }
+.nav-label { color: #64748b; font-weight: 600; margin-right: 2px; }
+.nav-chip { border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 999px; padding: 2px 10px; font-size: 12px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.nav-chip.active { border-color: #2563eb; background: #2563eb; color: #fff; font-weight: 600; }
+.nav-shortcut-hint { margin-left: auto; color: #94a3b8; font-size: 11px; }
 @media (max-width: 760px) { .history-form { grid-template-columns: 1fr 1fr; } .history-form > :first-child { grid-column: 1 / -1; } }
 </style>

@@ -25,7 +25,9 @@ let revision = 0
 
 const taskLabels: Record<string, string> = {
   quote_collector: '股票行情采集（50 槽位）',
+  finnhub_ws_collector: 'Finnhub 美股 WebSocket 实时推流',
   exchange_quote_collector: '币股独立观察采集（20 槽位）',
+  exchange_ws_collector: 'Bitget 币股 WebSocket 实时推流',
   alert_engine: '预警规则评估引擎',
   notification_dispatcher: '站内通知投递器',
   schedule_reminder: 'A股尾盘定时提醒',
