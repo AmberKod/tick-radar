@@ -19,6 +19,7 @@ from cross_market.modules.market_data.domain.quotes import (
     source_time_status,
 )
 from cross_market.modules.market_data.infrastructure.cache import LEASE_SECONDS, RedisQuoteCache
+from cross_market.modules.market_data.infrastructure.circuit_breaker import SourceCircuitBreaker
 from cross_market.modules.market_data.infrastructure.finnhub import FinnhubRestSource
 from cross_market.modules.market_data.infrastructure.sina import SinaSource
 from cross_market.modules.market_data.infrastructure.tencent import TencentSource
@@ -48,6 +49,7 @@ class QuoteService:
         calendar: CalendarService | None = None,
         *,
         finnhub_client=None,
+        circuit_breaker: SourceCircuitBreaker | None = None,
     ):
         # 沪深/港股主源为腾讯，备用源为新浪；配置 Finnhub Key 后，美股优先走 Finnhub REST，
         # 失败或超预算时按标的降级回腾讯→新浪。
@@ -58,6 +60,7 @@ class QuoteService:
         self.finnhub_source: FinnhubRestSource | None = (
             FinnhubRestSource(finnhub_client or client, api_key) if api_key else None
         )
+        self.circuit_breaker = circuit_breaker or SourceCircuitBreaker()
         self.calendar = calendar
         self.cache = RedisQuoteCache(redis)
         self.settings = settings
@@ -291,39 +294,48 @@ class QuoteService:
                             if self.finnhub_source.symbol_key(symbol) is not None
                         ]
                     if finnhub_us_symbols and self.finnhub_source is not None:
-                        finnhub_budget = getattr(self.settings, "finnhub_budget_per_minute", 50)
-                        try:
-                            fh_allowed = await self.cache.take_finnhub_budget(
-                                cost=len(finnhub_us_symbols), limit=finnhub_budget
-                            )
-                        except Exception:
-                            cache_failed = True
-                            fh_allowed = take_local_budget()
-                        if fh_allowed:
-                            fh_records: dict[str, str] = {}
-                            fh_received: datetime | None = None
-                            try:
-                                fh_records, fh_received = await self.finnhub_source.fetch(
-                                    finnhub_us_symbols
-                                )
-                            except ProviderFailure as exc:
-                                finnhub_failure = exc.code
-                            for symbol in finnhub_us_symbols:
-                                outcome = self._parse_attempt(
-                                    self.finnhub_source,
-                                    symbol,
-                                    fh_records,
-                                    fh_received,
-                                    finnhub_failure,
-                                )
-                                if outcome is not None:
-                                    parsed[symbol] = outcome
-                                elif self._has_record(
-                                    self.finnhub_source, symbol, fh_records, finnhub_failure
-                                ):
-                                    invalid.add(symbol)
+                        if not self.circuit_breaker.allow(self.finnhub_source.name):
+                            finnhub_failure = "PROVIDER_CIRCUIT_OPEN"
                         else:
-                            finnhub_failure = "UPSTREAM_BUDGET_EXCEEDED"
+                            finnhub_budget = getattr(
+                                self.settings, "finnhub_budget_per_minute", 50
+                            )
+                            try:
+                                fh_allowed = await self.cache.take_finnhub_budget(
+                                    cost=len(finnhub_us_symbols), limit=finnhub_budget
+                                )
+                            except Exception:
+                                cache_failed = True
+                                fh_allowed = take_local_budget()
+                            if fh_allowed:
+                                fh_records: dict[str, str] = {}
+                                fh_received: datetime | None = None
+                                try:
+                                    fh_records, fh_received = await self.finnhub_source.fetch(
+                                        finnhub_us_symbols
+                                    )
+                                    self.circuit_breaker.record_success(self.finnhub_source.name)
+                                except ProviderFailure as exc:
+                                    finnhub_failure = exc.code
+                                    self.circuit_breaker.record_failure(
+                                        self.finnhub_source.name, exc.code
+                                    )
+                                for symbol in finnhub_us_symbols:
+                                    outcome = self._parse_attempt(
+                                        self.finnhub_source,
+                                        symbol,
+                                        fh_records,
+                                        fh_received,
+                                        finnhub_failure,
+                                    )
+                                    if outcome is not None:
+                                        parsed[symbol] = outcome
+                                    elif self._has_record(
+                                        self.finnhub_source, symbol, fh_records, finnhub_failure
+                                    ):
+                                        invalid.add(symbol)
+                            else:
+                                finnhub_failure = "UPSTREAM_BUDGET_EXCEEDED"
 
                     finnhub_failed_us = {s for s in finnhub_us_symbols if s not in parsed}
                     remaining_for_tencent = [symbol for symbol in pending if symbol not in parsed]
@@ -333,20 +345,25 @@ class QuoteService:
                     primary_records: dict[str, str] = {}
                     primary_received: datetime | None = None
                     if remaining_for_tencent:
-                        try:
-                            allowed = await self.cache.take_budget()
-                        except Exception:
-                            cache_failed = True
-                            allowed = take_local_budget()
-                        # 主源与必要时的备用源各申请一次预算，两次请求都计入共享上限。
-                        failure = None if allowed else "UPSTREAM_BUDGET_EXCEEDED"
-                        if allowed:
+                        if not self.circuit_breaker.allow(self.source.name):
+                            failure = "PROVIDER_CIRCUIT_OPEN"
+                        else:
                             try:
-                                primary_records, primary_received = await self.source.fetch(
-                                    remaining_for_tencent
-                                )
-                            except ProviderFailure as exc:
-                                failure = exc.code
+                                allowed = await self.cache.take_budget()
+                            except Exception:
+                                cache_failed = True
+                                allowed = take_local_budget()
+                            # 主源与必要时的备用源各申请一次预算，两次请求都计入共享上限。
+                            failure = None if allowed else "UPSTREAM_BUDGET_EXCEEDED"
+                            if allowed:
+                                try:
+                                    primary_records, primary_received = await self.source.fetch(
+                                        remaining_for_tencent
+                                    )
+                                    self.circuit_breaker.record_success(self.source.name)
+                                except ProviderFailure as exc:
+                                    failure = exc.code
+                                    self.circuit_breaker.record_failure(self.source.name, exc.code)
 
                     unresolved: list[str] = []
                     for symbol in remaining_for_tencent:
@@ -372,7 +389,12 @@ class QuoteService:
                         if self.fallback_source.symbol_key(symbol) is not None
                     ]
                     fallback_allowed = False
-                    if supported and self.settings.quote_fallback_enabled and allowed:
+                    if (
+                        supported
+                        and self.settings.quote_fallback_enabled
+                        and allowed
+                        and self.circuit_breaker.allow(self.fallback_source.name)
+                    ):
                         try:
                             fallback_allowed = await self.cache.take_budget()
                         except Exception:
@@ -386,8 +408,12 @@ class QuoteService:
                             fallback_records, fallback_received = (
                                 await self.fallback_source.fetch(supported)
                             )
+                            self.circuit_breaker.record_success(self.fallback_source.name)
                         except ProviderFailure as exc:
                             fallback_failure = exc.code
+                            self.circuit_breaker.record_failure(
+                                self.fallback_source.name, exc.code
+                            )
                         rescued = 0
                         for symbol in unresolved:
                             outcome = self._parse_attempt(
