@@ -23,6 +23,12 @@ if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) 
 return 0
 """
 
+PUBLISH_DIRECT = """
+if #KEYS == 2 and redis.call('get', KEYS[2]) ~= ARGV[3] then return 0 end
+redis.call('set', KEYS[1], ARGV[1], 'EX', ARGV[2])
+return 1
+"""
+
 BUDGET = """
 local window = math.floor(tonumber(redis.call('TIME')[1]) / 60)
 local key = KEYS[1] .. ':' .. window
@@ -68,6 +74,22 @@ class ExchangeQuoteCache:
             keys.append(publication_guard[0])
             arguments.append(publication_guard[1])
         return bool(await self.redis.eval(PUBLISH, len(keys), *keys, *arguments))
+
+    async def write_stream(
+        self,
+        symbol: str,
+        payload: str,
+        *,
+        ttl: int = 3600,
+        publication_guard: tuple[str, str] | None = None,
+    ) -> bool:
+        """WebSocket 实时推送直写独立缓存键，受 Worker 单实例锁保护（不触碰股票 SSE）。"""
+        keys = [self._key(symbol)]
+        arguments: list[object] = [payload, ttl]
+        if publication_guard is not None:
+            keys.append(publication_guard[0])
+            arguments.append(publication_guard[1])
+        return bool(await self.redis.eval(PUBLISH_DIRECT, len(keys), *keys, *arguments))
 
     async def release(self, symbol: str, owner: str) -> bool:
         return bool(await self.redis.eval(RELEASE, 1, self._lease_key(symbol), owner))

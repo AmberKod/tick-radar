@@ -19,7 +19,9 @@ from cross_market.modules.exchange_quotes.application.schemas import (
     ExchangeQuotesResponse,
 )
 from cross_market.modules.exchange_quotes.domain.quotes import (
+    ExchangeRecordError,
     field_availability,
+    parse_bitget_ws_ticker,
     parse_cx_symbol,
 )
 from cross_market.modules.exchange_quotes.infrastructure.cache import ExchangeQuoteCache
@@ -338,3 +340,57 @@ class ExchangeQuoteService:
             return False
         age = (now - old.received_at).total_seconds()
         return 0 <= age <= self.stale_seconds
+
+    async def publish_bitget_ws_ticker(
+        self,
+        symbol: str,
+        record: dict,
+        *,
+        received_at: datetime | None = None,
+        publication_guard: tuple[str, str] | None = None,
+    ) -> ExchangeQuoteDTO | None:
+        """将 Bitget WS ticker 推送写入独立缓存键；带 source_time_raw 反乱序保护。"""
+        venue, product, venue_symbol = parse_cx_symbol(symbol)
+        if venue != "BITGET" or product != "PERP":
+            return None
+        try:
+            fields = parse_bitget_ws_ticker(venue_symbol, record)
+        except ExchangeRecordError:
+            return None
+
+        # 反乱序保护：不拿更旧的 source_time_raw 倒退缓存中的较新行情。
+        incoming_ts = fields.get("source_time_raw")
+        try:
+            raw_old = await self.cache.read(symbol)
+            if raw_old:
+                old = ExchangeQuoteDTO.model_validate_json(raw_old)
+                if (
+                    old.source_time_raw
+                    and incoming_ts
+                    and old.source_time_raw.isdigit()
+                    and incoming_ts.isdigit()
+                    and int(incoming_ts) < int(old.source_time_raw)
+                ):
+                    return None
+        except Exception:  # noqa: BLE001 - 旧缓存不可读时继续写入新值
+            pass
+
+        now = received_at or datetime.now(UTC)
+        identity = self._identity(symbol, venue, product, venue_symbol)
+        quote = ExchangeQuoteDTO(
+            **identity,
+            **{name: fields.get(name) for name in PARSED_FIELDS},
+            received_at=now,
+            attempted_at=now,
+            cache_age_seconds=0.0,
+            quality_status="UNKNOWN",
+            warnings=[WARNING, "不构成投资建议"],
+        )
+        written = await self.cache.write_stream(
+            symbol,
+            quote.model_dump_json(),
+            ttl=3600,
+            publication_guard=publication_guard,
+        )
+        return quote if written else None
+

@@ -69,6 +69,7 @@ class Settings(BaseSettings):
         return value
     # 加密平台股票类标的独立观察域：独立上限、独立刷新间隔与独立预算，不挤占现有 50 标的槽位。
     exchange_quote_enabled: bool = True
+    exchange_quote_ws_enabled: bool = True
     exchange_quote_refresh_interval_seconds: int = Field(default=60, ge=30, le=300)
     exchange_quote_max_symbols: int = Field(default=20, ge=1, le=50)
     exchange_quote_budget_per_minute: int = Field(default=30, ge=1, le=300)

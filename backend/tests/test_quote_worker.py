@@ -398,8 +398,8 @@ async def test_main_closes_all_resources_without_real_database(
     monkeypatch.setattr(main.signal, "signal", lambda *a: None)
 
     async def run(runtime):
-        # 未配置外部渠道凭据时，开启 CX 观察域会额外注册 exchange_quote_collector 与 alert_engine。
-        assert len(runtime.tasks) == (5 if market_enabled else 4)
+        # 未配置外部渠道凭据时，开启 CX 观察域与 WS 会额外注册 REST/WS 两个采集任务。
+        assert len(runtime.tasks) == (6 if market_enabled else 5)
         assert runtime.tasks[-1].func.__name__ == "schedule_reminder"
         if failure:
             raise RuntimeError("password=secret-value")

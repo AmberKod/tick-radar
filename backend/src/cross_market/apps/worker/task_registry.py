@@ -8,6 +8,7 @@ from cross_market.apps.worker.alert_tasks import (
 from cross_market.apps.worker.exchange_quote_collector import (
     exchange_quote_collector,
 )
+from cross_market.apps.worker.exchange_ws_collector import exchange_ws_collector
 from cross_market.apps.worker.finnhub_ws_collector import finnhub_ws_collector
 from cross_market.apps.worker.quote_collector import quote_collector
 from cross_market.apps.worker.schedule_tasks import schedule_reminder
@@ -65,6 +66,16 @@ def registered_tasks(
                 exchange_quote_service=exchange_quote_service,
             )
         )
+        # 仅当显式开启币股 WS 推流时注册 Bitget 长连接任务（兼容未声明该字段的旧测试 Settings）。
+        if getattr(settings, "exchange_quote_ws_enabled", False):
+            tasks.append(
+                partial(
+                    exchange_ws_collector,
+                    session_factory=session_factory,
+                    list_targets=exchange_list_targets,
+                    exchange_quote_service=exchange_quote_service,
+                )
+            )
     if getattr(settings, "alert_observation_enabled", True) and (
         (market_enabled and quote_service is not None)
         or (exchange_enabled and exchange_quote_service is not None)

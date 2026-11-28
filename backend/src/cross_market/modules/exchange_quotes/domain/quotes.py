@@ -174,3 +174,30 @@ def parse_bitget_ticker(venue_symbol: str, payload: dict) -> dict:
             # change24h / fundingRate 允许负值或零，原文保留，口径未核验。
             result[target] = _finite_decimal(value, target, positive=False)
     return result
+
+
+def parse_bitget_ws_ticker(venue_symbol: str, record: dict) -> dict:
+    """解析 Bitget v2 public WS `ticker` 频道单条推送记录（与 REST 保持同字段口径）。"""
+    if not isinstance(record, dict):
+        raise ExchangeRecordError("INVALID_PROVIDER_RECORD")
+    inst_id = record.get("instId") or record.get("symbol")
+    if inst_id != venue_symbol:
+        raise ExchangeRecordError("INVALID_PROVIDER_RECORD")
+    result: dict[str, str | None] = {
+        "source_time_field": "ts",
+    }
+    for raw_key, target in BITGET_TICKER_FIELDS.items():
+        value = record.get(raw_key)
+        if value is None or value == "":
+            result[target] = None
+            continue
+        if target == "source_time_raw":
+            result[target] = _raw_timestamp(value)
+        elif target in {"price", "index_price", "mark_price", "high_24h", "low_24h"}:
+            result[target] = _finite_decimal(value, target, positive=True)
+        else:
+            result[target] = _finite_decimal(value, target, positive=False)
+    if result.get("price") is None:
+        raise ExchangeRecordError("INVALID_PROVIDER_RECORD")
+    return result
+
