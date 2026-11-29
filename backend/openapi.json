@@ -2485,6 +2485,82 @@
         ]
       }
     },
+    "/api/v1/market/sources/health": {
+      "get": {
+        "tags": [
+          "market"
+        ],
+        "summary": "Sources Health",
+        "operationId": "sources_health_api_v1_market_sources_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourcesHealthResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/exchange-quotes/quote": {
       "get": {
         "tags": [
@@ -12886,19 +12962,28 @@
           },
           "market": {
             "type": "string",
-            "const": "CN",
+            "enum": [
+              "CN",
+              "US"
+            ],
             "title": "Market",
             "default": "CN"
           },
           "currency": {
             "type": "string",
-            "const": "CNY",
+            "enum": [
+              "CNY",
+              "USD"
+            ],
             "title": "Currency",
             "default": "CNY"
           },
           "source": {
             "type": "string",
-            "const": "tencent_minute_public",
+            "enum": [
+              "tencent_minute_public",
+              "alpaca_minute_iex"
+            ],
             "title": "Source",
             "default": "tencent_minute_public"
           },
@@ -12910,19 +12995,28 @@
           },
           "adjustment": {
             "type": "string",
-            "const": "vendor_unverified",
+            "enum": [
+              "vendor_unverified",
+              "raw"
+            ],
             "title": "Adjustment",
             "default": "vendor_unverified"
           },
           "timezone": {
             "type": "string",
-            "const": "Asia/Shanghai",
+            "enum": [
+              "Asia/Shanghai",
+              "America/New_York"
+            ],
             "title": "Timezone",
             "default": "Asia/Shanghai"
           },
           "timestamp_semantics": {
             "type": "string",
-            "const": "VENDOR_BAR_LABEL_UNVERIFIED",
+            "enum": [
+              "VENDOR_BAR_LABEL_UNVERIFIED",
+              "UTC_BAR_OPEN"
+            ],
             "title": "Timestamp Semantics",
             "default": "VENDOR_BAR_LABEL_UNVERIFIED"
           },
@@ -17521,6 +17615,111 @@
           "page_size"
         ],
         "title": "SnapshotPage"
+      },
+      "SourceHealthItem": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "markets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Markets"
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "REST",
+              "WS",
+              "REST+WS"
+            ],
+            "title": "Transport"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "proxy_configured": {
+            "type": "boolean",
+            "title": "Proxy Configured",
+            "default": false
+          },
+          "circuit_status": {
+            "type": "string",
+            "enum": [
+              "closed",
+              "open",
+              "half_open",
+              "n/a"
+            ],
+            "title": "Circuit Status",
+            "default": "closed"
+          },
+          "consecutive_failures": {
+            "type": "integer",
+            "title": "Consecutive Failures",
+            "default": 0
+          },
+          "cooldown_remaining_seconds": {
+            "type": "number",
+            "title": "Cooldown Remaining Seconds",
+            "default": 0.0
+          },
+          "last_error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error Code"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "label",
+          "markets",
+          "transport",
+          "enabled"
+        ],
+        "title": "SourceHealthItem"
+      },
+      "SourcesHealthResponse": {
+        "properties": {
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked At"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceHealthItem"
+            },
+            "type": "array",
+            "title": "Sources"
+          }
+        },
+        "type": "object",
+        "required": [
+          "checked_at",
+          "sources"
+        ],
+        "title": "SourcesHealthResponse"
       },
       "SystemStatus": {
         "properties": {

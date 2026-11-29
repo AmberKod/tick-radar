@@ -421,6 +421,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/market/sources/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sources Health */
+        get: operations["sources_health_api_v1_market_sources_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/exchange-quotes/quote": {
         parameters: {
             query?: never;
@@ -2897,21 +2914,21 @@ export interface components {
             /**
              * Market
              * @default CN
-             * @constant
+             * @enum {string}
              */
-            market: "CN";
+            market: "CN" | "US";
             /**
              * Currency
              * @default CNY
-             * @constant
+             * @enum {string}
              */
-            currency: "CNY";
+            currency: "CNY" | "USD";
             /**
              * Source
              * @default tencent_minute_public
-             * @constant
+             * @enum {string}
              */
-            source: "tencent_minute_public";
+            source: "tencent_minute_public" | "alpaca_minute_iex";
             /**
              * Period
              * @default m15
@@ -2921,21 +2938,21 @@ export interface components {
             /**
              * Adjustment
              * @default vendor_unverified
-             * @constant
+             * @enum {string}
              */
-            adjustment: "vendor_unverified";
+            adjustment: "vendor_unverified" | "raw";
             /**
              * Timezone
              * @default Asia/Shanghai
-             * @constant
+             * @enum {string}
              */
-            timezone: "Asia/Shanghai";
+            timezone: "Asia/Shanghai" | "America/New_York";
             /**
              * Timestamp Semantics
              * @default VENDOR_BAR_LABEL_UNVERIFIED
-             * @constant
+             * @enum {string}
              */
-            timestamp_semantics: "VENDOR_BAR_LABEL_UNVERIFIED";
+            timestamp_semantics: "VENDOR_BAR_LABEL_UNVERIFIED" | "UTC_BAR_OPEN";
             /** Bars */
             bars: components["schemas"]["MinuteBar"][];
             /** Requested Limit */
@@ -4774,6 +4791,60 @@ export interface components {
             page: number;
             /** Page Size */
             page_size: number;
+        };
+        /** SourceHealthItem */
+        SourceHealthItem: {
+            /** Name */
+            name: string;
+            /** Label */
+            label: string;
+            /** Markets */
+            markets: string[];
+            /**
+             * Transport
+             * @enum {string}
+             */
+            transport: "REST" | "WS" | "REST+WS";
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Proxy Configured
+             * @default false
+             */
+            proxy_configured: boolean;
+            /**
+             * Circuit Status
+             * @default closed
+             * @enum {string}
+             */
+            circuit_status: "closed" | "open" | "half_open" | "n/a";
+            /**
+             * Consecutive Failures
+             * @default 0
+             */
+            consecutive_failures: number;
+            /**
+             * Cooldown Remaining Seconds
+             * @default 0
+             */
+            cooldown_remaining_seconds: number;
+            /** Last Error Code */
+            last_error_code?: string | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** SourcesHealthResponse */
+        SourcesHealthResponse: {
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Sources */
+            sources: components["schemas"]["SourceHealthItem"][];
         };
         /** SystemStatus */
         SystemStatus: {
@@ -6698,6 +6769,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QuotesResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    sources_health_api_v1_market_sources_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourcesHealthResponse"];
                 };
             };
             /** @description Unauthorized */
