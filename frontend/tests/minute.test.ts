@@ -79,10 +79,10 @@ describe('15分钟历史和指标', () => {
     expect(wrapper.text()).toContain('最多支持 320 根'); expect(fetch).toHaveBeenCalledTimes(count)
     wrapper.unmount()
   })
-  it.each(['HK:00700', 'US:AAPL', 'CN:920001'])('不支持%s时清旧图，显示中文范围且无降级请求', async symbol => {
+  it.each(['HK:00700', 'CN:920001'])('不支持%s时清旧图，显示中文范围且无降级请求', async symbol => {
     const wrapper = mount(HistoryPage); await flushPromises(); expect(wrapper.findComponent(HistoryChart).exists()).toBe(true)
     route.query = { symbol, period: 'm15' }; await flushPromises()
-    expect(wrapper.text()).toContain('仅支持沪深证券'); expect(wrapper.text()).toContain('MINUTE_MARKET_UNSUPPORTED')
+    expect(wrapper.text()).toContain('支持沪深证券'); expect(wrapper.text()).toContain('MINUTE_MARKET_UNSUPPORTED')
     expect(wrapper.findComponent(HistoryChart).exists()).toBe(false); expect(fetch).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })

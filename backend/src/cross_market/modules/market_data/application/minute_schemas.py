@@ -15,13 +15,15 @@ class MinuteBar(BaseModel):
 
 class MinuteHistoryResponse(BaseModel):
     symbol: str
-    market: Literal["CN"] = "CN"
-    currency: Literal["CNY"] = "CNY"
-    source: Literal["tencent_minute_public"] = "tencent_minute_public"
+    market: Literal["CN", "US"] = "CN"
+    currency: Literal["CNY", "USD"] = "CNY"
+    source: Literal["tencent_minute_public", "alpaca_minute_iex"] = "tencent_minute_public"
     period: Literal["m15"] = "m15"
-    adjustment: Literal["vendor_unverified"] = "vendor_unverified"
-    timezone: Literal["Asia/Shanghai"] = "Asia/Shanghai"
-    timestamp_semantics: Literal["VENDOR_BAR_LABEL_UNVERIFIED"] = "VENDOR_BAR_LABEL_UNVERIFIED"
+    adjustment: Literal["vendor_unverified", "raw"] = "vendor_unverified"
+    timezone: Literal["Asia/Shanghai", "America/New_York"] = "Asia/Shanghai"
+    timestamp_semantics: Literal["VENDOR_BAR_LABEL_UNVERIFIED", "UTC_BAR_OPEN"] = (
+        "VENDOR_BAR_LABEL_UNVERIFIED"
+    )
     bars: list[MinuteBar]
     requested_limit: int
     actual_count: int

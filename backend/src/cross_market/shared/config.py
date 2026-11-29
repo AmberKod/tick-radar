@@ -45,8 +45,15 @@ class Settings(BaseSettings):
     finnhub_budget_per_minute: int = Field(default=50, ge=1, le=300)
     # 仅 Finnhub 使用的 HTTP(S) 代理；留空直连。容器内填 http://host.docker.internal:7890。
     finnhub_proxy_url: SecretStr = SecretStr("")
+    # Alpaca 美股历史 15 分钟 K 线（可选，免费 IEX 档即支持；留空时 US 分钟线显式返回未配置提示）。
+    alpaca_api_key: SecretStr = SecretStr("")
+    alpaca_api_secret: SecretStr = SecretStr("")
+    alpaca_data_feed: str = Field(default="iex", pattern=r"^(iex|sip)$")
+    alpaca_proxy_url: SecretStr = SecretStr("")
+    # 全市场均处于休市状态且已有缓存时的降频采集间隔（秒）；设为 0 关闭休市降频。
+    quote_closed_refresh_interval_seconds: int = Field(default=300, ge=0, le=1800)
 
-    @field_validator("finnhub_proxy_url")
+    @field_validator("finnhub_proxy_url", "alpaca_proxy_url")
     @classmethod
     def validate_finnhub_proxy(cls, value: SecretStr) -> SecretStr:
         raw = value.get_secret_value()
@@ -65,7 +72,7 @@ class Settings(BaseSettings):
         except ValueError:
             valid = False
         if not valid:
-            raise ValueError("Finnhub 代理必须是不含路径、查询或片段的 HTTP(S) 地址")
+            raise ValueError("行情源代理必须是不含路径、查询或片段的 HTTP(S) 地址")
         return value
     # 加密平台股票类标的独立观察域：独立上限、独立刷新间隔与独立预算，不挤占现有 50 标的槽位。
     exchange_quote_enabled: bool = True
@@ -170,6 +177,14 @@ class Settings(BaseSettings):
     def finnhub_enabled(self) -> bool:
         """是否已配置 Finnhub API Key（不含密钥，可安全用于状态判断）。"""
         return bool(self.finnhub_api_key.get_secret_value().strip())
+
+    @property
+    def alpaca_enabled(self) -> bool:
+        """是否已完整配置 Alpaca API Key 与 Secret（用于美股 15m K 线）。"""
+        return bool(
+            self.alpaca_api_key.get_secret_value().strip()
+            and self.alpaca_api_secret.get_secret_value().strip()
+        )
 
     @property
     def notification_channels(self) -> tuple[str, ...]:

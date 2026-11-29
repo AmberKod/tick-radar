@@ -58,7 +58,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.fx_service = FxRateService(client)
                 app.state.history_service = HistoryService(client, settings)
                 app.state.indicator_service = IndicatorService(app.state.history_service)
-                app.state.minute_history_service = MinuteHistoryService(client, settings)
+                # 仅配置了 Alpaca Key/Secret 时创建独立 Alpaca client（美股 15m 历史）。
+                alpaca_client = None
+                if getattr(settings, "alpaca_enabled", False):
+                    alpaca_proxy = settings.alpaca_proxy_url.get_secret_value()
+                    alpaca_client = await stack.enter_async_context(
+                        httpx.AsyncClient(
+                            timeout=httpx.Timeout(12, connect=4),
+                            trust_env=False,
+                            proxy=alpaca_proxy or None,
+                        )
+                    )
+                app.state.minute_history_service = MinuteHistoryService(
+                    client, settings, alpaca_client=alpaca_client
+                )
                 app.state.minute_indicator_service = MinuteIndicatorService(
                     app.state.minute_history_service
                 )

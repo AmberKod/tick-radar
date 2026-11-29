@@ -64,7 +64,7 @@ async function load(value: string) {
   symbol.value = value.trim().toUpperCase()
   if (!symbol.value) return
   if (!/^(CN:\d{6}|HK:\d{5}|US:[A-Z][A-Z0-9.-]*)$/.test(symbol.value)) { error.value = '请输入标准证券代码，例如 CN:600519、HK:00700 或 US:AAPL。'; return }
-  if (period.value === 'm15' && (!symbol.value.startsWith('CN:') || /^CN:(4|8|92)/.test(symbol.value))) { error.value = '15分钟历史仅支持沪深证券（CN:600519、CN:000001），暂不支持港股、美股和北交所（MINUTE_MARKET_UNSUPPORTED）。'; return }
+  if (period.value === 'm15' && (!symbol.value.startsWith('CN:') && !symbol.value.startsWith('US:') || /^CN:(4|8|92)/.test(symbol.value))) { error.value = '15分钟历史支持沪深证券（CN:600519、CN:000001）与已配置 Alpaca 的美股（US:AAPL），暂不支持港股和北交所（MINUTE_MARKET_UNSUPPORTED）。'; return }
   if (parameterError.value) { error.value = parameterError.value; return }
   const requestedSymbol = symbol.value, requestedAdjustment = adjustment.value, requestedPeriod = period.value
   loading.value = true
@@ -74,7 +74,8 @@ async function load(value: string) {
     const calculated = indicatorsEnabled.value ? requestedPeriod === 'm15' ? await getMinuteIndicators(requestedSymbol, limit.value, { ...parameters.value }, options, extras) : await getIndicators(requestedSymbol, limit.value, requestedAdjustment, { ...parameters.value }, options, extras) : null
     const data = calculated ? calculated.history : requestedPeriod === 'm15' ? await getMinuteHistory(requestedSymbol, limit.value, options) : await getHistory(requestedSymbol, limit.value, requestedAdjustment, options)
     if (current !== revision) return
-    if ((calculated || requestedPeriod === 'm15') && (data.symbol !== requestedSymbol || data.period !== requestedPeriod || data.adjustment !== (requestedPeriod === 'm15' ? 'vendor_unverified' : requestedAdjustment))) throw new Error('指标响应证券、周期或复权方式不匹配，请重新查询。')
+    const expectedMinuteAdjustment = requestedSymbol.startsWith('US:') ? 'raw' : 'vendor_unverified'
+    if ((calculated || requestedPeriod === 'm15') && (data.symbol !== requestedSymbol || data.period !== requestedPeriod || data.adjustment !== (requestedPeriod === 'm15' ? expectedMinuteAdjustment : requestedAdjustment))) throw new Error('指标响应证券、周期或复权方式不匹配，请重新查询。')
     const valid = data.bars.every(bar => ('timestamp' in bar ? /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(bar.timestamp) && Number.isFinite(Date.parse(bar.timestamp)) : /^\d{4}-\d{2}-\d{2}$/.test(bar.date)) && [bar.open, bar.high, bar.low, bar.close].every(value => value.trim() !== '' && Number.isFinite(Number(value)) && Number(value) > 0) && bar.volume.trim() !== '' && Number.isFinite(Number(bar.volume)) && Number(bar.volume) >= 0)
     const ordered = data.bars.every((bar, index) => index === 0 || ('timestamp' in bar ? Date.parse(bar.timestamp) > Date.parse(barKey(data.bars[index - 1]!)) : barKey(bar) > barKey(data.bars[index - 1]!)))
     if (!valid || !ordered) throw new Error('历史数据格式异常，无法绘制K线，请稍后重试。')
@@ -212,7 +213,7 @@ function time(value: string) {
         <span v-if="navSymbols.length > 1" class="nav-shortcut-hint">支持键盘 ← / → 切换</span>
       </div>
       <p v-if="period === 'day'" class="muted">周期：日线 · 排除交易所当地日期为今天的 Bar · 成交量保留原始口径 · 美股暂不支持后复权</p>
-      <p v-else class="muted">周期：15分钟 · 仅支持沪深证券 · 供应商复权口径未经核验 · 时间标签起止含义未经确认 · 保守排除距当前不足15分钟的 Bar；不代表历史连续性，不自动刷新。</p>
+      <p v-else class="muted">周期：15分钟 · 支持沪深证券与已配置 Alpaca 的美股 · 保守排除距当前不足15分钟的 Bar；不代表历史连续性，不自动刷新。</p>
     </section>
     <NAlert v-if="quickAlertNotice" type="success" closable data-testid="quick-alert-notice" @close="quickAlertNotice = ''">{{ quickAlertNotice }}</NAlert>
     <NAlert v-if="error" type="error" :title="`${title}读取失败`" role="alert">{{ error }}</NAlert>
