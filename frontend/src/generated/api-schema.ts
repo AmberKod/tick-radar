@@ -1529,6 +1529,16 @@ export interface components {
              * @default 300
              */
             cooldown_seconds: number;
+            /**
+             * Max Triggers Per Day
+             * @default 0
+             */
+            max_triggers_per_day: number;
+            /**
+             * Once
+             * @default false
+             */
+            once: boolean;
             /** Quiet Start */
             quiet_start?: string | null;
             /** Quiet End */
@@ -1573,6 +1583,16 @@ export interface components {
             reset_threshold: string;
             /** Cooldown Seconds */
             cooldown_seconds: number;
+            /**
+             * Max Triggers Per Day
+             * @default 0
+             */
+            max_triggers_per_day: number;
+            /**
+             * Once
+             * @default false
+             */
+            once: boolean;
             /** Quiet Start */
             quiet_start?: string | null;
             /** Quiet End */
@@ -1634,6 +1654,16 @@ export interface components {
              * @default 300
              */
             cooldown_seconds: number;
+            /**
+             * Max Triggers Per Day
+             * @default 0
+             */
+            max_triggers_per_day: number;
+            /**
+             * Once
+             * @default false
+             */
+            once: boolean;
             /** Quiet Start */
             quiet_start?: string | null;
             /** Quiet End */
@@ -4353,6 +4383,12 @@ export interface components {
              * @constant
              */
             schema_version: 1;
+            /** Connection Id */
+            connection_id?: string | null;
+            /** Sequence */
+            sequence?: number | null;
+            /** Server Time */
+            server_time?: string | null;
             /** Symbols */
             symbols: string[];
             /** Quotes */

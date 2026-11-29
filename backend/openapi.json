@@ -9450,6 +9450,18 @@
             "title": "Cooldown Seconds",
             "default": 300
           },
+          "max_triggers_per_day": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Max Triggers Per Day",
+            "default": 0
+          },
+          "once": {
+            "type": "boolean",
+            "title": "Once",
+            "default": false
+          },
           "quiet_start": {
             "anyOf": [
               {
@@ -9565,6 +9577,16 @@
           "cooldown_seconds": {
             "type": "integer",
             "title": "Cooldown Seconds"
+          },
+          "max_triggers_per_day": {
+            "type": "integer",
+            "title": "Max Triggers Per Day",
+            "default": 0
+          },
+          "once": {
+            "type": "boolean",
+            "title": "Once",
+            "default": false
           },
           "quiet_start": {
             "anyOf": [
@@ -9707,6 +9729,18 @@
             "minimum": 0.0,
             "title": "Cooldown Seconds",
             "default": 300
+          },
+          "max_triggers_per_day": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Max Triggers Per Day",
+            "default": 0
+          },
+          "once": {
+            "type": "boolean",
+            "title": "Once",
+            "default": false
           },
           "quiet_start": {
             "anyOf": [
@@ -16545,6 +16579,40 @@
             "const": 1,
             "title": "Schema Version",
             "default": 1
+          },
+          "connection_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connection Id"
+          },
+          "sequence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sequence"
+          },
+          "server_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Time"
           },
           "symbols": {
             "items": {
