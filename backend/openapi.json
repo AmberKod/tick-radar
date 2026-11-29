@@ -13194,6 +13194,7 @@
             "type": "string",
             "enum": [
               "CN",
+              "HK",
               "US"
             ],
             "title": "Market",
@@ -13203,6 +13204,7 @@
             "type": "string",
             "enum": [
               "CNY",
+              "HKD",
               "USD"
             ],
             "title": "Currency",
@@ -13212,7 +13214,8 @@
             "type": "string",
             "enum": [
               "tencent_minute_public",
-              "alpaca_minute_iex"
+              "alpaca_minute_iex",
+              "tdx_mac_ex"
             ],
             "title": "Source",
             "default": "tencent_minute_public"
@@ -13236,6 +13239,7 @@
             "type": "string",
             "enum": [
               "Asia/Shanghai",
+              "Asia/Hong_Kong",
               "America/New_York"
             ],
             "title": "Timezone",
@@ -13245,7 +13249,8 @@
             "type": "string",
             "enum": [
               "VENDOR_BAR_LABEL_UNVERIFIED",
-              "UTC_BAR_OPEN"
+              "UTC_BAR_OPEN",
+              "SESSION_DATE_WITH_BEIJING_CLOCK_NORMALIZED"
             ],
             "title": "Timestamp Semantics",
             "default": "VENDOR_BAR_LABEL_UNVERIFIED"

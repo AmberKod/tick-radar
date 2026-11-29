@@ -2999,19 +2999,19 @@ export interface components {
              * @default CN
              * @enum {string}
              */
-            market: "CN" | "US";
+            market: "CN" | "HK" | "US";
             /**
              * Currency
              * @default CNY
              * @enum {string}
              */
-            currency: "CNY" | "USD";
+            currency: "CNY" | "HKD" | "USD";
             /**
              * Source
              * @default tencent_minute_public
              * @enum {string}
              */
-            source: "tencent_minute_public" | "alpaca_minute_iex";
+            source: "tencent_minute_public" | "alpaca_minute_iex" | "tdx_mac_ex";
             /**
              * Period
              * @default m15
@@ -3029,13 +3029,13 @@ export interface components {
              * @default Asia/Shanghai
              * @enum {string}
              */
-            timezone: "Asia/Shanghai" | "America/New_York";
+            timezone: "Asia/Shanghai" | "Asia/Hong_Kong" | "America/New_York";
             /**
              * Timestamp Semantics
              * @default VENDOR_BAR_LABEL_UNVERIFIED
              * @enum {string}
              */
-            timestamp_semantics: "VENDOR_BAR_LABEL_UNVERIFIED" | "UTC_BAR_OPEN";
+            timestamp_semantics: "VENDOR_BAR_LABEL_UNVERIFIED" | "UTC_BAR_OPEN" | "SESSION_DATE_WITH_BEIJING_CLOCK_NORMALIZED";
             /** Bars */
             bars: components["schemas"]["MinuteBar"][];
             /** Requested Limit */
