@@ -70,12 +70,36 @@ async def collect_once(
     )
 
 
+def all_markets_closed(quote_service, symbols: list[str], now: datetime) -> bool:
+    """检查目标清单涉及的全部市场是否均已明确休市（UNKNOWN 视作未确认休市，保守继续采）。"""
+    calendar = getattr(quote_service, "calendar", None)
+    if calendar is None or not symbols:
+        return False
+    from cross_market.modules.market_calendar.application.schemas import CalendarState, Exchange
+
+    market_exchange = {"CN": Exchange.SSE, "HK": Exchange.HKEX, "US": Exchange.NYSE}
+    markets = {s.partition(":")[0] for s in symbols}
+    for market in markets:
+        exchange = market_exchange.get(market)
+        if exchange is None:
+            return False
+        try:
+            status = calendar.get_status(exchange, now)
+        except Exception:
+            return False
+        if status.state != CalendarState.CLOSED:
+            return False
+    return True
+
+
 async def quote_collector(runtime, *, session_factory, list_targets, quote_service):
     settings = runtime.settings
     interval = settings.quote_refresh_interval_seconds
+    closed_interval = getattr(settings, "quote_closed_refresh_interval_seconds", 0)
     limit = min(settings.quote_max_symbols, 50)
     while not runtime.stop_event.is_set():
         started = monotonic()
+        collected_symbols: list[str] = []
         try:
             async with asyncio.timeout(min(20, interval)):
                 state, count, errors, code = await collect_once(
@@ -90,6 +114,21 @@ async def quote_collector(runtime, *, session_factory, list_targets, quote_servi
         except Exception:
             # 异常可能包含连接口令或供应商原文，诊断只记录稳定代码。
             state, count, errors, code = "error", 0, 1, "COLLECTION_FAILED"
+        if state == "success" and count > 0 and closed_interval > interval:
+            try:
+                async with asyncio.timeout(2):
+                    async with session_factory() as session:
+                        collected_symbols = await list_targets(session, limit=limit)
+            except Exception:
+                collected_symbols = []
+        sleep_seconds = interval
+        if (
+            state == "success"
+            and collected_symbols
+            and closed_interval > interval
+            and all_markets_closed(quote_service, collected_symbols, datetime.now(UTC))
+        ):
+            sleep_seconds = closed_interval
         checked_at = datetime.now(UTC).isoformat()
         payload = {
             "task_name": "quote_collector",
@@ -109,11 +148,11 @@ async def quote_collector(runtime, *, session_factory, list_targets, quote_servi
             TASK_KEY,
             runtime.owner,
             json.dumps(payload),
-            max(interval * 4, 120),
+            max(sleep_seconds * 2, interval * 4, 120),
         )
         if not written:
             raise RuntimeError("任务所有权已失效")
         try:
-            await asyncio.wait_for(runtime.stop_event.wait(), interval)
+            await asyncio.wait_for(runtime.stop_event.wait(), sleep_seconds)
         except TimeoutError:
             pass

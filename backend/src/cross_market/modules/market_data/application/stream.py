@@ -70,13 +70,25 @@ class QuoteStreamSession:
                     and message.get("data") in self.service.keys(self.symbols)
                 )
                 if changed:
-                    # 合并同一批证券更新的通知；有界读取防止慢客户端积压。
-                    for _ in range(100):
-                        extra = await self.subscription.get_message(
-                            ignore_subscribe_messages=True, timeout=0
-                        )
-                        if extra is None:
-                            break
+                    # 250ms 批攒合并窗口：吸收高频 WS 成交突发，降低 Redis/SSE 扇出风暴。
+                    if self.service.batch_window > 0:
+                        deadline = monotonic() + self.service.batch_window
+                        for _ in range(100):
+                            remaining = deadline - monotonic()
+                            if remaining <= 0:
+                                break
+                            extra = await self.subscription.get_message(
+                                ignore_subscribe_messages=True, timeout=remaining
+                            )
+                            if extra is None:
+                                break
+                    else:
+                        for _ in range(100):
+                            extra = await self.subscription.get_message(
+                                ignore_subscribe_messages=True, timeout=0
+                            )
+                            if extra is None:
+                                break
                 now = monotonic()
                 if changed or now - last_sent >= self.service.heartbeat_interval:
                     current = await self.service.quotes.snapshot(self.symbols)
@@ -111,6 +123,7 @@ class QuoteStreamService:
         heartbeat_interval=10,
         read_interval=0.5,
         max_lifetime=300,
+        batch_window=0.25,
     ):
         self.quotes = quotes
         self.events = events
@@ -118,6 +131,7 @@ class QuoteStreamService:
         self.heartbeat_interval = heartbeat_interval
         self.read_interval = read_interval
         self.max_lifetime = max_lifetime
+        self.batch_window = batch_window
         self.active = set()
         self._opening = 0
 

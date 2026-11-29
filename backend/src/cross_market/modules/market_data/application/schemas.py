@@ -89,3 +89,22 @@ class RefreshRequest(BaseModel):
         for symbol in symbols:
             provider_symbol(symbol)
         return symbols
+
+
+class SourceHealthItem(BaseModel):
+    name: str
+    label: str
+    markets: list[str]
+    transport: Literal["REST", "WS", "REST+WS"]
+    enabled: bool
+    proxy_configured: bool = False
+    circuit_status: Literal["closed", "open", "half_open", "n/a"] = "closed"
+    consecutive_failures: int = 0
+    cooldown_remaining_seconds: float = 0.0
+    last_error_code: str | None = None
+    note: str = ""
+
+
+class SourcesHealthResponse(BaseModel):
+    checked_at: datetime
+    sources: list[SourceHealthItem]

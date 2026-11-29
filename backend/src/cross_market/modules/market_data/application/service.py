@@ -10,6 +10,8 @@ from cross_market.modules.market_data.application.schemas import (
     QuoteDTO,
     QuoteError,
     QuotesResponse,
+    SourceHealthItem,
+    SourcesHealthResponse,
 )
 from cross_market.modules.market_data.domain.quotes import (
     CURRENCIES,
@@ -619,4 +621,107 @@ class QuoteService:
             return None
         self._local[symbol] = quote
         return quote
+
+    def sources_health(self) -> SourcesHealthResponse:
+        """汇总所有行情源配置、代理与熔断健康状态（绝不返回任何密钥或代理明文）。"""
+        cb = self.circuit_breaker.snapshot()
+
+        def cb_fields(name: str) -> dict:
+            state = cb.get(name)
+            if not state:
+                return {
+                    "circuit_status": "closed",
+                    "consecutive_failures": 0,
+                    "cooldown_remaining_seconds": 0.0,
+                    "last_error_code": None,
+                }
+            return {
+                "circuit_status": state["status"],
+                "consecutive_failures": state["consecutive_failures"],
+                "cooldown_remaining_seconds": state["cooldown_remaining_seconds"],
+                "last_error_code": state["last_error_code"],
+            }
+
+        s = self.settings
+        finnhub_enabled = getattr(s, "finnhub_enabled", False)
+        finnhub_ws = bool(finnhub_enabled and getattr(s, "finnhub_ws_enabled", True))
+        alpaca_enabled = getattr(s, "alpaca_enabled", False)
+        exchange_enabled = getattr(s, "exchange_quote_enabled", False)
+        exchange_ws = bool(exchange_enabled and getattr(s, "exchange_quote_ws_enabled", False))
+        finnhub_proxy = bool(
+            getattr(s, "finnhub_proxy_url", None) and s.finnhub_proxy_url.get_secret_value()
+        )
+        alpaca_proxy = bool(
+            getattr(s, "alpaca_proxy_url", None) and s.alpaca_proxy_url.get_secret_value()
+        )
+        cx_proxy = bool(
+            getattr(s, "exchange_quote_proxy_url", None)
+            and s.exchange_quote_proxy_url.get_secret_value()
+        )
+
+        items = [
+            SourceHealthItem(
+                name="tencent_public",
+                label="腾讯公开行情",
+                markets=["CN", "HK", "US(备)"],
+                transport="REST",
+                enabled=s.market_observation_enabled,
+                proxy_configured=False,
+                note="A/港股主源与日线/沪深15m源；直连不经代理",
+                **cb_fields("tencent_public"),
+            ),
+            SourceHealthItem(
+                name="sina_public",
+                label="新浪公开行情",
+                markets=["CN", "HK", "US"],
+                transport="REST",
+                enabled=bool(s.market_observation_enabled and s.quote_fallback_enabled),
+                proxy_configured=False,
+                note="主源技术失败时按标的自动降级补位；直连",
+                **cb_fields("sina_public"),
+            ),
+            SourceHealthItem(
+                name="finnhub",
+                label="Finnhub 美股实时",
+                markets=["US"],
+                transport="REST+WS" if finnhub_ws else "REST",
+                enabled=finnhub_enabled,
+                proxy_configured=finnhub_proxy,
+                note=(
+                    "美股主源（REST + Worker WS 实时推流）"
+                    if finnhub_ws
+                    else ("美股主源（仅 REST）" if finnhub_enabled else "未配置 TR_FINNHUB_API_KEY")
+                ),
+                **(cb_fields("finnhub_rest") if finnhub_enabled else {"circuit_status": "n/a"}),
+            ),
+            SourceHealthItem(
+                name="alpaca_minute_iex",
+                label="Alpaca 美股 15m K 线",
+                markets=["US(15m)"],
+                transport="REST",
+                enabled=alpaca_enabled,
+                proxy_configured=alpaca_proxy,
+                circuit_status="n/a",
+                note=(
+                    f"已启用（feed={getattr(s, 'alpaca_data_feed', 'iex')}）"
+                    if alpaca_enabled
+                    else "未配置 TR_ALPACA_API_KEY / SECRET"
+                ),
+            ),
+            SourceHealthItem(
+                name="bitget_cx",
+                label="Bitget 币股永续",
+                markets=["CX(PERP)"],
+                transport="REST+WS" if exchange_ws else "REST",
+                enabled=exchange_enabled,
+                proxy_configured=cx_proxy,
+                circuit_status="n/a",
+                note=(
+                    "独立观察域（Bitget v2 WS 实时流 + REST 兜底）"
+                    if exchange_ws
+                    else "独立观察域（仅 REST 轮询）"
+                ),
+            ),
+        ]
+        return SourcesHealthResponse(checked_at=datetime.now(UTC), sources=items)
 

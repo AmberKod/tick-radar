@@ -85,11 +85,15 @@ def parse_status(raw, interval: int, name="quote_collector", details=None) -> Ta
 async def task_statuses(redis, settings) -> list[TaskStatus]:
     market = getattr(settings, "market_observation_enabled", True)
     exchange = getattr(settings, "exchange_quote_enabled", False)
+    quote_interval = max(
+        getattr(settings, "quote_refresh_interval_seconds", 30),
+        getattr(settings, "quote_closed_refresh_interval_seconds", 0),
+    )
     specs = [
         (
             "quote_collector",
             market,
-            getattr(settings, "quote_refresh_interval_seconds", 30),
+            quote_interval,
             DETAILS,
         ),
         (

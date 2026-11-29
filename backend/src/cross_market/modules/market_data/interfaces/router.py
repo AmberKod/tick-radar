@@ -9,6 +9,7 @@ from cross_market.modules.market_data.application.schemas import (
     QuoteDTO,
     QuotesResponse,
     RefreshRequest,
+    SourcesHealthResponse,
 )
 from cross_market.shared.exceptions import BUSINESS_ERROR_RESPONSES, AppError
 from cross_market.shared.security import require_token
@@ -79,3 +80,8 @@ async def quotes(request: Request, symbols: str = Query(max_length=2049), refres
 @router.post("/refresh", response_model=QuotesResponse, dependencies=[Depends(require_token)])
 async def refresh_quotes(request: Request, body: RefreshRequest):
     return await lookup(request, body.symbols, True)
+
+
+@router.get("/sources/health", response_model=SourcesHealthResponse)
+async def sources_health(request: Request):
+    return request.app.state.quote_service.sources_health()
