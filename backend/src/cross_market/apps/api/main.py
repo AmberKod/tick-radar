@@ -73,7 +73,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         )
                     )
                 app.state.minute_history_service = MinuteHistoryService(
-                    client, settings, alpaca_client=alpaca_client
+                    client, settings, alpaca_client=alpaca_client, calendar=calendar
                 )
                 app.state.minute_indicator_service = MinuteIndicatorService(
                     app.state.minute_history_service

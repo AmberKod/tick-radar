@@ -53,6 +53,10 @@ class Settings(BaseSettings):
     # 通达信扩展市场（TCP 7727）港美 15 分钟 K 线；只读观察源，可整体关闭。
     tdx_ex_enabled: bool = True
     tdx_ex_hosts: str = "121.37.232.167,116.205.135.205"
+    # 分钟线宽限期（秒）：只呈现时间标签不晚于「当前 UTC - 本值」的 Bar。
+    # 上游时间标签为区间结束时刻（实证），默认 900 秒相当于额外等一根；
+    # 切到 60 可让最后一根提前约 14 分钟出现，代价是可能读到尚未确定的 Bar。
+    minute_bar_grace_seconds: int = Field(default=900, ge=0, le=3600)
     # 全市场均处于休市状态且已有缓存时的降频采集间隔（秒）；设为 0 关闭休市降频。
     quote_closed_refresh_interval_seconds: int = Field(default=300, ge=0, le=1800)
 

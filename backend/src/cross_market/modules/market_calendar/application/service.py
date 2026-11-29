@@ -28,6 +28,14 @@ EXCHANGE_CONFIG = {
 }
 
 
+# 市场到日历的单一映射：沪深北共享 XSHG 常规日历，港股 XHKG，美股 XNYS。
+MARKET_EXCHANGE = {
+    "CN": Exchange.SSE,
+    "HK": Exchange.HKEX,
+    "US": Exchange.NYSE,
+}
+
+
 class CalendarService:
     def __init__(self, closed_dates: dict[str, str] | None = None):
         if closed_dates is not None and not isinstance(closed_dates, dict):
@@ -234,3 +242,36 @@ class CalendarService:
             status.state = CalendarState.OUTSIDE_REGULAR_SESSION
             status.reason = shared_reason + "当日为交易日，当前在常规交易时段之外。"
         return status
+
+    def trading_date(self, market: str, moment: datetime) -> date:
+        """把 UTC 时刻换算成交易所本地日历日；未知市场直接抛错，不猜时区。"""
+        exchange = MARKET_EXCHANGE.get(market)
+        if exchange is None:
+            raise ValueError(f"不支持的市场：{market}")
+        if moment.tzinfo is None or moment.utcoffset() is None:
+            raise ValueError("moment必须为带时区的datetime")
+        return moment.astimezone(ZoneInfo(EXCHANGE_CONFIG[exchange][2])).date()
+
+    def session_segments(
+        self, market: str, local_date: date
+    ) -> tuple[tuple[datetime, datetime], ...] | None:
+        """返回该日期的常规交易时段（UTC，按午休切分）。
+
+        - ``None``：日历不可用或超出已验证覆盖范围，调用方应保留数据（不因日历故障丢行情）；
+        - ``()``：明确为非交易日，调用方应剔除该日记录；
+        - 其余：至少一段 ``(开始, 结束)``，分钟线按「结束时刻」落在段内判定。
+        """
+        exchange = MARKET_EXCHANGE.get(market)
+        if exchange is None:
+            return None
+        rows = self._rows.get(exchange)
+        if rows is None:
+            return None
+        if not calendars.COVERAGE_START <= local_date <= calendars.COVERAGE_END:
+            return None
+        row = rows.sessions.get(local_date)
+        if row is None:
+            return ()
+        if row.break_start is not None and row.break_end is not None:
+            return ((row.open, row.break_start), (row.break_end, row.close))
+        return ((row.open, row.close),)

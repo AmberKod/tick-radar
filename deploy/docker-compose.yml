@@ -44,6 +44,7 @@ x-backend: &backend
     # 通达信扩展行情（TCP 7727）港/美 15 分钟 K；只读观察源。
     TR_TDX_EX_ENABLED: ${TR_TDX_EX_ENABLED:-true}
     TR_TDX_EX_HOSTS: ${TR_TDX_EX_HOSTS:-121.37.232.167,116.205.135.205}
+    TR_MINUTE_BAR_GRACE_SECONDS: ${TR_MINUTE_BAR_GRACE_SECONDS:-900}
     TR_ALPACA_PROXY_URL: ${TR_ALPACA_PROXY_URL:-}
     # 独立观察域：独立上限/间隔/预算/新鲜度，不与现有报价链路共用键。
     TR_EXCHANGE_QUOTE_ENABLED: ${TR_EXCHANGE_QUOTE_ENABLED:-true}

@@ -9,6 +9,7 @@ from cross_market.modules.market_data.application.minute_schemas import (
     MinuteHistoryResponse,
 )
 from cross_market.modules.market_data.domain.quotes import provider_symbol
+from cross_market.modules.market_data.domain.session_closure import select_session_bars
 from cross_market.modules.market_data.infrastructure.alpaca_minute import AlpacaMinuteSource
 from cross_market.modules.market_data.infrastructure.tdx_ex_minute import (
     TdxExFailure,
@@ -26,7 +27,7 @@ CN_WARNINGS = [
     "复权口径vendor_unverified：接口无复权参数，不能确认不复权或前后复权",
     "Asia/Shanghai时区由市场推断；供应商时间标签起止语义未经核实",
     "成交量保留供应商原始字符串，股或手等单位尚未核实",
-    "不补午休、夜间或缺失Bar，不保证历史连续；不按日历丢弃供应商记录",
+    "不补午休、夜间或缺失Bar，不保证历史连续；仅剔除不落在常规交易时段内的记录",
 ]
 TDX_WARNINGS = [
     "供应商来源：通达信扩展行情协议（tdx_mac_ex，TCP 7727），非官方公开接口",
@@ -45,9 +46,12 @@ class MinuteHistoryService:
         *,
         alpaca_client: httpx.AsyncClient | None = None,
         tdx_source: TdxExMinuteSource | None = None,
+        calendar=None,
     ):
         self.source = TencentMinuteSource(client)
         self.settings = settings
+        # 交易日历可选注入：缺失时只做时间差过滤，不因日历不可用而拒答。
+        self.calendar = calendar
         api_key = getattr(settings, "alpaca_api_key", None)
         api_secret = getattr(settings, "alpaca_api_secret", None)
         key_val = api_key.get_secret_value().strip() if api_key is not None else ""
@@ -105,9 +109,31 @@ class MinuteHistoryService:
             "分钟历史仅支持沪深CN、港股HK与美股US；北京BSE暂不支持",
         )
 
+    def _segments_resolver(self, market: str):
+        """按交易所本地日期缓存会话段，避免逐根 Bar 重复换算时区。"""
+        calendar = self.calendar
+        if calendar is None:
+            return lambda _bar: None
+        cache: dict = {}
+
+        def resolve(bar):
+            try:
+                day = calendar.trading_date(market, bar.timestamp)
+            except (TypeError, ValueError):
+                # 日历字段异常时按「无信息」处理，保留数据而不是静默丢 Bar。
+                return None
+            if day not in cache:
+                cache[day] = calendar.session_segments(market, day)
+            return cache[day]
+
+        return resolve
+
     def _present(self, symbol, limit, checked_at, bars, *, market, source_kind):
-        cutoff = datetime.now(UTC) - timedelta(minutes=15)
-        eligible = [bar for bar in bars if bar.timestamp <= cutoff]
+        # 先按常规交易时段收敛：剔除盘前/盘后/午休空档，再按「已走完宽限期」过滤未收盘 Bar。
+        session_bars, off_hours = select_session_bars(bars, self._segments_resolver(market))
+        grace = getattr(self.settings, "minute_bar_grace_seconds", 900)
+        cutoff = datetime.now(UTC) - timedelta(seconds=grace)
+        eligible = [bar for bar in session_bars if bar.timestamp <= cutoff]
         excluded = len(bars) - len(eligible)
         visible = [bar.model_copy(deep=True) for bar in eligible[-limit:]]
         latest = visible[-1].timestamp if visible else None
@@ -167,8 +193,13 @@ class MinuteHistoryService:
             warnings=[
                 "15分钟历史仅供观察，非实时行情；不拼接实时报价",
                 *meta["warnings"],
-                "仅呈现时间标签不晚于当前UTC减15分钟的Bar，不保证Bar已最终完成",
+                f"仅呈现时间标签不晚于当前UTC减{grace}秒的Bar，不保证Bar已最终完成",
                 f"本次排除{excluded}根近期或未来时间标签Bar",
+                *(
+                    [f"其中{off_hours}根不落在常规交易时段内，已剔除（盘前/盘后/午休空档）"]
+                    if off_hours
+                    else []
+                ),
                 "仅使用60秒进程缓存，不落库",
             ],
         )
