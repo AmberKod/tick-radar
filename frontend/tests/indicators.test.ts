@@ -9,8 +9,9 @@ const chart = vi.hoisted(() => ({ series: [] as { kind: string; pane: number; se
 const route = reactive<{ query: { symbol?: string } }>({ query: {} })
 vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ push: async (value: { query: { symbol?: string } }) => { route.query = value.query } }) }))
 vi.mock('lightweight-charts', () => ({
+  createSeriesMarkers: () => ({ setMarkers: vi.fn() }),
   CandlestickSeries: 'candlestick', HistogramSeries: 'histogram', LineSeries: 'line', ColorType: { Solid: 'solid' },
-  createChart: () => ({ addSeries: (kind: string, _options: unknown, pane = 0) => { const series = { kind, pane, setData: vi.fn(), applyOptions: vi.fn() }; chart.series.push(series); return series }, removeSeries: chart.removeSeries, panes: () => [{ setStretchFactor: vi.fn() }, { setHeight: vi.fn(), setStretchFactor: vi.fn() }, { setHeight: vi.fn(), setStretchFactor: vi.fn() }], subscribeCrosshairMove: chart.hover, timeScale: () => ({ fitContent: vi.fn() }), remove: chart.remove, resize: vi.fn() }),
+  createChart: () => ({ addSeries: (kind: string, _options: unknown, pane = 0) => { const series = { kind, pane, setData: vi.fn(), applyOptions: vi.fn() }; chart.series.push(series); return series }, removeSeries: chart.removeSeries, panes: () => [{ setStretchFactor: vi.fn() }, { setHeight: vi.fn(), setStretchFactor: vi.fn() }, { setHeight: vi.fn(), setStretchFactor: vi.fn() }], priceScale: () => ({ width: () => 60 }), subscribeCrosshairMove: chart.hover, timeScale: () => ({ fitContent: vi.fn(), subscribeVisibleLogicalRangeChange: () => undefined, getVisibleLogicalRange: () => null }), remove: chart.remove, resize: vi.fn() }),
 }))
 vi.mock('naive-ui', () => ({
   NButton: { props: ['disabled', 'attrType'], template: '<button :disabled="disabled" :type="attrType || \'button\'"><slot /></button>' },
@@ -51,7 +52,10 @@ describe('日线指标', () => {
     await wrapper.find('.indicator-toggle input').setValue(false); await flushPromises()
     expect(fetch).toHaveBeenCalledTimes(2)
     expect(vi.mocked(fetch).mock.calls[1]![0]).toContain('/market/history?')
-    expect(wrapper.find('.indicator-layers').exists()).toBe(false)
+    // 增强图层（九转/量分布）不依赖指标，关闭指标后仍可用；指标相关控件必须全部消失。
+    expect(wrapper.find('[role="tab"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="显示 BOLL"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('仅 K 线与增强图层')
     wrapper.unmount()
   })
   it('开启后一次POST含参数快照，展示服务端元数据；编辑参数不自动读取', async () => {
@@ -87,7 +91,7 @@ describe('日线指标', () => {
     const wrapper = await enable(); await wrapper.find('form').trigger('submit'); await flushPromises()
     const signal = vi.mocked(fetch).mock.calls[0]![1]!.signal!
     vi.mocked(fetch).mockResolvedValueOnce(response(history))
-    await wrapper.find('input[type="checkbox"]').setValue(false)
+    await wrapper.find('.indicator-toggle input').setValue(false)
     await flushPromises()
     expect(signal.aborted).toBe(true)
     expect(vi.mocked(fetch).mock.calls[1]![0]).toContain('/market/history?')
@@ -120,7 +124,8 @@ describe('日线指标', () => {
     await wrapper.findAll('[role="tab"]')[1]!.trigger('click'); expect(wrapper.text()).toContain('J 53.00000')
     await wrapper.findAll('[role="tab"]')[2]!.trigger('click'); expect(wrapper.text()).toContain('ATR 3.00000')
     expect(chart.removeSeries).toHaveBeenCalledTimes(6)
-    await wrapper.find('input[type="checkbox"]').setValue(false); expect(ma.applyOptions).toHaveBeenCalledWith({ visible: false })
+    const maToggle = wrapper.findAll('label.hc-check').find(label => label.text().startsWith('MA'))!
+    await maToggle.find('input').setValue(false); expect(ma.applyOptions).toHaveBeenCalledWith({ visible: false })
     wrapper.unmount(); expect(chart.remove).toHaveBeenCalledOnce()
   })
 })

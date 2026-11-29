@@ -235,7 +235,7 @@ function time(value: string) {
         <details class="indicator-notes"><summary>指标公式与计算口径</summary><p class="parameter-hash">参数摘要 {{ indicators.parameter_hash }}</p><p v-for="note in indicators.formula_notes" :key="note">{{ note }}</p><template v-if="indicators.extras"><p class="parameter-hash">RSI/BOLL 参数摘要 {{ indicators.extras.parameter_hash }}</p><p v-for="note in indicators.extras.formula_notes" :key="note">{{ note }}</p></template><p v-for="warning in indicators.warnings" :key="warning">{{ warning }}</p></details>
         <p>仅用于观察，不提供买卖信号。</p>
       </section>
-      <HistoryChart v-if="result.bars.length" :key="`${result.symbol}-${result.adjustment}-${result.requested_limit}-${result.checked_at}-${indicators?.parameter_hash || ''}-${indicators?.extras?.parameter_hash || ''}-${indicators?.calculated_at || ''}`" :period="period" :bars="result.bars" :points="indicators?.points" :parameters="indicators?.parameters" :extra-points="indicators?.extras?.points" :extra-parameters="indicators?.extras?.parameters" @quick-alert="openQuickAlert" />
+      <HistoryChart v-if="result.bars.length" :key="`${result.symbol}-${result.adjustment}-${result.requested_limit}-${result.checked_at}-${indicators?.parameter_hash || ''}-${indicators?.extras?.parameter_hash || ''}-${indicators?.calculated_at || ''}`" :symbol="result.symbol" :period="period" :bars="result.bars" :points="indicators?.points" :parameters="indicators?.parameters" :extra-points="indicators?.extras?.points" :extra-parameters="indicators?.extras?.parameters" @quick-alert="openQuickAlert" />
       <p v-else class="small-empty">暂无可用{{ title }}，请更换标的或稍后重试。</p>
       <p class="muted">仅用于观察。历史数据不是实时行情，不拼接当前报价。</p>
     </section>

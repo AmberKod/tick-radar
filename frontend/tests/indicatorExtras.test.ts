@@ -10,8 +10,9 @@ const chart = vi.hoisted(() => ({ series: [] as Series[], removeSeries: vi.fn() 
 const route = reactive<{ query: { symbol?: string } }>({ query: {} })
 vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ push: async (value: { query: { symbol?: string } }) => { route.query = value.query } }) }))
 vi.mock('lightweight-charts', () => ({
+  createSeriesMarkers: () => ({ setMarkers: vi.fn() }),
   CandlestickSeries: 'candlestick', HistogramSeries: 'histogram', LineSeries: 'line', ColorType: { Solid: 'solid' },
-  createChart: () => ({ addSeries: (kind: string, options: Record<string, unknown>, pane = 0) => { const series = { kind, pane, options, setData: vi.fn(), applyOptions: vi.fn(), createPriceLine: vi.fn() }; chart.series.push(series); return series }, removeSeries: chart.removeSeries, panes: () => [{ setStretchFactor: vi.fn() }, { setHeight: vi.fn(), setStretchFactor: vi.fn() }, { setHeight: vi.fn(), setStretchFactor: vi.fn() }], subscribeCrosshairMove: vi.fn(), timeScale: () => ({ fitContent: vi.fn() }), remove: vi.fn(), resize: vi.fn() }),
+  createChart: () => ({ addSeries: (kind: string, options: Record<string, unknown>, pane = 0) => { const series = { kind, pane, options, setData: vi.fn(), applyOptions: vi.fn(), createPriceLine: vi.fn() }; chart.series.push(series); return series }, removeSeries: chart.removeSeries, panes: () => [{ setStretchFactor: vi.fn() }, { setHeight: vi.fn(), setStretchFactor: vi.fn() }, { setHeight: vi.fn(), setStretchFactor: vi.fn() }], priceScale: () => ({ width: () => 60 }), subscribeCrosshairMove: vi.fn(), timeScale: () => ({ fitContent: vi.fn(), subscribeVisibleLogicalRangeChange: () => undefined, getVisibleLogicalRange: () => null }), remove: vi.fn(), resize: vi.fn() }),
 }))
 vi.mock('naive-ui', () => ({
   NButton: { props: ['disabled', 'attrType'], template: '<button :disabled="disabled" :type="attrType || \'button\'"><slot /></button>' },

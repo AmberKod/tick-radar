@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { CandlestickSeries, ColorType, HistogramSeries, LineSeries, createChart, type IChartApi, type ISeriesApi, type Time } from 'lightweight-charts'
+import { CandlestickSeries, ColorType, HistogramSeries, LineSeries, createChart, createSeriesMarkers, type IChartApi, type IPriceLine, type ISeriesApi, type ISeriesMarkersPluginApi, type SeriesMarker, type Time } from 'lightweight-charts'
 import type { HistoryBar, IndicatorExtraParameters, IndicatorExtraPoint, IndicatorParameters, IndicatorPoint, MinuteBar, MinuteIndicatorExtraPoint, MinuteIndicatorPoint } from '../types'
+import { detectDivergence, limitLines, sequentialCounts, volumeProfile, type Divergence, type LimitAnchorBar } from '../chart/indicators'
+import { layoutVolumeProfile, type VolumeBlock, type VolumeGuide } from '../chart/profileLayout'
+import ChartVolumeProfile from './ChartVolumeProfile.vue'
 type Bar = HistoryBar | MinuteBar
 type Point = IndicatorPoint | MinuteIndicatorPoint
 type ExtraPoint = IndicatorExtraPoint | MinuteIndicatorExtraPoint
-const props = withDefaults(defineProps<{ bars: Bar[]; points?: Point[]; parameters?: IndicatorParameters; extraPoints?: ExtraPoint[]; extraParameters?: IndicatorExtraParameters; period?: 'day' | 'm15' }>(), { period: 'day', points: undefined, parameters: undefined, extraPoints: undefined, extraParameters: undefined })
+const props = withDefaults(defineProps<{ bars: Bar[]; points?: Point[]; parameters?: IndicatorParameters; extraPoints?: ExtraPoint[]; extraParameters?: IndicatorExtraParameters; period?: 'day' | 'm15'; symbol?: string }>(), { period: 'day', points: undefined, parameters: undefined, extraPoints: undefined, extraParameters: undefined, symbol: '' })
 const emit = defineEmits<{ (e: 'quick-alert', price: string): void }>()
 function chartKey(value: Bar | Point | ExtraPoint): Time { return 'timestamp' in value ? Math.floor(Date.parse(value.timestamp) / 1000) as Time : value.date as Time }
 function shanghaiTime(value: number) {
@@ -21,6 +24,26 @@ const selectedExtra = computed(() => props.extraPoints?.find(point => selected.v
 const showMa = ref(true), showBoll = ref(true), showRawVolume = ref(false), active = ref<'macd' | 'kdj' | 'atr' | 'rsi'>('macd')
 const tabs = computed(() => props.extraPoints ? ['macd', 'kdj', 'atr', 'rsi'] as const : ['macd', 'kdj', 'atr'] as const)
 const indicatorKeys = computed(() => active.value === 'macd' ? ['dif', 'dea', 'macd'] as const : active.value === 'kdj' ? ['k', 'd', 'j'] as const : active.value === 'atr' ? ['atr'] as const : [] as const)
+
+// ---- K 线增强图层：九转、背离、成交量分布、A股涨跌停 ----
+// 全部基于当前已加载的 K 线在本地计算，不额外请求行情，也不改写任何原始 OHLCV。
+const showNine = ref(true)
+const showDivergence = ref(false)
+const showVolumeProfile = ref(false)
+const showLimit = ref(true)
+const closes = computed(() => props.bars.map(bar => Number(bar.close)))
+const nineCounts = computed(() => sequentialCounts(closes.value))
+const divergencePoints = computed(() => {
+  const points = props.points
+  if (!points?.length) return { bearish: [] as Divergence[], bullish: [] as Divergence[] }
+  // 用 DIF 判定：MACD 柱状正负切换过频，容易画出大量无效连线。
+  return detectDivergence(closes.value, points.map(point => (point.dif == null ? null : Number(point.dif))))
+})
+const divergenceCount = computed(() => divergencePoints.value.bearish.length + divergencePoints.value.bullish.length)
+const limitInfo = computed(() => (props.symbol ? limitLines(props.symbol, props.bars as LimitAnchorBar[], props.period) : null))
+const volumeBlocks = ref<VolumeBlock[]>([])
+const volumeGuides = ref<VolumeGuide[]>([])
+const priceAxisWidth = ref(60)
 
 // 本根涨跌幅与振幅（优先相对前一根收盘，无前一根时相对本根开盘），仅作读数辅助不改原值。
 const barMetrics = computed(() => {
@@ -49,6 +72,10 @@ let candlesSeries: ISeriesApi<'Candlestick'> | undefined
 let ma: ISeriesApi<'Line'> | undefined
 let indicatorSeries: ISeriesApi<'Line' | 'Histogram'>[] = []
 let bollSeries: ISeriesApi<'Line'>[] = []
+let nineMarkers: ISeriesMarkersPluginApi<Time> | undefined
+let divergenceSeries: ISeriesApi<'Line'>[] = []
+let limitPriceLines: IPriceLine[] = []
+let profileFrame = 0
 const height = props.points ? 580 : 480
 function groupDigits(value: string) { return value.replace(/\B(?=(\d{3})+(?!\d))/g, ',') }
 function volumeParts(value: string | number) {
@@ -99,9 +126,105 @@ function renderIndicator() {
   }
   sizePanes()
 }
+
+function renderNine() {
+  if (!nineMarkers) return
+  if (!showNine.value) { nineMarkers.setMarkers([]); return }
+  const { sell, buy } = nineCounts.value
+  const markers: SeriesMarker<Time>[] = []
+  props.bars.forEach((bar, index) => {
+    // 只标完成 9 根的计数：1–8 属于过程，全标会让图面变成数字墙。
+    if (sell[index] === 9) markers.push({ time: chartKey(bar), position: 'aboveBar', color: '#dc2626', shape: 'circle', text: '9' })
+    else if (buy[index] === 9) markers.push({ time: chartKey(bar), position: 'belowBar', color: '#15803d', shape: 'circle', text: '9' })
+  })
+  nineMarkers.setMarkers(markers)
+}
+
+function renderDivergence() {
+  if (!chart) return
+  for (const series of divergenceSeries) chart.removeSeries(series)
+  divergenceSeries = []
+  if (!showDivergence.value) return
+  const result = divergencePoints.value
+  const draw = (items: Divergence[], color: string) => {
+    for (const item of items) {
+      const from = props.bars[item.fromIndex]
+      const to = props.bars[item.toIndex]
+      if (!from || !to) continue
+      const series = chart!.addSeries(LineSeries, { color, lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }, 0)
+      series.setData([{ time: chartKey(from), value: item.fromPrice }, { time: chartKey(to), value: item.toPrice }])
+      divergenceSeries.push(series)
+    }
+  }
+  draw(result.bearish, '#dc2626')
+  draw(result.bullish, '#15803d')
+}
+
+function renderLimits() {
+  if (!candlesSeries) return
+  for (const line of limitPriceLines) candlesSeries.removePriceLine(line)
+  limitPriceLines = []
+  const info = limitInfo.value
+  if (!showLimit.value || !info) return
+  limitPriceLines.push(
+    candlesSeries.createPriceLine({ price: info.up, color: '#dc2626', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: `涨停 ${info.percent}%` }),
+    candlesSeries.createPriceLine({ price: info.prevClose, color: '#94a3b8', lineWidth: 1, lineStyle: 3, axisLabelVisible: true, title: '昨收' }),
+    candlesSeries.createPriceLine({ price: info.down, color: '#15803d', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: `跌停 ${info.percent}%` }),
+  )
+}
+
+function refreshVolumeProfile() {
+  if (!showVolumeProfile.value || !chart || !candlesSeries) {
+    volumeBlocks.value = []
+    volumeGuides.value = []
+    return
+  }
+  const lastIndex = props.bars.length - 1
+  const range = chart.timeScale().getVisibleLogicalRange()
+  let from = range ? Math.max(0, Math.floor(range.from)) : 0
+  let to = range ? Math.min(lastIndex, Math.ceil(range.to)) : lastIndex
+  if (to < from) { from = 0; to = lastIndex }
+  // 极端缩放时限制样本量，保证拖动仍然流畅。
+  if (to - from > 400) from = to - 400
+  const slice = props.bars.slice(from, to + 1).map(bar => ({
+    open: Number(bar.open), high: Number(bar.high), low: Number(bar.low), close: Number(bar.close), volume: Number(bar.volume),
+  }))
+  const profile = volumeProfile(slice, 24)
+  if (!profile) {
+    volumeBlocks.value = []
+    volumeGuides.value = []
+    return
+  }
+  const layout = layoutVolumeProfile(profile, price => {
+    const coordinate = candlesSeries!.priceToCoordinate(price)
+    return coordinate == null || !Number.isFinite(coordinate) ? null : coordinate
+  })
+  volumeBlocks.value = layout.blocks
+  volumeGuides.value = layout.guides
+  priceAxisWidth.value = chart.priceScale('right').width()
+}
+
+function scheduleVolumeProfile() {
+  if (profileFrame) cancelAnimationFrame(profileFrame)
+  profileFrame = requestAnimationFrame(() => {
+    profileFrame = 0
+    refreshVolumeProfile()
+  })
+}
+
 watch(active, renderIndicator)
 watch(showMa, value => ma?.applyOptions({ visible: value }))
 watch(showBoll, value => bollSeries.forEach(series => series.applyOptions({ visible: value })))
+watch(showNine, renderNine)
+watch(showDivergence, renderDivergence)
+watch(showLimit, renderLimits)
+watch(showVolumeProfile, () => {
+  if (showVolumeProfile.value) scheduleVolumeProfile()
+  else {
+    volumeBlocks.value = []
+    volumeGuides.value = []
+  }
+})
 onMounted(() => {
   if (!container.value) return
   chart = createChart(container.value, {
@@ -118,6 +241,7 @@ onMounted(() => {
   })
   const candles = chart.addSeries(CandlestickSeries, { upColor: '#dc2626', downColor: '#15803d', wickUpColor: '#dc2626', wickDownColor: '#15803d', borderVisible: false })
   candlesSeries = candles
+  nineMarkers = createSeriesMarkers(candles, [])
   const volume = chart.addSeries(HistogramSeries, { priceFormat: { type: 'custom', minMove: 1, formatter: compactVolume } }, 1)
   candles.setData(props.bars.map(bar => ({ time: chartKey(bar), open: Number(bar.open), high: Number(bar.high), low: Number(bar.low), close: Number(bar.close) })))
   volume.setData(props.bars.map(bar => ({ time: chartKey(bar), value: Number(bar.volume), color: Number(bar.close) >= Number(bar.open) ? 'rgba(220, 38, 38, 0.36)' : 'rgba(21, 128, 61, 0.36)' })))
@@ -134,6 +258,9 @@ onMounted(() => {
     }
     renderIndicator()
   }
+  renderNine()
+  renderDivergence()
+  renderLimits()
   const byDate = new Map(props.bars.map(bar => [chartKey(bar), bar]))
   chart.subscribeCrosshairMove(event => {
     const time = event.time
@@ -142,10 +269,24 @@ onMounted(() => {
   })
   sizePanes()
   chart.timeScale().fitContent()
-  observer = new ResizeObserver(() => { if (container.value) chart?.resize(container.value.clientWidth, height) })
+  observer = new ResizeObserver(() => {
+    if (!container.value) return
+    chart?.resize(container.value.clientWidth, height)
+    scheduleVolumeProfile()
+  })
   observer.observe(container.value)
+  chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleVolumeProfile)
+  refreshVolumeProfile()
 })
-onBeforeUnmount(() => { observer?.disconnect(); chart?.remove(); chart = undefined; candlesSeries = undefined })
+onBeforeUnmount(() => {
+  if (profileFrame) cancelAnimationFrame(profileFrame)
+  profileFrame = 0
+  observer?.disconnect()
+  chart?.remove()
+  chart = undefined
+  candlesSeries = undefined
+  nineMarkers = undefined
+})
 function fit() { chart?.timeScale().fitContent() }
 function triggerQuickAlert(price?: number | string | null) {
   const num = Number(price)
@@ -166,14 +307,22 @@ function handleCanvasDblClick(event: MouseEvent) {
 </script>
 <template>
   <div class="history-chart">
-    <div v-if="points" class="hc-top-bar">
+    <div v-if="bars.length" class="hc-top-bar">
       <p class="indicator-legend">
-        主图：MA {{ parameters?.ma_period }}<template v-if="extraPoints"> · BOLL {{ extraParameters?.boll_period }}/{{ extraParameters?.boll_multiplier }}</template> · 成交量 · 副图：{{ active.toUpperCase() }}
+        <template v-if="points">主图：MA {{ parameters?.ma_period }}<template v-if="extraPoints"> · BOLL {{ extraParameters?.boll_period }}/{{ extraParameters?.boll_multiplier }}</template> · 成交量 · 副图：{{ active.toUpperCase() }}</template>
+        <template v-else>仅 K 线与增强图层（未加载指标）</template>
       </p>
       <div class="indicator-layers">
-        <label class="hc-check"><input v-model="showMa" type="checkbox" /> MA {{ parameters?.ma_period }}</label>
-        <label v-if="extraPoints" class="hc-check"><input v-model="showBoll" type="checkbox" aria-label="显示 BOLL" /> BOLL {{ extraParameters?.boll_period }}</label>
-        <div class="hc-tabs" role="tablist" :aria-label="period === 'm15' ? '15分钟指标图层' : '日线指标图层'">
+        <template v-if="points">
+          <label class="hc-check"><input v-model="showMa" type="checkbox" /> MA {{ parameters?.ma_period }}</label>
+          <label v-if="extraPoints" class="hc-check"><input v-model="showBoll" type="checkbox" aria-label="显示 BOLL" /> BOLL {{ extraParameters?.boll_period }}</label>
+          <span class="hc-divider" aria-hidden="true" />
+        </template>
+        <label class="hc-check" title="收盘价与 4 根前收盘连续比较，完成 9 根时标记"><input v-model="showNine" type="checkbox" data-testid="layer-nine" /> 九转</label>
+        <label v-if="divergenceCount" class="hc-check" :title="`价格与 DIF 背离：顶 ${divergencePoints.bearish.length} 处 / 底 ${divergencePoints.bullish.length} 处`"><input v-model="showDivergence" type="checkbox" data-testid="layer-divergence" /> 背离 {{ divergenceCount }}</label>
+        <label class="hc-check" title="当前可见区间的成交量分布（70% 成交集中区）"><input v-model="showVolumeProfile" type="checkbox" data-testid="layer-vpvr" /> 量分布</label>
+        <label v-if="limitInfo" class="hc-check" :title="`以昨收 ${limitInfo.prevClose} 为锚，涨跌停 ±${limitInfo.percent}%；ST 股需人工核对`"><input v-model="showLimit" type="checkbox" data-testid="layer-limit" /> 涨跌停 {{ limitInfo.percent }}%</label>
+        <div v-if="points" class="hc-tabs" role="tablist" :aria-label="period === 'm15' ? '15分钟指标图层' : '日线指标图层'">
           <button v-for="tab in tabs" :key="tab" type="button" role="tab" :aria-selected="active === tab" @click="active = tab">{{ tab.toUpperCase() }}</button>
         </div>
       </div>
@@ -207,10 +356,12 @@ function handleCanvasDblClick(event: MouseEvent) {
 
     <div class="hc-canvas-frame">
       <div ref="container" class="chart-canvas" :style="{ height: `${height}px` }" :aria-label="period === 'm15' ? '历史15分钟与原始成交量图' : '历史日线与原始成交量图'" @dblclick="handleCanvasDblClick" />
+      <ChartVolumeProfile v-if="showVolumeProfile && volumeBlocks.length" :blocks="volumeBlocks" :guides="volumeGuides" :axis-width="priceAxisWidth" />
     </div>
 
     <div class="chart-caption">
       <span>红涨绿跌 · 支持缩放、拖拽、悬停读数与<strong>双击价格线设预警</strong> · 成交量可切完整数值</span>
+      <span v-if="showNine || showDivergence || showVolumeProfile || (showLimit && limitInfo)" class="hc-enhance-note">九转/背离/量分布/涨跌停均为观察辅助，不构成买卖建议</span>
       <button type="button" @click="fit">适应全部数据</button>
     </div>
     <p class="chart-notice"><a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView</a> · TradingView Lightweight Charts™ Copyright (с) 2025 TradingView, Inc. https://www.tradingview.com/</p>
@@ -222,6 +373,7 @@ function handleCanvasDblClick(event: MouseEvent) {
 .indicator-legend { font-size: 12px; color: #64748b; margin: 0; }
 .indicator-layers { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 0; }
 .hc-check { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: #334155; cursor: pointer; }
+.hc-divider { width: 1px; height: 14px; background: #e2e8f0; }
 .hc-tabs { display: inline-flex; padding: 2px; border-radius: 8px; background: #f1f5f9; gap: 2px; }
 .hc-tabs button { border: 0; background: transparent; padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; color: #475569; }
 .hc-tabs button[aria-selected='true'] { background: #ffffff; color: #2563eb; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08); }
@@ -242,9 +394,10 @@ function handleCanvasDblClick(event: MouseEvent) {
 .hc-ind-tag.rsi { background: #ccfbf1; color: #115e59; }
 .hc-ind-tag.boll { background: #f1f5f9; color: #475569; }
 
-.hc-canvas-frame { border: 1px solid #e4eaf3; border-radius: 12px; overflow: hidden; background: #ffffff; }
+.hc-canvas-frame { position: relative; border: 1px solid #e4eaf3; border-radius: 12px; overflow: hidden; background: #ffffff; }
 .chart-canvas { width: 100%; }
 .chart-caption { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; font-size: 12px; color: #64748b; padding: 4px 0; }
+.hc-enhance-note { font-size: 11px; color: #94a3b8; }
 .chart-notice { font-size: 11px; color: #94a3b8; overflow-wrap: anywhere; margin: 0; }
 button { cursor: pointer; padding: 5px 10px; background: #ffffff; border: 1px solid #d3deec; border-radius: 7px; color: #334155; font-size: 12px; font-weight: 500; }
 button:hover { background: #f8fafd; border-color: #94a3b8; }

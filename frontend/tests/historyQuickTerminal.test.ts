@@ -14,6 +14,7 @@ const searchSecuritiesMock = vi.fn()
 const createRuleMock = vi.fn()
 
 vi.mock('lightweight-charts', () => ({
+  createSeriesMarkers: () => ({ setMarkers: vi.fn() }),
   ColorType: { Solid: 'solid' },
   CandlestickSeries: 'Candlestick',
   HistogramSeries: 'Histogram',
@@ -27,8 +28,8 @@ vi.mock('lightweight-charts', () => ({
     }),
     removeSeries: vi.fn(),
     panes: () => [{ setStretchFactor: vi.fn(), setHeight: vi.fn() }, { setStretchFactor: vi.fn(), setHeight: vi.fn() }],
-    subscribeCrosshairMove: vi.fn(),
-    timeScale: () => ({ fitContent: vi.fn() }),
+    priceScale: () => ({ width: () => 60 }), subscribeCrosshairMove: vi.fn(),
+    timeScale: () => ({ fitContent: vi.fn(), subscribeVisibleLogicalRangeChange: () => undefined, getVisibleLogicalRange: () => null }),
     resize: vi.fn(),
     remove: vi.fn(),
   }),

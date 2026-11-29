@@ -11,8 +11,9 @@ const routing = vi.hoisted(() => ({ push: vi.fn() }))
 const route = reactive<{ query: { symbol?: string; indicators?: string } }>({ query: {} })
 vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => routing }))
 vi.mock('lightweight-charts', () => ({
+  createSeriesMarkers: () => ({ setMarkers: vi.fn() }),
   CandlestickSeries: 'candlestick', HistogramSeries: 'histogram', ColorType: { Solid: 'solid' },
-  createChart: () => ({ addSeries: () => ({ setData: chart.setData }), panes: () => [{ setStretchFactor: vi.fn() }, { setHeight: vi.fn(), setStretchFactor: vi.fn() }], subscribeCrosshairMove: chart.hover, timeScale: () => ({ fitContent: chart.fitContent }), remove: chart.remove, resize: chart.resize }),
+  createChart: () => ({ addSeries: () => ({ setData: chart.setData }), panes: () => [{ setStretchFactor: vi.fn() }, { setHeight: vi.fn(), setStretchFactor: vi.fn() }], priceScale: () => ({ width: () => 60 }), subscribeCrosshairMove: chart.hover, timeScale: () => ({ fitContent: chart.fitContent, subscribeVisibleLogicalRangeChange: () => undefined, getVisibleLogicalRange: () => null }), remove: chart.remove, resize: chart.resize }),
 }))
 vi.mock('naive-ui', () => ({
   NButton: { props: ['disabled', 'attrType'], template: '<button :disabled="disabled" :type="attrType || \'button\'"><slot /></button>' },
