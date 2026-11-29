@@ -1,15 +1,67 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { NButton, NIcon } from 'naive-ui'
-import { Radar, RefreshCw, ChevronRight } from 'lucide-vue-next'
+import { Radar, RefreshCw, ChevronRight, Volume2, VolumeX, Bell } from 'lucide-vue-next'
 import { navGroups, workspaceModules } from '../router/modules'
 import { useSystemStore } from '../../modules/system/stores/system'
 import { LoginScreen, useAuthStore } from '../../modules/auth'
+import { getInbox } from '../../modules/notifications/api'
+import { isAlertSoundEnabled, playAlertChime, setAlertSoundEnabled } from '../../shared/utils/alertSound'
 
 const auth = useAuthStore()
 const route = useRoute()
 const system = useSystemStore()
+
+const soundEnabled = ref(isAlertSoundEnabled())
+const unreadCount = ref(0)
+const latestToast = ref<{ id: string; title: string; body: string } | null>(null)
+let lastKnownLatestId = ''
+let pollTimer: number | undefined
+let toastTimer: number | undefined
+
+function toggleSound() {
+  soundEnabled.value = !soundEnabled.value
+  setAlertSoundEnabled(soundEnabled.value)
+  if (soundEnabled.value) playAlertChime()
+}
+
+function dismissToast() {
+  latestToast.value = null
+  if (toastTimer) { window.clearTimeout(toastTimer); toastTimer = undefined }
+}
+
+async function pollInbox(initial = false) {
+  if (!auth.authenticated) return
+  try {
+    const page = await getInbox(1, true)
+    unreadCount.value = page.total
+    const head = page.items[0]
+    if (!head) return
+    if (!initial && lastKnownLatestId && head.id !== lastKnownLatestId) {
+      latestToast.value = { id: head.id, title: head.title, body: head.body }
+      if (soundEnabled.value) playAlertChime()
+      if (toastTimer) window.clearTimeout(toastTimer)
+      toastTimer = window.setTimeout(() => { latestToast.value = null }, 8000)
+    }
+    lastKnownLatestId = head.id
+  } catch {
+    // 后台静默轮询失败不影响主视图
+  }
+}
+
+function startPolling() {
+  stopPolling()
+  void pollInbox(true)
+  pollTimer = window.setInterval(() => { void pollInbox(false) }, 15_000)
+}
+
+function stopPolling() {
+  if (pollTimer) { window.clearInterval(pollTimer); pollTimer = undefined }
+  dismissToast()
+  unreadCount.value = 0
+  lastKnownLatestId = ''
+}
 
 const groupedNav = computed(() =>
   navGroups
@@ -23,14 +75,19 @@ const groupedNav = computed(() =>
 watch(
   () => auth.authenticated,
   loggedIn => {
-    if (loggedIn) void system.refresh()
-    else system.clear()
+    if (loggedIn) {
+      void system.refresh()
+      startPolling()
+    } else {
+      system.clear()
+      stopPolling()
+    }
   },
   { immediate: true },
 )
 
 onMounted(() => { void auth.restore() })
-onUnmounted(() => system.cancel())
+onUnmounted(() => { system.cancel(); stopPolling() })
 </script>
 
 <template>
@@ -78,6 +135,20 @@ onUnmounted(() => system.cancel())
             <strong>{{ route.meta.title }}</strong>
           </div>
           <div class="topbar-actions">
+            <RouterLink to="/alerts" class="inbox-badge-btn" :title="`站内未读预警通知：${unreadCount} 条`" data-testid="topbar-inbox-badge">
+              <NIcon :component="Bell" size="15" />
+              <span v-if="unreadCount > 0" class="inbox-count">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
+            </RouterLink>
+            <button
+              type="button"
+              class="sound-toggle-btn"
+              :aria-pressed="soundEnabled"
+              :title="soundEnabled ? '预警提示音已开启（点击静音）' : '预警提示音已静音（点击开启）'"
+              data-testid="topbar-sound-toggle"
+              @click="toggleSound"
+            >
+              <NIcon :component="soundEnabled ? Volume2 : VolumeX" size="15" />
+            </button>
             <span v-if="auth.username" class="auth-user-badge" data-testid="auth-user-badge">已登录：{{ auth.username }}</span>
             <span class="connection">
               <span class="status-dot" :class="system.loading ? 'amber' : system.connected ? 'green' : 'gray'"></span>
@@ -97,9 +168,26 @@ onUnmounted(() => system.cancel())
         </footer>
       </div>
     </div>
+    <aside v-if="latestToast" class="alert-live-toast" role="status" data-testid="alert-live-toast">
+      <div class="alt-head">
+        <strong>{{ latestToast.title }}</strong>
+        <button type="button" aria-label="关闭通知弹窗" @click="dismissToast">×</button>
+      </div>
+      <p>{{ latestToast.body }}</p>
+      <RouterLink to="/alerts" @click="dismissToast">前往预警与通知 →</RouterLink>
+    </aside>
   </div>
 </template>
 
 <style scoped>
 .app-root { min-height: 100dvh; }
+.inbox-badge-btn, .sound-toggle-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 8px; border: 1px solid #d9e2ef; background: #fff; color: #334155; cursor: pointer; text-decoration: none; }
+.inbox-badge-btn:hover, .sound-toggle-btn:hover { border-color: #2563eb; color: #2563eb; }
+.inbox-count { position: absolute; top: -5px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: #dc2626; color: #fff; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.alert-live-toast { position: fixed; right: 20px; bottom: 20px; z-index: 1300; width: min(360px, calc(100vw - 32px)); background: #fff; border: 1px solid #bfdbfe; border-left: 4px solid #2563eb; border-radius: 10px; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16); padding: 12px 14px; display: grid; gap: 6px; font-size: 12px; color: #334155; }
+.alt-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.alt-head strong { color: #0f172a; font-size: 13px; }
+.alt-head button { border: 0; background: transparent; color: #64748b; font-size: 16px; cursor: pointer; }
+.alert-live-toast p { margin: 0; line-height: 1.5; }
+.alert-live-toast a { color: #2563eb; font-weight: 600; text-decoration: none; }
 </style>

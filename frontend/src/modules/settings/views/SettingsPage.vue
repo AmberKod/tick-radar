@@ -2,8 +2,10 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { NAlert, NButton, NIcon } from 'naive-ui'
-import { RefreshCw, Send, ShieldCheck, BellRing, Cpu, ArrowUpRight } from 'lucide-vue-next'
+import { RefreshCw, Send, ShieldCheck, BellRing, Cpu, ArrowUpRight, Radio } from 'lucide-vue-next'
 import { getChannels, testNotification } from '../../notifications/api'
+import { getSourcesHealth } from '../../market/api'
+import type { SourceHealthItem } from '../../market/types'
 import { channelLabels } from '../../notifications/composables/useNotifications'
 import type { NotificationChannels } from '../../notifications/types'
 import { useSystemStore } from '../../system/stores/system'
@@ -15,6 +17,7 @@ const system = useSystemStore()
 const auth = useAuthStore()
 
 const channels = ref<NotificationChannels | null>(null)
+const sources = ref<SourceHealthItem[]>([])
 const loading = ref(false)
 const testing = ref(false)
 const notice = ref('')
@@ -45,6 +48,13 @@ const configuredExternalCount = computed(() =>
   (channels.value?.items || []).filter(item => item.channel !== 'IN_APP' && item.configured).length,
 )
 
+function sourcePill(item: SourceHealthItem) {
+  if (!item.enabled) return { cls: 'neutral', text: '未启用' }
+  if (item.circuit_status === 'open') return { cls: 'up', text: `熔断冷却 ${item.cooldown_remaining_seconds}s` }
+  if (item.circuit_status === 'half_open') return { cls: 'warn', text: '半开试探' }
+  return { cls: 'down', text: '正常' }
+}
+
 async function refresh() {
   const current = ++revision
   controller?.abort()
@@ -53,12 +63,14 @@ async function refresh() {
   loading.value = true
   error.value = ''
   try {
-    const [ch] = await Promise.all([
+    const [ch, src] = await Promise.all([
       getChannels({ signal: request.signal }),
+      getSourcesHealth({ signal: request.signal }).catch(() => null),
       system.refresh(),
     ])
     if (request.signal.aborted || current !== revision) return
     channels.value = ch
+    if (src) sources.value = src.sources
   } catch (cause) {
     if (request.signal.aborted || current !== revision) return
     error.value = errorMessage(cause)
@@ -180,6 +192,36 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
         </div>
       </section>
     </div>
+
+    <!-- 行情数据源与熔断健康总览 -->
+    <section class="panel business-panel set-card" data-testid="settings-sources-health">
+      <header class="set-card-head">
+        <div class="set-title-row">
+          <NIcon :component="Radio" size="18" class="set-icon" />
+          <div>
+            <h2>行情数据源与熔断健康</h2>
+            <p class="set-sub">多源路由、独立代理隔离与连续失败自动熔断冷却状态</p>
+          </div>
+        </div>
+        <span class="tr-pill brand">{{ sources.filter(item => item.enabled).length }} / {{ sources.length }} 已启用</span>
+      </header>
+
+      <div v-if="sources.length" class="task-grid">
+        <article v-for="item in sources" :key="item.name" class="task-card">
+          <div class="task-top">
+            <strong>{{ item.label }}</strong>
+            <span class="tr-pill" :class="sourcePill(item).cls">{{ sourcePill(item).text }}</span>
+          </div>
+          <p>{{ item.note }}</p>
+          <small>
+            市场：{{ item.markets.join(' / ') }} · 通道：{{ item.transport }}
+            <template v-if="item.proxy_configured"> · 独立代理</template>
+            <template v-if="item.last_error_code"> · 最近错误：{{ item.last_error_code }}</template>
+          </small>
+        </article>
+      </div>
+      <p v-else class="set-muted">正在读取行情数据源状态…</p>
+    </section>
 
     <!-- 后台任务与采集运行配置 -->
     <section class="panel business-panel set-card">

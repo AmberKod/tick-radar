@@ -1,5 +1,5 @@
 import { apiGet, apiPost, type RequestOptions } from '../../../shared/api/client'
-import type { MinuteHistoryResponse, MinuteIndicatorsResponse, DailyIndicatorsResponse, IndicatorExtraParameters, IndicatorParameters, Group, HistoryAdjustment, HistoryResponse, Item, MarketCalendarStatuses, QuoteDTO, QuoteList, SecurityFromQuote, SecurityFromQuoteInput } from '../types'
+import type { MinuteHistoryResponse, MinuteIndicatorsResponse, DailyIndicatorsResponse, IndicatorExtraParameters, IndicatorParameters, Group, HistoryAdjustment, HistoryResponse, Item, MarketCalendarStatuses, QuoteDTO, QuoteList, SecurityFromQuote, SecurityFromQuoteInput, SourcesHealthResponse } from '../types'
 export const getHistory = (symbol: string, limit: number, adjustment: HistoryAdjustment, options?: RequestOptions) => apiGet<HistoryResponse>(`/market/history?${new URLSearchParams({ symbol, limit: String(limit), adjustment })}`, { timeoutMs: 15_000, ...options })
 // extras 省略时请求体与原先完全一致，后端不计算 RSI/BOLL。
 export const getIndicators = (symbol: string, limit: number, adjustment: HistoryAdjustment, parameters: IndicatorParameters, options?: RequestOptions, extras?: IndicatorExtraParameters | null) => apiPost<DailyIndicatorsResponse>('/indicators/daily', { symbol, limit, adjustment, parameters, ...(extras ? { extras } : {}) }, { timeoutMs: 15_000, ...options })
@@ -9,6 +9,7 @@ export const getCalendarStatuses = (options?: RequestOptions) => apiGet<MarketCa
 export const getQuote = (symbol: string, options?: RequestOptions) => apiGet<QuoteDTO>(`/market/quote?${new URLSearchParams({ symbol })}`, options)
 export const getQuotes = (symbols: string[], options?: RequestOptions) => apiGet<QuoteList>(`/market/quotes?${new URLSearchParams({ symbols: symbols.join(',') })}`, options)
 export const refreshQuotes = (symbols: string[]) => apiPost<QuoteList>('/market/refresh', { symbols })
+export const getSourcesHealth = (options?: RequestOptions) => apiGet<SourcesHealthResponse>('/market/sources/health', options)
 export const getGroups = (options?: RequestOptions) => apiGet<{ groups: Group[] }>('/watchlist-groups', options)
 export const getItems = (groupId: string, options?: RequestOptions) => apiGet<{ items: Item[] }>(`/watchlists?${new URLSearchParams({ group_id: groupId })}`, options)
 export const createGroup = (name: string) => apiPost<Group>('/watchlist-groups', { name })

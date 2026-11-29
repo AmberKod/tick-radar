@@ -22,6 +22,8 @@ export const marketStateLabels: Record<MarketState, string> = {
 }
 export type Currency = QuoteDTO['currency']
 export type QuoteList = components['schemas']['QuotesResponse']
+export type SourceHealthItem = components['schemas']['SourceHealthItem']
+export type SourcesHealthResponse = components['schemas']['SourcesHealthResponse']
 export type SecurityFromQuoteInput = components['schemas']['SecurityFromQuote']
 export type SecurityFromQuote = components['schemas']['SecurityDTO']
 export interface Group { id: string; name: string; position: number }
