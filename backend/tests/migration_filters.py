@@ -10,6 +10,9 @@ def later_alert_object(obj, name, kind):
     if kind == "column":
         if (table, name) in {
             ("t_alert_rule", "account_id"),
+            ("t_alert_rule", "quiet_start"),
+            ("t_alert_rule", "quiet_end"),
+            ("t_alert_rule", "rule_config"),
             ("t_alert_log", "position"),
             ("t_security", "asset_class"),
             ("t_security", "venue_symbol"),

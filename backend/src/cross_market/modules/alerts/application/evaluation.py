@@ -3,7 +3,17 @@ import json
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation, localcontext
 
-from cross_market.modules.alerts.domain.engine import Rule, Sample, evaluate
+from cross_market.modules.alerts.domain.engine import (
+    SIGNAL_RULE_TYPES,
+    Rule,
+    Sample,
+    evaluate,
+)
+from cross_market.modules.alerts.domain.smart_engine import (
+    IndicatorSnapshot,
+    eval_composite,
+    eval_indicator_signal,
+)
 from cross_market.modules.alerts.infrastructure import repository as repo
 from cross_market.modules.alerts.infrastructure.models import AlertEvent
 from cross_market.modules.exchange_quotes.application.schemas import ExchangeQuoteDTO
@@ -22,6 +32,8 @@ def domain_rule(row):
         row.cooldown_seconds,
         row.enabled,
         row.mode,
+        quiet_start=getattr(row, "quiet_start", None),
+        quiet_end=getattr(row, "quiet_end", None),
     )
 
 
@@ -149,17 +161,133 @@ def sample_for(
     return Sample(value, hashlib.sha256(canonical.encode()).hexdigest(), received), ""
 
 
-def evaluate_quote(
-    row, state, quote, security, now, position=None, *, exchange_stale_seconds: int = 180
-):
-    sample, reason = sample_for(
-        quote,
-        security,
-        row.rule_type,
-        now,
-        position,
-        exchange_stale_seconds=exchange_stale_seconds,
+def _smart_sample_for(
+    row,
+    quote,
+    security,
+    now: datetime,
+    indicator_snap: IndicatorSnapshot | None,
+) -> tuple[Sample | None, str]:
+    """为 INDICATOR_SIGNAL / COMPOSITE 构造布尔化 Sample（1 满足 / 0 不满足）。"""
+    if getattr(security, "status", "ACTIVE") != "ACTIVE":
+        return None, "证券已停用"
+    if getattr(security, "asset_class", "EQUITY") != "EQUITY":
+        return None, "加密平台标的不支持技术指标或复合观察规则"
+    config = getattr(row, "rule_config", None)
+    if not isinstance(config, dict):
+        return None, "智能规则配置缺失"
+
+    price: Decimal | None = None
+    day_change_pct: Decimal | None = None
+    quote_key: list[object] = []
+    received = now
+    if quote is not None and not isinstance(quote, ExchangeQuoteDTO):
+        if (
+            quote.symbol == security.symbol
+            and not quote.error
+            and quote.quality_status in {"UNKNOWN", "MARKET_CLOSED"}
+            and quote.received_at is not None
+            and quote.received_at.utcoffset() is not None
+        ):
+            rec = quote.received_at.astimezone(UTC)
+            if 0 <= (now - rec).total_seconds() <= 180:
+                try:
+                    p = Decimal(quote.price or "NaN")
+                    if p.is_finite() and p > 0:
+                        price = p
+                        received = rec
+                        quote_key = [quote.source, quote.source_time_raw, quote.price]
+                        prev = Decimal(quote.prev_close or "NaN")
+                        if prev.is_finite() and prev > 0:
+                            with localcontext() as context:
+                                context.prec = 80
+                                day_change_pct = ((p - prev) / prev * 100).quantize(
+                                    Decimal("0.00000001"), rounding=ROUND_HALF_EVEN
+                                )
+                except (InvalidOperation, ValueError, OverflowError):
+                    pass
+
+    if row.rule_type == "INDICATOR_SIGNAL":
+        signal = str(config.get("signal") or "")
+        level_raw = config.get("level")
+        level = Decimal(level_raw) if isinstance(level_raw, str) else None
+        hit, reading, detail = eval_indicator_signal(signal, indicator_snap, level=level)
+        if hit is None:
+            return None, detail
+        key_parts = [
+            security.symbol,
+            row.rule_type,
+            signal,
+            indicator_snap.bar_key if indicator_snap else None,
+            "1" if hit else "0",
+        ]
+        canonical = json.dumps(key_parts, ensure_ascii=False, separators=(",", ":"))
+        return (
+            Sample(
+                Decimal("1") if hit else Decimal("0"),
+                hashlib.sha256(canonical.encode()).hexdigest(),
+                received,
+                display_value=reading or ("满足" if hit else "未满足"),
+                detail=detail,
+            ),
+            "",
+        )
+
+    # COMPOSITE
+    operator = str(config.get("operator") or "")
+    conditions = config.get("conditions") or []
+    hit, reading, detail = eval_composite(
+        operator,
+        conditions,
+        price=price,
+        day_change_pct=day_change_pct,
+        indicator_snap=indicator_snap,
     )
+    if hit is None:
+        return None, detail
+    key_parts = [
+        security.symbol,
+        row.rule_type,
+        operator,
+        indicator_snap.bar_key if indicator_snap else None,
+        quote_key,
+        "1" if hit else "0",
+    ]
+    canonical = json.dumps(key_parts, ensure_ascii=False, separators=(",", ":"))
+    return (
+        Sample(
+            Decimal("1") if hit else Decimal("0"),
+            hashlib.sha256(canonical.encode()).hexdigest(),
+            received,
+            display_value=reading or ("满足" if hit else "未满足"),
+            detail=detail,
+        ),
+        "",
+    )
+
+
+def evaluate_quote(
+    row,
+    state,
+    quote,
+    security,
+    now,
+    position=None,
+    *,
+    exchange_stale_seconds: int = 180,
+    indicator_snap: IndicatorSnapshot | None = None,
+):
+    if row.rule_type in SIGNAL_RULE_TYPES:
+        sample, reason = _smart_sample_for(row, quote, security, now, indicator_snap)
+    else:
+        sample, reason = sample_for(
+            quote,
+            security,
+            row.rule_type,
+            now,
+            position,
+            exchange_stale_seconds=exchange_stale_seconds,
+        )
     return evaluate(domain_rule(row), state, sample, now, reason)
 
 
@@ -175,6 +303,7 @@ async def evaluate_rules(
     now: datetime,
     *,
     exchange_stale_seconds: int = 180,
+    indicator_snapshots: dict[str, IndicatorSnapshot | None] | None = None,
 ) -> dict:
     if now.tzinfo is None or now.utcoffset() is None:
         raise ValueError("now 必须带时区")
@@ -189,6 +318,7 @@ async def evaluate_rules(
             repo.utc(prior.received_at) or datetime.min.replace(tzinfo=UTC)
         ):
             by_symbol[quote.symbol] = quote
+    snapshots = indicator_snapshots or {}
     counts = {"evaluated": 0, "triggered": 0, "skipped": 0}
     for target in targets:
         try:
@@ -215,6 +345,7 @@ async def evaluate_rules(
             now,
             position,
             exchange_stale_seconds=exchange_stale_seconds,
+            indicator_snap=snapshots.get(row.id),
         )
         counts["evaluated"] += 1
         if not result.eligible:
@@ -226,6 +357,19 @@ async def evaluate_rules(
             from cross_market.modules.notifications.application.service import enqueue
 
             snapshot = await serialize_rule(session, row, security=security)
+            quote_payload = (
+                quote.model_dump(mode="json")
+                if quote is not None
+                else {
+                    "symbol": security.symbol,
+                    "market": security.market,
+                    "currency": security.currency,
+                    "source": "tencent_public",
+                    "provider_symbol": security.symbol,
+                    "quality_status": "UNKNOWN",
+                    "observation_only": True,
+                }
+            )
             event = AlertEvent(
                 rule_id=row.id,
                 rule_version=row.version,
@@ -240,7 +384,7 @@ async def evaluate_rules(
                 reason=result.state.evaluation_reason,
                 sample_key=result.state.last_sample_key,
                 rule_snapshot=snapshot.model_dump(mode="json"),
-                quote=quote.model_dump(mode="json"),
+                quote=quote_payload,
                 position=position_snapshot(row.account_id, position),
                 created_at=now,
             )

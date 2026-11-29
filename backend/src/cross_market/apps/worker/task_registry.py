@@ -21,6 +21,8 @@ def registered_tasks(
     quote_service=None,
     exchange_list_targets=None,
     exchange_quote_service=None,
+    indicator_service=None,
+    minute_indicator_service=None,
     settings=None,
     calendar=None,
     channel_sender=None,
@@ -86,6 +88,8 @@ def registered_tasks(
                 session_factory=session_factory,
                 quote_service=quote_service,
                 exchange_quote_service=exchange_quote_service,
+                indicator_service=indicator_service,
+                minute_indicator_service=minute_indicator_service,
             )
         )
     tasks.append(partial(notification_dispatcher, session_factory=session_factory))

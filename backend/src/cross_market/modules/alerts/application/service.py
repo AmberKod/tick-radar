@@ -13,6 +13,10 @@ from cross_market.modules.alerts.application.schemas import (
     AlertRuleResponse,
     AlertStateResponse,
 )
+from cross_market.modules.alerts.application.smart_indicators import (
+    fetch_indicator_snapshot,
+    rule_needs_indicators,
+)
 from cross_market.modules.alerts.domain.engine import State, clear_baseline
 from cross_market.modules.alerts.infrastructure import repository as repo
 from cross_market.modules.alerts.infrastructure.models import AlertRule, AlertRuleState
@@ -164,7 +168,32 @@ async def reset_rule(session, rule_id, version):
     return await serialize_rule(session, row)
 
 
-async def preview_rule(session, rule_id, quote_service, exchange_quote_service=None):
+async def list_indicator_targets(session, limit: int = 200) -> list[tuple[str, str, str, dict]]:
+    """列出启用中且需要拉取指标数据的规则清单：(rule_id, symbol, rule_type, rule_config)。"""
+    rows = await repo.rules(session, active=True, limit=limit)
+    needed = [row for row in rows if rule_needs_indicators(row.rule_type, row.rule_config)]
+    if not needed:
+        return []
+    securities = await get_securities(session, [row.security_id for row in needed])
+    result: list[tuple[str, str, str, dict]] = []
+    for row in needed:
+        sec = securities.get(row.security_id)
+        if sec is None or getattr(sec, "asset_class", "EQUITY") != "EQUITY":
+            continue
+        if isinstance(row.rule_config, dict):
+            result.append((row.id, sec.symbol, row.rule_type, row.rule_config))
+    return result
+
+
+async def preview_rule(
+    session,
+    rule_id,
+    quote_service,
+    exchange_quote_service=None,
+    *,
+    indicator_service=None,
+    minute_indicator_service=None,
+):
     row = await repo.rule(session, rule_id)
     stored = await repo.state(session, rule_id)
     before = repo.state_value(stored)
@@ -185,11 +214,31 @@ async def preview_rule(session, rule_id, quote_service, exchange_quote_service=N
     except Exception:
         # 缓存故障只模拟中断基线，不写入状态，也不回退到网络取价。
         pass
+    indicator_snap = None
+    if (
+        not is_cx
+        and rule_needs_indicators(row.rule_type, row.rule_config)
+        and isinstance(row.rule_config, dict)
+    ):
+        indicator_snap = await fetch_indicator_snapshot(
+            security.symbol,
+            row.rule_type,
+            row.rule_config,
+            indicator_service=indicator_service,
+            minute_indicator_service=minute_indicator_service,
+        )
     now = datetime.now(UTC)
     position = await rule_position(session, row)
     stale_seconds = getattr(exchange_quote_service, "stale_seconds", 180)
     result = evaluate_quote(
-        row, before, quote, security, now, position, exchange_stale_seconds=stale_seconds
+        row,
+        before,
+        quote,
+        security,
+        now,
+        position,
+        exchange_stale_seconds=stale_seconds,
+        indicator_snap=indicator_snap,
     )
     return AlertPreviewResponse(
         rule_id=row.id,

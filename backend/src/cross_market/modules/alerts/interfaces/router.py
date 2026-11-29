@@ -64,6 +64,8 @@ async def preview_rule(rule_id: EntityId, request: Request, session: Session):
         rule_id,
         request.app.state.quote_service,
         getattr(request.app.state, "exchange_quote_service", None),
+        indicator_service=getattr(request.app.state, "indicator_service", None),
+        minute_indicator_service=getattr(request.app.state, "minute_indicator_service", None),
     )
 
 

@@ -72,6 +72,10 @@ async def run() -> int:
     try:
         calendar = CalendarService(settings.calendar_closed_dates)
         await calendar.warmup()
+        from cross_market.modules.indicators.application.minute import MinuteIndicatorService
+        from cross_market.modules.indicators.application.service import IndicatorService
+        from cross_market.modules.market_data.application.history import HistoryService
+        from cross_market.modules.market_data.application.minute import MinuteHistoryService
         from cross_market.modules.market_data.application.service import QuoteService
 
         engine = create_engine(settings)
@@ -91,6 +95,17 @@ async def run() -> int:
                     proxy=finnhub_proxy or None,
                 )
             )
+        alpaca_client = None
+        if getattr(settings, "alpaca_enabled", False):
+            alpaca_proxy = settings.alpaca_proxy_url.get_secret_value()
+            alpaca_client = await resources.enter_async_context(
+                httpx.AsyncClient(
+                    timeout=httpx.Timeout(12, connect=4),
+                    follow_redirects=False,
+                    trust_env=False,
+                    proxy=alpaca_proxy or None,
+                )
+            )
         # CX 专用 HTTP client：仅本观察域使用代理，腾讯/新浪主备链路始终直连。
         exchange_proxy = settings.exchange_quote_proxy_url.get_secret_value()
         exchange_client = await resources.enter_async_context(
@@ -100,6 +115,12 @@ async def run() -> int:
                 proxy=exchange_proxy or None,
             )
         )
+        history_service = HistoryService(client, settings)
+        indicator_service = IndicatorService(history_service)
+        minute_history_service = MinuteHistoryService(
+            client, settings, alpaca_client=alpaca_client
+        )
+        minute_indicator_service = MinuteIndicatorService(minute_history_service)
         channel_sender = None
         if settings.notification_channels:
             from cross_market.modules.notifications.infrastructure.channels import ChannelSender
@@ -119,6 +140,8 @@ async def run() -> int:
             exchange_quote_service=ExchangeQuoteService(
                 client=exchange_client, redis=redis, settings=settings
             ),
+            indicator_service=indicator_service,
+            minute_indicator_service=minute_indicator_service,
             settings=settings,
             calendar=calendar,
             channel_sender=channel_sender,

@@ -31,6 +31,11 @@ class AlertRule(Base):
     threshold: Mapped[str] = mapped_column(String(34))
     reset_threshold: Mapped[str] = mapped_column(String(34))
     cooldown_seconds: Mapped[int] = mapped_column(Integer, default=300)
+    # 可选北京时间静默时段（HH:MM），支持跨夜如 23:00–08:30。
+    quiet_start: Mapped[str | None] = mapped_column(String(5), default=None)
+    quiet_end: Mapped[str | None] = mapped_column(String(5), default=None)
+    # 供 INDICATOR_SIGNAL / COMPOSITE 使用的结构化规则配置；基础规则保持 NULL。
+    rule_config: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), default=None)
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
     version: Mapped[int] = mapped_column(Integer, default=1)

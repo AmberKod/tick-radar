@@ -19,15 +19,32 @@ async def require_owner(runtime):
 
 
 async def evaluate_once(
-    runtime, *, session_factory, quote_service=None, exchange_quote_service=None
+    runtime,
+    *,
+    session_factory,
+    quote_service=None,
+    exchange_quote_service=None,
+    indicator_service=None,
+    minute_indicator_service=None,
 ):
+    import sys
+
     from cross_market.modules.alerts.application.evaluation import evaluate_rules
     from cross_market.modules.alerts.application.service import list_quote_targets
+    from cross_market.modules.alerts.application.smart_indicators import fetch_indicator_snapshot
+
+    service_mod = sys.modules.get("cross_market.modules.alerts.application.service")
+    list_indicator_targets = getattr(service_mod, "list_indicator_targets", None)
 
     async with session_factory() as session:
         async with session.begin():
             await require_owner(runtime)
             symbols = await list_quote_targets(session, limit=200)
+            indicator_targets = (
+                await list_indicator_targets(session, limit=200)
+                if list_indicator_targets is not None
+                else []
+            )
             await require_owner(runtime)
     # 快照等待期间不持有数据库事务，也不调用供应商；按 CX 前缀分流读取独立缓存键空间。
     symbols = list(dict.fromkeys(symbols))[:200]
@@ -42,16 +59,31 @@ async def evaluate_once(
         for start in range(0, len(cx_symbols), 50):
             response = await exchange_quote_service.snapshot(cx_symbols[start : start + 50])
             quotes.extend(response.quotes)
+    # 在事务外按规则拉取并按 (symbol, timeframe, params) 复用指标快照。
+    indicator_snapshots = {}
+    if indicator_targets and (
+        indicator_service is not None or minute_indicator_service is not None
+    ):
+        ind_cache: dict = {}
+        for rule_id, symbol, rule_type, rule_config in indicator_targets:
+            indicator_snapshots[rule_id] = await fetch_indicator_snapshot(
+                symbol,
+                rule_type,
+                rule_config,
+                indicator_service=indicator_service,
+                minute_indicator_service=minute_indicator_service,
+                cache=ind_cache,
+            )
     stale_seconds = getattr(exchange_quote_service, "stale_seconds", 180)
     async with session_factory() as session:
         async with session.begin():
             await require_owner(runtime)
+            kwargs: dict = {}
             if exchange_quote_service is not None:
-                result = await evaluate_rules(
-                    session, quotes, datetime.now(UTC), exchange_stale_seconds=stale_seconds
-                )
-            else:
-                result = await evaluate_rules(session, quotes, datetime.now(UTC))
+                kwargs["exchange_stale_seconds"] = stale_seconds
+            if indicator_snapshots:
+                kwargs["indicator_snapshots"] = indicator_snapshots
+            result = await evaluate_rules(session, quotes, datetime.now(UTC), **kwargs)
             await require_owner(runtime)
     evaluated, skipped = result["evaluated"], result["skipped"]
     return (
@@ -155,7 +187,13 @@ async def run_periodic(runtime, *, name, interval, callback):
 
 
 async def alert_engine(
-    runtime, *, session_factory, quote_service=None, exchange_quote_service=None
+    runtime,
+    *,
+    session_factory,
+    quote_service=None,
+    exchange_quote_service=None,
+    indicator_service=None,
+    minute_indicator_service=None,
 ):
     async def callback():
         return await evaluate_once(
@@ -163,6 +201,8 @@ async def alert_engine(
             session_factory=session_factory,
             quote_service=quote_service,
             exchange_quote_service=exchange_quote_service,
+            indicator_service=indicator_service,
+            minute_indicator_service=minute_indicator_service,
         )
 
     await run_periodic(
