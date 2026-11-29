@@ -16,6 +16,12 @@ function shanghaiTime(value: number) {
   const get = (key: string) => parts.find(part => part.type === key)?.value
   return `${get('year')}/${get('month')}/${get('day')} ${get('hour')}:${get('minute')} GMT+8`
 }
+// 15分钟轴标签只保留「月-日 时:分」：完整年月日会在密集刻度处互相覆盖。
+function shanghaiShortTime(value: number) {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(value * 1000))
+  const get = (key: string) => parts.find(part => part.type === key)?.value
+  return `${get('month')}-${get('day')} ${get('hour')}:${get('minute')}`
+}
 function displayTime(value: Bar) { return 'timestamp' in value ? shanghaiTime(Number(chartKey(value))) : value.date }
 const container = ref<HTMLDivElement>()
 const selected = ref<Bar | null>(props.bars.at(-1) || null)
@@ -236,7 +242,7 @@ onMounted(() => {
       horzLine: { color: '#94a3b8', width: 1, style: 2, labelBackgroundColor: '#1e293b' },
     },
     rightPriceScale: { borderColor: '#e2e8f0' },
-    timeScale: { timeVisible: props.period === 'm15', borderColor: '#e2e8f0', ...(props.period === 'm15' ? { tickMarkFormatter: (time: Time) => typeof time === 'number' ? shanghaiTime(time).replace(' GMT+8', '') : String(time) } : {}) },
+    timeScale: { timeVisible: props.period === 'm15', borderColor: '#e2e8f0', ...(props.period === 'm15' ? { tickMarkFormatter: (time: Time) => typeof time === 'number' ? shanghaiShortTime(time) : String(time) } : {}) },
     ...(props.period === 'm15' ? { localization: { timeFormatter: (time: Time) => typeof time === 'number' ? shanghaiTime(time) : String(time) } } : {}),
   })
   const candles = chart.addSeries(CandlestickSeries, { upColor: '#dc2626', downColor: '#15803d', wickUpColor: '#dc2626', wickDownColor: '#15803d', borderVisible: false })
