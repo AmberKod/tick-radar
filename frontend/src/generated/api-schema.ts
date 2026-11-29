@@ -1391,6 +1391,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analytics/tail-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tail Sessions */
+        get: operations["tail_sessions_api_v1_analytics_tail_sessions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analytics/tail-sessions/{trade_date}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tail Session */
+        get: operations["tail_session_api_v1_analytics_tail_sessions__trade_date__get"];
+        /** Save Tail Session */
+        put: operations["save_tail_session_api_v1_analytics_tail_sessions__trade_date__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analytics/tail-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tail Candidates */
+        post: operations["tail_candidates_api_v1_analytics_tail_candidates_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -5045,6 +5097,198 @@ export interface components {
              * @default false
              */
             market_data_enabled: boolean;
+        };
+        /** TailCandidate */
+        TailCandidate: {
+            /** Symbol */
+            symbol: string;
+            /** Name */
+            name?: string | null;
+            /** Price */
+            price?: string | null;
+            /** Change Percent */
+            change_percent?: string | null;
+            /** Flags */
+            flags?: string[];
+            /**
+             * Selected
+             * @default false
+             */
+            selected: boolean;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
+        /** TailCandidateQuery */
+        TailCandidateQuery: {
+            /** Symbols */
+            symbols: string[];
+        };
+        /** TailCandidateRow */
+        TailCandidateRow: {
+            /** Symbol */
+            symbol: string;
+            /** Name */
+            name: string | null;
+            /** Price */
+            price: string | null;
+            /** Change Percent */
+            change_percent: string | null;
+            /** Flags */
+            flags: string[];
+            /** Quality Status */
+            quality_status: string;
+            /** Market State */
+            market_state: string;
+        };
+        /** TailCandidatesResponse */
+        TailCandidatesResponse: {
+            /** Items */
+            items: components["schemas"]["TailCandidateRow"][];
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Warnings */
+            warnings: string[];
+        };
+        /** TailExecution */
+        TailExecution: {
+            /**
+             * Planned Price
+             * @default
+             */
+            planned_price: string;
+            /** Quantity */
+            quantity?: number | null;
+            /**
+             * Position Percent
+             * @default
+             */
+            position_percent: string;
+            /**
+             * Executed
+             * @default false
+             */
+            executed: boolean;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** TailPayload */
+        TailPayload: {
+            /** Candidates */
+            candidates?: components["schemas"]["TailCandidate"][];
+            review?: components["schemas"]["TailReview"];
+            execution?: components["schemas"]["TailExecution"];
+            postmortem?: components["schemas"]["TailPostmortem"];
+        };
+        /** TailPostmortem */
+        TailPostmortem: {
+            /**
+             * Followed Plan
+             * @default false
+             */
+            followed_plan: boolean;
+            /**
+             * Emotion
+             * @default
+             */
+            emotion: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Improvements
+             * @default
+             */
+            improvements: string;
+            /** Score */
+            score?: number | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** TailReview */
+        TailReview: {
+            /**
+             * Position Plan
+             * @default
+             */
+            position_plan: string;
+            /**
+             * Stop Loss Plan
+             * @default
+             */
+            stop_loss_plan: string;
+            /** Above Ma60 */
+            above_ma60?: boolean | null;
+            /**
+             * No Chase
+             * @default false
+             */
+            no_chase: boolean;
+            /**
+             * Market Ok
+             * @default false
+             */
+            market_ok: boolean;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** TailSaveRequest */
+        TailSaveRequest: {
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "CANDIDATES" | "REVIEW" | "EXECUTION" | "POSTMORTEM" | "DONE";
+            payload: components["schemas"]["TailPayload"];
+            /** Version */
+            version?: number | null;
+        };
+        /** TailSessionListResponse */
+        TailSessionListResponse: {
+            /** Items */
+            items: components["schemas"]["TailSessionResponse"][];
+        };
+        /** TailSessionResponse */
+        TailSessionResponse: {
+            /**
+             * Trade Date
+             * Format: date
+             */
+            trade_date: string;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "CANDIDATES" | "REVIEW" | "EXECUTION" | "POSTMORTEM" | "DONE";
+            payload: components["schemas"]["TailPayload"];
+            /** Version */
+            version: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** TaskStatus */
         TaskStatus: {
@@ -11830,6 +12074,280 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AnalyticsOverviewResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    tail_sessions_api_v1_analytics_tail_sessions_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TailSessionListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    tail_session_api_v1_analytics_tail_sessions__trade_date__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trade_date: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TailSessionResponse"] | null;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    save_tail_session_api_v1_analytics_tail_sessions__trade_date__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trade_date: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TailSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TailSessionResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    tail_candidates_api_v1_analytics_tail_candidates_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TailCandidateQuery"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TailCandidatesResponse"];
                 };
             };
             /** @description Unauthorized */
