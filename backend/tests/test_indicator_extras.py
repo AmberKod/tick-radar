@@ -90,6 +90,7 @@ def minute_history(count):
         bars=bars,
         requested_limit=count,
         actual_count=count,
+        bar_grace_seconds=900,
         earliest_timestamp=bars[0].timestamp if bars else None,
         latest_timestamp=bars[-1].timestamp if bars else None,
         data_as_of=bars[-1].timestamp if bars else None,

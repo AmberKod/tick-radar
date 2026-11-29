@@ -180,6 +180,7 @@ class MinuteHistoryService:
             bars=visible,
             requested_limit=limit,
             actual_count=len(visible),
+            bar_grace_seconds=grace,
             earliest_timestamp=visible[0].timestamp if visible else None,
             latest_timestamp=latest,
             checked_at=checked_at,

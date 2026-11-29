@@ -15,6 +15,15 @@ const symbol = ref(''), limit = ref(120), adjustment = ref<HistoryAdjustment>('r
 const period = ref<'day' | 'm15'>(route.query.period === 'm15' ? 'm15' : 'day')
 const title = computed(() => period.value === 'm15' ? '历史15分钟' : '历史日线')
 const result = ref<HistoryResponse | MinuteHistoryResponse | null>(null), error = ref(''), loading = ref(false)
+// 分钟线宽限期由服务端下发，前端不硬编码「15 分钟」，避免改配置后文案与行为不一致。
+const minuteGraceText = computed(() => {
+  const value = result.value
+  const seconds = value && 'bar_grace_seconds' in value ? value.bar_grace_seconds : null
+  if (seconds == null) return '15 分钟'
+  if (seconds === 0) return '0 秒'
+  if (seconds % 60 === 0) return `${seconds / 60} 分钟`
+  return `${seconds} 秒`
+})
 const indicatorsEnabled = ref(route.query.indicators !== 'off'), indicators = ref<DailyIndicatorsResponse | MinuteIndicatorsResponse | null>(null)
 const latest = computed(() => result.value && ('latest_timestamp' in result.value ? result.value.latest_timestamp ? time(result.value.latest_timestamp) : '暂无时间' : result.value.latest_date || '暂无日期'))
 const earliest = computed(() => result.value && 'earliest_timestamp' in result.value && result.value.earliest_timestamp ? time(result.value.earliest_timestamp) : '')
@@ -215,7 +224,7 @@ function time(value: string) {
         <span v-if="navSymbols.length > 1" class="nav-shortcut-hint">支持键盘 ← / → 切换</span>
       </div>
       <p v-if="period === 'day'" class="muted">周期：日线 · 排除交易所当地日期为今天的 Bar · 成交量保留原始口径 · 美股暂不支持后复权</p>
-      <p v-else class="muted">周期：15分钟 · 沪深走腾讯、美股优先 Alpaca、港股与未配 Alpaca 的美股走通达信扩展行情（≤700 根、近 1–3 个交易日）· 保守排除距当前不足15分钟的 Bar；不代表历史连续性，不自动刷新。</p>
+      <p v-else class="muted">周期：15分钟 · 沪深走腾讯、美股优先 Alpaca、港股与未配 Alpaca 的美股走通达信扩展行情（≤700 根、近 1–3 个交易日）· 仅呈现时间标签不晚于当前时间减 {{ minuteGraceText }} 的 Bar（上游标签为区间结束时刻）；不代表历史连续性，不自动刷新。</p>
     </section>
     <NAlert v-if="quickAlertNotice" type="success" closable data-testid="quick-alert-notice" @close="quickAlertNotice = ''">{{ quickAlertNotice }}</NAlert>
     <NAlert v-if="error" type="error" :title="`${title}读取失败`" role="alert">{{ error }}</NAlert>

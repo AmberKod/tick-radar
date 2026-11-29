@@ -31,6 +31,8 @@ class MinuteHistoryResponse(BaseModel):
     bars: list[MinuteBar]
     requested_limit: int
     actual_count: int
+    # 当前生效的分钟线宽限期（秒）：只呈现时间标签不晚于「当前 UTC - 本值」的 Bar。
+    bar_grace_seconds: int = Field(ge=0, le=3600)
     earliest_timestamp: AwareDatetime | None
     latest_timestamp: AwareDatetime | None
     checked_at: AwareDatetime

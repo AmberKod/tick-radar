@@ -13638,6 +13638,12 @@
             "type": "integer",
             "title": "Actual Count"
           },
+          "bar_grace_seconds": {
+            "type": "integer",
+            "maximum": 3600.0,
+            "minimum": 0.0,
+            "title": "Bar Grace Seconds"
+          },
           "earliest_timestamp": {
             "anyOf": [
               {
@@ -13707,6 +13713,7 @@
           "bars",
           "requested_limit",
           "actual_count",
+          "bar_grace_seconds",
           "earliest_timestamp",
           "latest_timestamp",
           "checked_at",

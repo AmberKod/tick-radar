@@ -22,7 +22,7 @@ vi.mock('naive-ui', () => ({
 }))
 const timestamps = ['2026-11-20T01:45:00Z', '2026-11-20T02:00:00Z']
 function history(): MinuteHistoryResponse {
-  return { symbol: 'CN:600519', market: 'CN', currency: 'CNY', source: 'tencent_minute_public', period: 'm15', adjustment: 'vendor_unverified', timezone: 'Asia/Shanghai', timestamp_semantics: 'VENDOR_BAR_LABEL_UNVERIFIED', bars: timestamps.map((timestamp, index) => ({ timestamp, source_time_raw: index ? '202611201000' : '202611200945', open: '100', high: '103', low: '99', close: index ? '102.000' : '101.000', volume: '123456.000' })), requested_limit: 120, actual_count: 2, earliest_timestamp: timestamps[0]!, latest_timestamp: timestamps[1]!, checked_at: '2026-11-22T08:00:00Z', data_as_of: timestamps[1]!, observation_only: true, history_complete: false, coverage_reason: '分钟覆盖不足', warnings: ['时间标签含义未经确认'] }
+  return { symbol: 'CN:600519', market: 'CN', currency: 'CNY', source: 'tencent_minute_public', period: 'm15', adjustment: 'vendor_unverified', timezone: 'Asia/Shanghai', timestamp_semantics: 'VENDOR_BAR_LABEL_UNVERIFIED', bars: timestamps.map((timestamp, index) => ({ timestamp, source_time_raw: index ? '202611201000' : '202611200945', open: '100', high: '103', low: '99', close: index ? '102.000' : '101.000', volume: '123456.000' })), requested_limit: 120, actual_count: 2, bar_grace_seconds: 900, earliest_timestamp: timestamps[0]!, latest_timestamp: timestamps[1]!, checked_at: '2026-11-22T08:00:00Z', data_as_of: timestamps[1]!, observation_only: true, history_complete: false, coverage_reason: '分钟覆盖不足', warnings: ['时间标签含义未经确认'] }
 }
 function result(): MinuteIndicatorsResponse {
   return { history: history(), parameters: { ma_period: 10, macd_fast: 6, macd_slow: 13, macd_signal: 5, kdj_lookback: 13, kdj_k: 5, kdj_d: 5, atr_period: 14 }, algorithm_version: 'm15-v1', parameter_hash: 'minute-hash', source_bars: 20, warmup_bars: 18, warmup_requested: 100, visible_bars: 2, points: timestamps.map((timestamp, index) => ({ timestamp, ma: index ? '101.000' : null, dif: index ? '-0.1' : null, dea: index ? '0.2' : null, macd: index ? '-0.6' : null, k: index ? '51' : null, d: index ? '50' : null, j: index ? '53' : null, atr: index ? '3' : null })), as_of: timestamps[1]!, calculated_at: '2026-11-22T08:00:00Z', warnings: ['预热不足'], observation_only: true, formula_notes: ['同周期计算'] }
@@ -140,6 +140,17 @@ describe('15分钟历史和指标', () => {
     await wrapper.find('form').trigger('submit'); await flushPromises()
     expect(wrapper.text()).toContain('分钟数据暂不可用'); expect(wrapper.text()).toContain('MINUTE_SOURCE_UNAVAILABLE')
     expect(wrapper.findComponent(HistoryChart).exists()).toBe(false); expect(fetch).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+  it('宽限期由服务端下发，说明文字随之变化而不是硬编码 15 分钟', async () => {
+    const data = result()
+    data.history.bar_grace_seconds = 60
+    vi.mocked(fetch).mockImplementation(async () => response(data))
+    const wrapper = mount(HistoryPage); await flushPromises()
+    route.query = { symbol: 'CN:600519', period: 'm15' }; await flushPromises()
+    expect(wrapper.text()).toContain('周期：15分钟')
+    expect(wrapper.text()).toContain('减 1 分钟')
+    expect(wrapper.text()).not.toContain('减 15 分钟')
     wrapper.unmount()
   })
 })

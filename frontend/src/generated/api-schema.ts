@@ -3094,6 +3094,8 @@ export interface components {
             requested_limit: number;
             /** Actual Count */
             actual_count: number;
+            /** Bar Grace Seconds */
+            bar_grace_seconds: number;
             /** Earliest Timestamp */
             earliest_timestamp: string | null;
             /** Latest Timestamp */
