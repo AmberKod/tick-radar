@@ -11,6 +11,7 @@ import {
   Bell,
   PieChart,
   ScanSearch,
+  ClipboardCheck,
   Settings2,
   Server,
 } from 'lucide-vue-next'
@@ -84,6 +85,12 @@ export const workspaceModules: WorkspaceModule[] = [
     group: 'asset', enabled: true,
     description: '查看跨市场资产结构、币种分布、单票集中度与观察净值趋势。',
     scope: ['资产分布', '集中度分析', '净值趋势'],
+  },
+  {
+    key: 'tail_session', path: '/analytics/tail-session', label: '尾盘工作流', english: 'Tail Session', icon: ClipboardCheck,
+    group: 'asset', enabled: true,
+    description: '14:30 筛选、14:40 复盘、14:50–14:57 执行复核与盘后复盘归档。',
+    scope: ['候选筛选', '执行复核', '复盘归档'],
   },
   {
     key: 'alerts', path: '/alerts', label: '预警与通知', english: 'Alerts', icon: Bell,

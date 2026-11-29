@@ -13,6 +13,7 @@ export const router = createRouter({
     { path: '/portfolio', component: () => import('../../modules/portfolio').then(module => module.PortfolioPage), meta: { title: '资产组合', private: true } },
     { path: '/indicators', component: () => import('../../modules/indicators').then(module => module.IndicatorsPage), meta: { title: '指标中心', private: true } },
     { path: '/analytics', component: () => import('../../modules/analytics').then(module => module.AnalyticsPage), meta: { title: '分析研究', private: true } },
+    { path: '/analytics/tail-session', component: () => import('../../modules/analytics/tail/TailSessionPage.vue'), meta: { title: '尾盘工作流', private: true } },
     { path: '/alerts', component: () => import('../../modules/alerts').then(module => module.AlertsPage), meta: { title: '预警与通知', private: true } },
     { path: '/settings', component: () => import('../../modules/settings').then(module => module.SettingsPage), meta: { title: '系统设置', private: true } },
     { path: '/system', component: () => import('../../modules/system/views/SystemOverview.vue'), meta: { title: '系统概览' } },
