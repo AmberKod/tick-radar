@@ -1407,7 +1407,7 @@ export interface components {
              * Rule Type
              * @enum {string}
              */
-            rule_type: "PRICE_CROSS_UP" | "PRICE_CROSS_DOWN" | "DAY_CHANGE_ABOVE" | "DAY_CHANGE_BELOW" | "POSITION_PNL_ABOVE" | "POSITION_PNL_BELOW";
+            rule_type: "PRICE_CROSS_UP" | "PRICE_CROSS_DOWN" | "DAY_CHANGE_ABOVE" | "DAY_CHANGE_BELOW" | "POSITION_PNL_ABOVE" | "POSITION_PNL_BELOW" | "INDICATOR_SIGNAL" | "COMPOSITE";
             /**
              * Mode
              * @enum {string}
@@ -1490,22 +1490,36 @@ export interface components {
              * Rule Type
              * @enum {string}
              */
-            rule_type: "PRICE_CROSS_UP" | "PRICE_CROSS_DOWN" | "DAY_CHANGE_ABOVE" | "DAY_CHANGE_BELOW" | "POSITION_PNL_ABOVE" | "POSITION_PNL_BELOW";
+            rule_type: "PRICE_CROSS_UP" | "PRICE_CROSS_DOWN" | "DAY_CHANGE_ABOVE" | "DAY_CHANGE_BELOW" | "POSITION_PNL_ABOVE" | "POSITION_PNL_BELOW" | "INDICATOR_SIGNAL" | "COMPOSITE";
             /**
              * Mode
              * @default OBSERVATION
              * @enum {string}
              */
             mode: "OBSERVATION" | "REALTIME";
-            /** Threshold */
+            /**
+             * Threshold
+             * @default 1
+             */
             threshold: string;
-            /** Reset Threshold */
+            /**
+             * Reset Threshold
+             * @default 0
+             */
             reset_threshold: string;
             /**
              * Cooldown Seconds
              * @default 300
              */
             cooldown_seconds: number;
+            /** Quiet Start */
+            quiet_start?: string | null;
+            /** Quiet End */
+            quiet_end?: string | null;
+            /** Rule Config */
+            rule_config?: {
+                [key: string]: unknown;
+            } | null;
             /**
              * Enabled
              * @default false
@@ -1530,7 +1544,7 @@ export interface components {
              * Rule Type
              * @enum {string}
              */
-            rule_type: "PRICE_CROSS_UP" | "PRICE_CROSS_DOWN" | "DAY_CHANGE_ABOVE" | "DAY_CHANGE_BELOW" | "POSITION_PNL_ABOVE" | "POSITION_PNL_BELOW";
+            rule_type: "PRICE_CROSS_UP" | "PRICE_CROSS_DOWN" | "DAY_CHANGE_ABOVE" | "DAY_CHANGE_BELOW" | "POSITION_PNL_ABOVE" | "POSITION_PNL_BELOW" | "INDICATOR_SIGNAL" | "COMPOSITE";
             /**
              * Mode
              * @enum {string}
@@ -1542,6 +1556,14 @@ export interface components {
             reset_threshold: string;
             /** Cooldown Seconds */
             cooldown_seconds: number;
+            /** Quiet Start */
+            quiet_start?: string | null;
+            /** Quiet End */
+            quiet_end?: string | null;
+            /** Rule Config */
+            rule_config?: {
+                [key: string]: unknown;
+            } | null;
             /** Enabled */
             enabled: boolean;
             /** Version */
@@ -1573,22 +1595,36 @@ export interface components {
              * Rule Type
              * @enum {string}
              */
-            rule_type: "PRICE_CROSS_UP" | "PRICE_CROSS_DOWN" | "DAY_CHANGE_ABOVE" | "DAY_CHANGE_BELOW" | "POSITION_PNL_ABOVE" | "POSITION_PNL_BELOW";
+            rule_type: "PRICE_CROSS_UP" | "PRICE_CROSS_DOWN" | "DAY_CHANGE_ABOVE" | "DAY_CHANGE_BELOW" | "POSITION_PNL_ABOVE" | "POSITION_PNL_BELOW" | "INDICATOR_SIGNAL" | "COMPOSITE";
             /**
              * Mode
              * @default OBSERVATION
              * @enum {string}
              */
             mode: "OBSERVATION" | "REALTIME";
-            /** Threshold */
+            /**
+             * Threshold
+             * @default 1
+             */
             threshold: string;
-            /** Reset Threshold */
+            /**
+             * Reset Threshold
+             * @default 0
+             */
             reset_threshold: string;
             /**
              * Cooldown Seconds
              * @default 300
              */
             cooldown_seconds: number;
+            /** Quiet Start */
+            quiet_start?: string | null;
+            /** Quiet End */
+            quiet_end?: string | null;
+            /** Rule Config */
+            rule_config?: {
+                [key: string]: unknown;
+            } | null;
             /**
              * Enabled
              * @default false

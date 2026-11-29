@@ -9086,7 +9086,9 @@
               "DAY_CHANGE_ABOVE",
               "DAY_CHANGE_BELOW",
               "POSITION_PNL_ABOVE",
-              "POSITION_PNL_BELOW"
+              "POSITION_PNL_BELOW",
+              "INDICATOR_SIGNAL",
+              "COMPOSITE"
             ],
             "title": "Rule Type"
           },
@@ -9330,7 +9332,9 @@
               "DAY_CHANGE_ABOVE",
               "DAY_CHANGE_BELOW",
               "POSITION_PNL_ABOVE",
-              "POSITION_PNL_BELOW"
+              "POSITION_PNL_BELOW",
+              "INDICATOR_SIGNAL",
+              "COMPOSITE"
             ],
             "title": "Rule Type"
           },
@@ -9345,11 +9349,13 @@
           },
           "threshold": {
             "type": "string",
-            "title": "Threshold"
+            "title": "Threshold",
+            "default": "1"
           },
           "reset_threshold": {
             "type": "string",
-            "title": "Reset Threshold"
+            "title": "Reset Threshold",
+            "default": "0"
           },
           "cooldown_seconds": {
             "type": "integer",
@@ -9357,6 +9363,40 @@
             "minimum": 0.0,
             "title": "Cooldown Seconds",
             "default": 300
+          },
+          "quiet_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet Start"
+          },
+          "quiet_end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet End"
+          },
+          "rule_config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Config"
           },
           "enabled": {
             "type": "boolean",
@@ -9369,9 +9409,7 @@
         "required": [
           "name",
           "security_id",
-          "rule_type",
-          "threshold",
-          "reset_threshold"
+          "rule_type"
         ],
         "title": "AlertRuleCreate"
       },
@@ -9416,7 +9454,9 @@
               "DAY_CHANGE_ABOVE",
               "DAY_CHANGE_BELOW",
               "POSITION_PNL_ABOVE",
-              "POSITION_PNL_BELOW"
+              "POSITION_PNL_BELOW",
+              "INDICATOR_SIGNAL",
+              "COMPOSITE"
             ],
             "title": "Rule Type"
           },
@@ -9439,6 +9479,40 @@
           "cooldown_seconds": {
             "type": "integer",
             "title": "Cooldown Seconds"
+          },
+          "quiet_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet Start"
+          },
+          "quiet_end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet End"
+          },
+          "rule_config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Config"
           },
           "enabled": {
             "type": "boolean",
@@ -9516,7 +9590,9 @@
               "DAY_CHANGE_ABOVE",
               "DAY_CHANGE_BELOW",
               "POSITION_PNL_ABOVE",
-              "POSITION_PNL_BELOW"
+              "POSITION_PNL_BELOW",
+              "INDICATOR_SIGNAL",
+              "COMPOSITE"
             ],
             "title": "Rule Type"
           },
@@ -9531,11 +9607,13 @@
           },
           "threshold": {
             "type": "string",
-            "title": "Threshold"
+            "title": "Threshold",
+            "default": "1"
           },
           "reset_threshold": {
             "type": "string",
-            "title": "Reset Threshold"
+            "title": "Reset Threshold",
+            "default": "0"
           },
           "cooldown_seconds": {
             "type": "integer",
@@ -9543,6 +9621,40 @@
             "minimum": 0.0,
             "title": "Cooldown Seconds",
             "default": 300
+          },
+          "quiet_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet Start"
+          },
+          "quiet_end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet End"
+          },
+          "rule_config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Config"
           },
           "enabled": {
             "type": "boolean",
@@ -9561,8 +9673,6 @@
           "name",
           "security_id",
           "rule_type",
-          "threshold",
-          "reset_threshold",
           "version"
         ],
         "title": "AlertRuleUpdate"
