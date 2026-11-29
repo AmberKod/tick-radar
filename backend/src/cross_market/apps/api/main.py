@@ -18,6 +18,7 @@ from cross_market.modules.market_calendar.application.service import CalendarSer
 from cross_market.modules.market_data.application.history import HistoryService
 from cross_market.modules.market_data.application.minute import MinuteHistoryService
 from cross_market.modules.market_data.application.service import QuoteService
+from cross_market.modules.market_data.application.sparklines import SparklineService
 from cross_market.modules.market_data.application.stream import QuoteStreamService
 from cross_market.modules.market_data.infrastructure.events import RedisQuoteEvents
 from cross_market.modules.portfolio.application.fx import FxRateService
@@ -58,6 +59,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.fx_service = FxRateService(client)
                 app.state.history_service = HistoryService(client, settings)
                 app.state.indicator_service = IndicatorService(app.state.history_service)
+                # 批量近 N 日收盘：复用历史服务，独立 Redis 5 分钟缓存与 4 路并发。
+                app.state.sparkline_service = SparklineService(app.state.history_service, redis)
                 # 仅配置了 Alpaca Key/Secret 时创建独立 Alpaca client（美股 15m 历史）。
                 alpaca_client = None
                 if getattr(settings, "alpaca_enabled", False):
