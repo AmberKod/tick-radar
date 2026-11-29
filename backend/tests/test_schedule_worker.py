@@ -187,8 +187,8 @@ async def test_schedule_status_is_readonly_independent_and_hides_counts():
     })))
     settings = Settings(market_observation_enabled=False, exchange_quote_enabled=False)
     tasks = await task_statuses(redis, settings)
-    # 独立币股与外部渠道任务均禁用时不读取 Redis，共 6 项诊断。
-    assert len(tasks) == 6
+    # 独立币股 REST/WS 与外部渠道任务均禁用时不读取 Redis，共 7 项诊断。
+    assert len(tasks) == 7
     schedule = next(task for task in tasks if task.name == "schedule_reminder")
     assert schedule.status == "partial"
     assert "日历不可用" in schedule.detail
