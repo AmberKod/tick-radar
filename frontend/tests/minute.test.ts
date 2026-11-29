@@ -79,7 +79,20 @@ describe('15分钟历史和指标', () => {
     expect(wrapper.text()).toContain('最多支持 320 根'); expect(fetch).toHaveBeenCalledTimes(count)
     wrapper.unmount()
   })
-  it.each(['HK:00700', 'CN:920001'])('不支持%s时清旧图，显示中文范围且无降级请求', async symbol => {
+  it('港股15分钟走通达信来源，允许加载并保留来源标注', async () => {
+    const wrapper = mount(HistoryPage); await flushPromises()
+    const hk = { ...history(), symbol: 'HK:00700', market: 'HK' as const, currency: 'HKD' as const, source: 'tdx_mac_ex' as const, timezone: 'Asia/Hong_Kong' as const, timestamp_semantics: 'SESSION_DATE_WITH_BEIJING_CLOCK_NORMALIZED' as const, warnings: ['上游单次最多 700 根'] }
+    vi.mocked(fetch).mockResolvedValue(response({ ...result(), history: hk }))
+    route.query = { symbol: 'HK:00700', period: 'm15' }; await flushPromises()
+    // 指标开启时走 POST /indicators/minute，请求体必须带港股代码且不再被市场门禁拦下。
+    const last = vi.mocked(fetch).mock.calls.at(-1)!
+    expect(last[0]).toBe('/api/v1/indicators/minute')
+    expect(String(last[1]?.body)).toContain('HK:00700')
+    expect(wrapper.findComponent(HistoryChart).exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('MINUTE_MARKET_UNSUPPORTED')
+    wrapper.unmount()
+  })
+  it.each(['CN:920001'])('不支持%s时清旧图，显示中文范围且无降级请求', async symbol => {
     const wrapper = mount(HistoryPage); await flushPromises(); expect(wrapper.findComponent(HistoryChart).exists()).toBe(true)
     route.query = { symbol, period: 'm15' }; await flushPromises()
     expect(wrapper.text()).toContain('支持沪深证券'); expect(wrapper.text()).toContain('MINUTE_MARKET_UNSUPPORTED')
