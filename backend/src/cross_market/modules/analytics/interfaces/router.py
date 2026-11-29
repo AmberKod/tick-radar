@@ -1,9 +1,17 @@
+from datetime import date
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request
 
-from cross_market.modules.analytics.application import service
+from cross_market.modules.analytics.application import service, tail_service
 from cross_market.modules.analytics.application.schemas import AnalyticsOverviewResponse, Currency
+from cross_market.modules.analytics.application.tail_schemas import (
+    TailCandidateQuery,
+    TailCandidatesResponse,
+    TailSaveRequest,
+    TailSessionListResponse,
+    TailSessionResponse,
+)
 from cross_market.shared.database import get_session
 from cross_market.shared.exceptions import BUSINESS_ERROR_RESPONSES
 from cross_market.shared.security import require_token
@@ -30,3 +38,25 @@ async def analytics_overview(
         base_currency=base_currency,
         snapshot_limit=snapshot_limit,
     )
+
+
+@router.get("/tail-sessions", response_model=TailSessionListResponse)
+async def tail_sessions(
+    session: Session, limit: Annotated[int, Query(ge=1, le=90)] = 30
+):
+    return await tail_service.list_sessions(session, limit)
+
+
+@router.get("/tail-sessions/{trade_date}", response_model=TailSessionResponse | None)
+async def tail_session(trade_date: date, session: Session):
+    return await tail_service.get_session(session, trade_date)
+
+
+@router.put("/tail-sessions/{trade_date}", response_model=TailSessionResponse)
+async def save_tail_session(trade_date: date, body: TailSaveRequest, session: Session):
+    return await tail_service.save_session(session, trade_date, body)
+
+
+@router.post("/tail-candidates", response_model=TailCandidatesResponse)
+async def tail_candidates(request: Request, body: TailCandidateQuery):
+    return await tail_service.build_candidates(body.symbols, request.app.state.quote_service)

@@ -106,7 +106,7 @@ def test_0017_migration_columns_index_and_downgrade_guard(tmp_path):
     command.upgrade(config, "head")
     engine = create_engine(f"sqlite:///{path}")
     with engine.begin() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0017"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0018"
         rule_cols = {row[1] for row in connection.execute(text("PRAGMA table_info(t_alert_rule)"))}
         assert {"max_triggers_per_day", "once"} <= rule_cols
         log_cols = {row[1] for row in connection.execute(text("PRAGMA table_info(t_alert_log)"))}
@@ -168,7 +168,7 @@ async def test_mysql_probe_flags_unapplied_migration(tmp_path):
     probes = InfrastructureProbes(engine, None, Settings(probe_timeout_seconds=2))
     status = await probes.mysql_status()
     assert status.status == "unhealthy"
-    assert "期望 0017" in (status.detail or "")
+    assert "期望 0018" in (status.detail or "")
     await engine.dispose()
 
 
