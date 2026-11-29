@@ -438,6 +438,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/market/sparklines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sparklines */
+        post: operations["sparklines_api_v1_market_sparklines_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/exchange-quotes/quote": {
         parameters: {
             query?: never;
@@ -4882,6 +4899,94 @@ export interface components {
             /** Sources */
             sources: components["schemas"]["SourceHealthItem"][];
         };
+        /** SparklineError */
+        SparklineError: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
+        /**
+         * SparklineItem
+         * @description 单只标的的近 N 个交易日收盘序列，仅用于形态观察。
+         */
+        SparklineItem: {
+            /** Symbol */
+            symbol: string;
+            /**
+             * Market
+             * @enum {string}
+             */
+            market: "CN" | "HK" | "US";
+            /**
+             * Currency
+             * @enum {string}
+             */
+            currency: "CNY" | "HKD" | "USD";
+            /**
+             * Source
+             * @default tencent_history_public
+             * @constant
+             */
+            source: "tencent_history_public";
+            /** Points */
+            points?: components["schemas"]["SparklinePoint"][];
+            /**
+             * Point Count
+             * @default 0
+             */
+            point_count: number;
+            /** First Close */
+            first_close?: string | null;
+            /** Last Close */
+            last_close?: string | null;
+            /** Period Change Percent */
+            period_change_percent?: string | null;
+            /**
+             * Cached
+             * @default false
+             */
+            cached: boolean;
+            error?: components["schemas"]["SparklineError"] | null;
+        };
+        /** SparklinePoint */
+        SparklinePoint: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Close */
+            close: string;
+        };
+        /** SparklineRequest */
+        SparklineRequest: {
+            /** Symbols */
+            symbols: string[];
+            /**
+             * Points
+             * @default 20
+             */
+            points: number;
+        };
+        /** SparklineResponse */
+        SparklineResponse: {
+            /** Items */
+            items: components["schemas"]["SparklineItem"][];
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /**
+             * Observation Only
+             * @default true
+             * @constant
+             */
+            observation_only: true;
+            /** Warnings */
+            warnings?: string[];
+        };
         /** SystemStatus */
         SystemStatus: {
             /**
@@ -6870,6 +6975,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SourcesHealthResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    sparklines_api_v1_market_sparklines_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SparklineRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SparklineResponse"];
                 };
             };
             /** @description Unauthorized */
