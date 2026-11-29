@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     alpaca_api_secret: SecretStr = SecretStr("")
     alpaca_data_feed: str = Field(default="iex", pattern=r"^(iex|sip)$")
     alpaca_proxy_url: SecretStr = SecretStr("")
+    # 通达信扩展市场（TCP 7727）港美 15 分钟 K 线；只读观察源，可整体关闭。
+    tdx_ex_enabled: bool = True
+    tdx_ex_hosts: str = "121.37.232.167,116.205.135.205"
     # 全市场均处于休市状态且已有缓存时的降频采集间隔（秒）；设为 0 关闭休市降频。
     quote_closed_refresh_interval_seconds: int = Field(default=300, ge=0, le=1800)
 
@@ -177,6 +180,11 @@ class Settings(BaseSettings):
     def finnhub_enabled(self) -> bool:
         """是否已配置 Finnhub API Key（不含密钥，可安全用于状态判断）。"""
         return bool(self.finnhub_api_key.get_secret_value().strip())
+
+    @property
+    def tdx_ex_host_list(self) -> list[str]:
+        hosts = [item.strip() for item in self.tdx_ex_hosts.split(",") if item.strip()]
+        return hosts[:5] or ["121.37.232.167"]
 
     @property
     def alpaca_enabled(self) -> bool:

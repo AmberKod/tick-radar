@@ -69,7 +69,8 @@ def test_parse_alpaca_bars_valid_and_rejects_bad_order():
 
 async def test_us_minute_requires_alpaca_credentials():
     async with httpx.AsyncClient() as client:
-        svc = MinuteHistoryService(client, Settings())
+        # 关闭通达信扩展行情，才应回到「未配置 Alpaca 即 422」的旧口径。
+        svc = MinuteHistoryService(client, Settings(tdx_ex_enabled=False))
         with pytest.raises(AppError) as exc:
             await svc.get_history("US:AMD", limit=30)
         assert exc.value.status == 422

@@ -79,13 +79,13 @@ async def test_recent_future_filter_reapplied_to_cache(clock):
         assert second.actual_count == 2 and second.checked_at == first.checked_at
 
 
-@pytest.mark.parametrize("symbol", ["HK:00700", "US:AAPL", "CN:920001", "CN:830001"])
+@pytest.mark.parametrize("symbol", ["CN:920001", "CN:830001"])
 async def test_unsupported_without_network(symbol):
     async with httpx.AsyncClient(transport=httpx.MockTransport(
         lambda _: pytest.fail("不支持的市场不得访问网络")
     )) as client:
         with pytest.raises(AppError) as failure:
-            await MinuteHistoryService(client, Settings()).get_history(symbol)
+            await MinuteHistoryService(client, Settings(tdx_ex_enabled=False)).get_history(symbol)
         assert failure.value.code == "MINUTE_MARKET_UNSUPPORTED"
 
 
@@ -209,7 +209,9 @@ async def test_route_parameters():
     async with httpx.AsyncClient(transport=httpx.MockTransport(
         lambda _: httpx.Response(200, content=payload([]))
     )) as source_client:
-        app.state.minute_history_service = MinuteHistoryService(source_client, Settings())
+        app.state.minute_history_service = MinuteHistoryService(
+            source_client, Settings(tdx_ex_enabled=False)
+        )
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as anon:

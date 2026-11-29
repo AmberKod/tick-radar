@@ -29,6 +29,8 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
+# vendored 协议层保持上游原样，不参与本项目格式约束。
+extend-exclude = ["src/cross_market/modules/market_data/infrastructure/tdx_protocol"]
 target-version = "py312"
 
 [tool.ruff.lint]
