@@ -230,6 +230,10 @@ async def preview_rule(
     now = datetime.now(UTC)
     position = await rule_position(session, row)
     stale_seconds = getattr(exchange_quote_service, "stale_seconds", 180)
+    # 试算也要反映「今日已触发次数」与只提醒一次，避免预览与线上判定不一致。
+    from cross_market.modules.alerts.application.evaluation import beijing_day_start
+
+    today_counts = await repo.trigger_counts_since(session, beijing_day_start(now))
     result = evaluate_quote(
         row,
         before,
@@ -239,6 +243,7 @@ async def preview_rule(
         position,
         exchange_stale_seconds=stale_seconds,
         indicator_snap=indicator_snap,
+        triggers_today=today_counts.get(row.id, 0),
     )
     return AlertPreviewResponse(
         rule_id=row.id,

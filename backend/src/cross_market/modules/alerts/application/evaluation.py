@@ -2,6 +2,9 @@ import hashlib
 import json
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation, localcontext
+from zoneinfo import ZoneInfo
+
+from sqlalchemy.exc import IntegrityError
 
 from cross_market.modules.alerts.domain.engine import (
     SIGNAL_RULE_TYPES,
@@ -23,6 +26,8 @@ from cross_market.modules.portfolio.application.summary import position_basis
 from cross_market.modules.securities.application.service import get_security
 from cross_market.shared.exceptions import AppError
 
+_BEIJING = ZoneInfo("Asia/Shanghai")
+
 
 def domain_rule(row):
     return Rule(
@@ -34,7 +39,20 @@ def domain_rule(row):
         row.mode,
         quiet_start=getattr(row, "quiet_start", None),
         quiet_end=getattr(row, "quiet_end", None),
+        max_triggers_per_day=getattr(row, "max_triggers_per_day", 0) or 0,
+        once=bool(getattr(row, "once", False)),
     )
+
+
+def beijing_day_start(now: datetime) -> datetime:
+    """北京自然日零点转 UTC，用于统计「今日已触发次数」。"""
+    local = now.astimezone(_BEIJING)
+    return local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
+
+
+def trigger_bucket(now: datetime) -> str:
+    """北京时间秒级桶：只拦截同一秒并发重复落库，不承担限频职责。"""
+    return now.astimezone(_BEIJING).strftime("%Y%m%d%H%M%S")
 
 
 def position_snapshot(account_id, position):
@@ -276,6 +294,7 @@ def evaluate_quote(
     *,
     exchange_stale_seconds: int = 180,
     indicator_snap: IndicatorSnapshot | None = None,
+    triggers_today: int = 0,
 ):
     if row.rule_type in SIGNAL_RULE_TYPES:
         sample, reason = _smart_sample_for(row, quote, security, now, indicator_snap)
@@ -288,7 +307,9 @@ def evaluate_quote(
             position,
             exchange_stale_seconds=exchange_stale_seconds,
         )
-    return evaluate(domain_rule(row), state, sample, now, reason)
+    return evaluate(
+        domain_rule(row), state, sample, now, reason, triggers_today=triggers_today
+    )
 
 
 async def rule_position(session, row):
@@ -310,6 +331,8 @@ async def evaluate_rules(
     now = now.astimezone(UTC)
     await repo.lock_writes(session)
     targets = await repo.rules(session, active=True, limit=200)
+    # 每轮一次分组统计「今日已触发次数」，避免逐规则查询。
+    triggers_today = await repo.trigger_counts_since(session, beijing_day_start(now))
     # 同一标的只接受最新接收样本，避免输入次序决定业务结果。
     by_symbol = {}
     for quote in quotes:
@@ -346,6 +369,7 @@ async def evaluate_rules(
             position,
             exchange_stale_seconds=exchange_stale_seconds,
             indicator_snap=snapshots.get(row.id),
+            triggers_today=triggers_today.get(row.id, 0),
         )
         counts["evaluated"] += 1
         if not result.eligible:
@@ -370,40 +394,53 @@ async def evaluate_rules(
                     "observation_only": True,
                 }
             )
-            event = AlertEvent(
-                rule_id=row.id,
-                rule_version=row.version,
-                trigger_number=result.state.trigger_count,
-                rule_name=row.name,
-                security_id=row.security_id,
-                symbol=security.symbol,
-                rule_type=row.rule_type,
-                mode=row.mode,
-                value=result.value,
-                threshold=row.threshold,
-                reason=result.state.evaluation_reason,
-                sample_key=result.state.last_sample_key,
-                rule_snapshot=snapshot.model_dump(mode="json"),
-                quote=quote_payload,
-                position=position_snapshot(row.account_id, position),
-                created_at=now,
-            )
-            session.add(event)
-            await session.flush()
-            event.outbox_id = await enqueue(
-                session,
-                event.id,
-                f"观察提醒：{row.name}",
-                event.reason,
-                {
-                    "event_id": event.id,
-                    "rule_id": row.id,
-                    "symbol": security.symbol,
-                    "value": result.value,
-                    "observation_only": True,
-                },
-            )
-            counts["triggered"] += 1
+            bucket = trigger_bucket(now)
+            if await repo.bucket_exists(session, row.id, bucket):
+                # 同一秒已落库（并发重复评估）：只推进状态，不再重复写事件与通知。
+                counts["skipped"] += 1
+            else:
+                event = AlertEvent(
+                    rule_id=row.id,
+                    rule_version=row.version,
+                    trigger_number=result.state.trigger_count,
+                    rule_name=row.name,
+                    security_id=row.security_id,
+                    symbol=security.symbol,
+                    rule_type=row.rule_type,
+                    mode=row.mode,
+                    value=result.value,
+                    threshold=row.threshold,
+                    reason=result.state.evaluation_reason,
+                    sample_key=result.state.last_sample_key,
+                    trigger_bucket=bucket,
+                    rule_snapshot=snapshot.model_dump(mode="json"),
+                    quote=quote_payload,
+                    position=position_snapshot(row.account_id, position),
+                    created_at=now,
+                )
+                try:
+                    # 唯一键兜底并发：冲突只回滚本条事件，不影响本轮其它规则。
+                    async with session.begin_nested():
+                        session.add(event)
+                        await session.flush()
+                        event.outbox_id = await enqueue(
+                            session,
+                            event.id,
+                            f"观察提醒：{row.name}",
+                            event.reason,
+                            {
+                                "event_id": event.id,
+                                "rule_id": row.id,
+                                "symbol": security.symbol,
+                                "value": result.value,
+                                "observation_only": True,
+                            },
+                        )
+                except IntegrityError:
+                    session.expunge(event)
+                    counts["skipped"] += 1
+                else:
+                    counts["triggered"] += 1
         repo.save_state(stored, result.state)
         await session.flush()
     return counts

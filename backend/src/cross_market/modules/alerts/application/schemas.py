@@ -146,6 +146,10 @@ class AlertRuleCreate(BaseModel):
     threshold: str = "1"
     reset_threshold: str = "0"
     cooldown_seconds: int = Field(default=300, strict=True, ge=0, le=86400)
+    # 0 表示不限；>0 为北京时间自然日内最多触发次数。
+    max_triggers_per_day: int = Field(default=0, strict=True, ge=0, le=100)
+    # 只提醒一次：触发过后不再重复，需显式重置规则才恢复布防。
+    once: bool = Field(default=False, strict=True)
     quiet_start: str | None = None
     quiet_end: str | None = None
     rule_config: dict | None = None
@@ -242,6 +246,8 @@ class AlertRuleResponse(UTCResponse):
     threshold: str
     reset_threshold: str
     cooldown_seconds: int
+    max_triggers_per_day: int = 0
+    once: bool = False
     quiet_start: str | None = None
     quiet_end: str | None = None
     rule_config: dict | None = None

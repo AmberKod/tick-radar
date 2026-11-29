@@ -41,6 +41,9 @@ class Rule:
     mode: str = "OBSERVATION"
     quiet_start: str | None = None
     quiet_end: str | None = None
+    # 0 表示不限；>0 为北京时间自然日内最多触发次数。
+    max_triggers_per_day: int = 0
+    once: bool = False
 
 
 @dataclass(frozen=True)
@@ -91,6 +94,8 @@ def evaluate(
     sample: Sample | None,
     now: datetime,
     invalid_reason: str = "报价缺失或不可用",
+    *,
+    triggers_today: int = 0,
 ) -> Result:
     def finish(current, status, reason, *, triggered=False, eligible=False, value=None):
         current = replace(
@@ -164,6 +169,23 @@ def evaluate(
             current,
             "QUIET",
             f"处于静默时段（{rule.quiet_start}–{rule.quiet_end} GMT+8），不触发通知",
+            eligible=True,
+            value=value,
+        )
+    # 限频门禁放在静默窗之后、冷却之前：命中条件但被上限挡住时只更新基线。
+    if hit and rule.once and state.trigger_count >= 1:
+        return finish(
+            current,
+            "ONCE_REACHED",
+            "该规则只提醒一次，已触发过；如需再次观察请重置规则",
+            eligible=True,
+            value=value,
+        )
+    if hit and rule.max_triggers_per_day > 0 and triggers_today >= rule.max_triggers_per_day:
+        return finish(
+            current,
+            "DAILY_LIMIT",
+            f"已达今日触发上限 {rule.max_triggers_per_day} 次，本笔只更新基线",
             eligible=True,
             value=value,
         )

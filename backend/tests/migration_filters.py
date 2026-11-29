@@ -13,7 +13,10 @@ def later_alert_object(obj, name, kind):
             ("t_alert_rule", "quiet_start"),
             ("t_alert_rule", "quiet_end"),
             ("t_alert_rule", "rule_config"),
+            ("t_alert_rule", "max_triggers_per_day"),
+            ("t_alert_rule", "once"),
             ("t_alert_log", "position"),
+            ("t_alert_log", "trigger_bucket"),
             ("t_security", "asset_class"),
             ("t_security", "venue_symbol"),
             ("t_security", "underlying_symbol"),
@@ -22,7 +25,7 @@ def later_alert_object(obj, name, kind):
             return True
         return False
     if kind == "index":
-        return name == "ix_t_alert_rule_account_id"
+        return name in {"ix_t_alert_rule_account_id", "uq_alert_log_rule_bucket"}
     if kind == "foreign_key_constraint":
         return table == "t_alert_rule" and [column.name for column in obj.columns] == ["account_id"]
     if kind == "unique_constraint" and table == "t_alert_outbox":

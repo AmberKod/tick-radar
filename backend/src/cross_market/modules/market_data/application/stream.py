@@ -15,6 +15,8 @@ class QuoteStreamSession:
         self.subscription = subscription
         self.initial = initial
         self.closed = False
+        self.connection_id = uuid4().hex
+        self.sequence = 0
 
     async def close(self):
         if self.closed:
@@ -26,9 +28,13 @@ class QuoteStreamSession:
             self.service.active.discard(self)
 
     def event(self, kind, *, snapshot=None, error=None):
+        self.sequence += 1
         return QuoteStreamEvent(
             id=uuid4().hex,
             event=kind,
+            connection_id=self.connection_id,
+            sequence=self.sequence,
+            server_time=datetime.now(UTC),
             symbols=self.symbols,
             quotes=snapshot.quotes if snapshot else [],
             checked_at=snapshot.checked_at if snapshot else datetime.now(UTC),

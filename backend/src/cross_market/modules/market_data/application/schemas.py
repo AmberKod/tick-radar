@@ -72,6 +72,11 @@ class QuoteStreamEvent(BaseModel):
     id: str
     event: Literal["snapshot", "quote.updated", "heartbeat", "error"]
     schema_version: Literal[1] = 1
+    # 连接级帧信封：客户端据此发现断号并主动重连补齐快照。
+    # 旧客户端可忽略，缺失时无法校验顺序。
+    connection_id: str | None = None
+    sequence: int | None = None
+    server_time: datetime | None = None
     symbols: list[str]
     quotes: list[QuoteDTO]
     checked_at: datetime

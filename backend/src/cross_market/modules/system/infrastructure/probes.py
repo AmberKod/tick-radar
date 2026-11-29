@@ -6,6 +6,7 @@ from sqlalchemy import text
 
 from cross_market.modules.system.application.schemas import ComponentStatus
 from cross_market.modules.system.infrastructure.task_status import task_statuses
+from cross_market.shared.database import SCHEMA_REVISION
 
 
 class InfrastructureProbes:
@@ -22,9 +23,18 @@ class InfrastructureProbes:
             async with asyncio.timeout(self.settings.probe_timeout_seconds):
                 async with self.engine.connect() as connection:
                     await connection.execute(text("SELECT 1"))
-            return ComponentStatus(status="healthy")
+                    revision = await connection.scalar(
+                        text("SELECT version_num FROM alembic_version")
+                    )
         except Exception:
             return ComponentStatus(status="unhealthy", detail="数据库探测失败")
+        if revision != SCHEMA_REVISION:
+            # 迁移未执行完时不接流量；只暴露版本号，不泄露连接信息。
+            return ComponentStatus(
+                status="unhealthy",
+                detail=f"数据库迁移版本不一致：期望 {SCHEMA_REVISION}，实际 {revision or '未知'}",
+            )
+        return ComponentStatus(status="healthy")
 
     async def redis_and_worker_status(self) -> tuple[ComponentStatus, ComponentStatus]:
         try:

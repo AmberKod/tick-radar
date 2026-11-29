@@ -121,3 +121,22 @@ async def event_exists(session, rule_id, trigger_number):
             AlertEvent.trigger_number == trigger_number,
         )
     )
+
+
+async def trigger_counts_since(session, since):
+    """一次性取出各规则自 since（北京时间当日零点转 UTC）以来的触发次数。"""
+    rows = await session.execute(
+        select(AlertEvent.rule_id, func.count())
+        .where(AlertEvent.created_at >= since)
+        .group_by(AlertEvent.rule_id)
+    )
+    return {rule_id: count for rule_id, count in rows}
+
+
+async def bucket_exists(session, rule_id, bucket):
+    return await session.scalar(
+        select(AlertEvent.id).where(
+            AlertEvent.rule_id == rule_id,
+            AlertEvent.trigger_bucket == bucket,
+        )
+    )

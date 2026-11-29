@@ -1,7 +1,17 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.mysql import DATETIME
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -31,6 +41,10 @@ class AlertRule(Base):
     threshold: Mapped[str] = mapped_column(String(34))
     reset_threshold: Mapped[str] = mapped_column(String(34))
     cooldown_seconds: Mapped[int] = mapped_column(Integer, default=300)
+    # 0 表示不限；>0 为北京时间自然日内最多触发次数。
+    max_triggers_per_day: Mapped[int] = mapped_column(Integer, default=0)
+    # 只提醒一次：触发过后不再重复，需显式重置规则才恢复布防。
+    once: Mapped[bool] = mapped_column(Boolean, default=False)
     # 可选北京时间静默时段（HH:MM），支持跨夜如 23:00–08:30。
     quiet_start: Mapped[str | None] = mapped_column(String(5), default=None)
     quiet_end: Mapped[str | None] = mapped_column(String(5), default=None)
@@ -65,6 +79,8 @@ class AlertEvent(Base):
         UniqueConstraint(
             "rule_id", "trigger_number", name="uq_alert_log_rule_trigger"
         ),
+        # 同一规则同一秒只允许一条事件；NULL（历史行）不参与唯一性。
+        Index("uq_alert_log_rule_bucket", "rule_id", "trigger_bucket", unique=True),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
@@ -80,6 +96,8 @@ class AlertEvent(Base):
     threshold: Mapped[str] = mapped_column(String(34))
     reason: Mapped[str] = mapped_column(Text)
     sample_key: Mapped[str] = mapped_column(String(64))
+    # 北京时间 YYYYMMDDHHMMSS：同一规则同一秒只允许一条事件，拦截并发重复落库。
+    trigger_bucket: Mapped[str | None] = mapped_column(String(14), default=None)
     rule_snapshot: Mapped[dict] = mapped_column(JSON)
     quote: Mapped[dict] = mapped_column(JSON)
     # none_as_null：无持仓快照时写数据库 NULL，而不是 JSON null。

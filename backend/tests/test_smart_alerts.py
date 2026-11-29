@@ -145,7 +145,7 @@ def test_0016_migration_upgrade_and_downgrade_guard(tmp_path):
     db_path = tmp_path / "m0016.db"
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.attributes["connection_url"] = f"sqlite+aiosqlite:///{db_path}"
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "0016")
     engine = create_engine(f"sqlite:///{db_path}")
     with engine.begin() as conn:
         assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "0016"
@@ -155,7 +155,7 @@ def test_0016_migration_upgrade_and_downgrade_guard(tmp_path):
     command.downgrade(cfg, "0015")
     with engine.begin() as conn:
         assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "0015"
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "0016")
     engine.dispose()
 
 
