@@ -80,4 +80,9 @@ withDefaults(
   border-radius: 2px;
   transform: translateY(-6px);
 }
+/* 窄屏下价格轴与分布图本身就很拥挤，隐藏文字标签只保留色块与虚线。 */
+@media (max-width: 520px) {
+  .vp-overlay { width: 52px; }
+  .vp-guide span { display: none; }
+}
 </style>

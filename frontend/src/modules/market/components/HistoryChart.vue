@@ -204,7 +204,7 @@ function refreshVolumeProfile() {
   const layout = layoutVolumeProfile(profile, price => {
     const coordinate = candlesSeries!.priceToCoordinate(price)
     return coordinate == null || !Number.isFinite(coordinate) ? null : coordinate
-  })
+  }, { maxWidth: (container.value?.clientWidth ?? 0) < 520 ? 48 : 88 })
   volumeBlocks.value = layout.blocks
   volumeGuides.value = layout.guides
   priceAxisWidth.value = chart.priceScale('right').width()
