@@ -4,6 +4,9 @@ import { RouterLink } from 'vue-router'
 import { NAlert, NButton } from 'naive-ui'
 import { SecuritySearch } from '../../securities'
 import { QuoteTable } from '../../market'
+import GroupSummaryBar from '../../market/components/GroupSummaryBar.vue'
+import { useSparklines } from '../../market/composables/useSparklines'
+import { useAuthStore } from '../../auth'
 import { createQuoteSubscription } from '../../market/stores/subscription'
 import { useWatchlistStore } from '../stores/watchlist'
 import * as api from '../api'
@@ -14,6 +17,13 @@ const store = useWatchlistStore()
 const busy = computed(() => store.loading || store.saving)
 const subscription = createQuoteSubscription()
 const { quotes, error: quoteError, stateLabel } = subscription
+// 分组概览与迷你走势只读取当前分组成员报价，不额外请求上游行情。
+const auth = useAuthStore()
+const boardSymbols = computed(() => quotes.value.map(item => item.symbol))
+const { items: sparklineItems, error: sparklineError } = useSparklines(
+  boardSymbols,
+  computed(() => auth.authenticated && boardSymbols.value.length > 0),
+)
 watch(() => store.selected, () => subscription.stop(), { flush: 'sync' })
 watch(() => store.items, () => subscription.subscribe(store.items.map(item => item.security.symbol)), { flush: 'sync' })
 window.addEventListener('auth:cleared', subscription.stop)
@@ -42,7 +52,9 @@ onBeforeUnmount(() => { window.removeEventListener('auth:cleared', subscription.
           <h3>观察报价</h3>
           <p class="muted">{{ stateLabel }}</p>
           <NAlert v-if="quoteError" type="warning">报价暂不可读，成员管理不受影响：{{ quoteError }}</NAlert>
-          <QuoteTable :quotes="quotes" empty-text="添加证券后显示观察报价；失败或时效未知将明确标注。" />
+          <GroupSummaryBar v-if="quotes.length" :quotes="quotes" label="当前分组概览" />
+          <p v-if="sparklineError" class="muted sparkline-error">迷你走势读取失败：{{ sparklineError }}</p>
+          <QuoteTable :quotes="quotes" :sparklines="sparklineItems" :sparkline-points="20" empty-text="添加证券后显示观察报价；失败或时效未知将明确标注。" />
           <p v-if="store.items.length > 50" class="muted">当前只观察前50个成员；完整列表仍可管理。</p>
           <h3 class="watchlist-manage-heading">添加与管理成员</h3>
           <WatchlistQuickAdd :group-id="store.selected" :disabled="busy || store.items.length >= 500" @added="() => void store.load(false)" />
@@ -57,4 +69,5 @@ onBeforeUnmount(() => { window.removeEventListener('auth:cleared', subscription.
 <style scoped>
 .watchlist-sec-link { display: inline-block; padding: 6px 12px; border: 1px solid #2f6fd0; border-radius: 4px; color: #2f6fd0; background: #fff; font-size: 13px; text-decoration: none; white-space: nowrap; }
 .watchlist-sec-link:hover { background: #2f6fd0; color: #fff; }
+.sparkline-error { font-size: 12px; }
 </style>
