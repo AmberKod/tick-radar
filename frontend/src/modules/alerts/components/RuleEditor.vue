@@ -184,6 +184,15 @@ async function save() {
         <div v-if="!smartMode" class="alert-fields"><label>触发阈值{{ draft.rule_type.startsWith('PRICE_') ? '' : '（%）' }}<input v-model="draft.threshold" aria-label="触发阈值" inputmode="decimal" required></label><label>重置阈值<input v-model="draft.reset_threshold" aria-label="重置阈值" inputmode="decimal" required></label></div>
         <label>冷却秒数<input v-model.number="draft.cooldown_seconds" aria-label="冷却秒数" type="number" min="0" max="86400" step="1" required></label>
 
+        <!-- 触发限频：每日上限与只提醒一次 -->
+        <div class="limit-box" data-testid="trigger-limit-config">
+          <div class="alert-fields">
+            <label>每日触发上限（0 表示不限）<input v-model.number="draft.max_triggers_per_day" aria-label="每日触发上限" type="number" min="0" max="100" step="1"></label>
+            <label class="alert-check limit-check"><input v-model="draft.once" type="checkbox" aria-label="只提醒一次">只提醒一次</label>
+          </div>
+          <p class="limit-hint">按北京时间自然日统计；达到上限或已提醒过一次时只更新基线、不发通知，可在规则详情里重置。</p>
+        </div>
+
         <!-- 跨夜静默窗 -->
         <div class="quiet-box" data-testid="quiet-window-config">
           <div class="alert-fields">
@@ -206,6 +215,9 @@ async function save() {
 
 <style scoped>
 .smart-box, .quiet-box { padding: 12px; border: 1px solid #dce5f2; border-radius: 8px; background: #f8fafd; display: grid; gap: 10px; }
+.limit-box { padding: 12px; border: 1px solid #e3e8ef; border-radius: 8px; background: #fbfcfe; display: grid; gap: 8px; }
+.limit-check { align-self: end; }
+.limit-hint { margin: 0; font-size: 12px; color: #64748b; }
 .composite-list { display: grid; gap: 8px; }
 .composite-row { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(100px, 140px) auto; gap: 8px; align-items: center; }
 .triple-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }

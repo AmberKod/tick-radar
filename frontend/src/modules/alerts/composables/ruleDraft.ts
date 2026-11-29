@@ -186,6 +186,8 @@ export function newRuleDraft(): AlertRuleCreate {
     threshold: '',
     reset_threshold: '',
     cooldown_seconds: 300,
+    max_triggers_per_day: 0,
+    once: false,
     quiet_start: null,
     quiet_end: null,
     rule_config: null,
@@ -203,6 +205,8 @@ export function ruleDraft(rule: AlertRule): AlertRuleCreate {
     threshold: rule.threshold,
     reset_threshold: rule.reset_threshold,
     cooldown_seconds: rule.cooldown_seconds,
+    max_triggers_per_day: rule.max_triggers_per_day ?? 0,
+    once: rule.once ?? false,
     quiet_start: rule.quiet_start ?? null,
     quiet_end: rule.quiet_end ?? null,
     rule_config: rule.rule_config ?? null,
@@ -239,6 +243,12 @@ export function rulePayload(draft: AlertRuleCreate): AlertRuleCreate {
   if (!Number.isInteger(body.cooldown_seconds) || body.cooldown_seconds! < 0 || body.cooldown_seconds! > 86400) {
     throw new Error('冷却时间须为 0–86400 的整数秒')
   }
+  const dailyCap = body.max_triggers_per_day ?? 0
+  if (!Number.isInteger(dailyCap) || dailyCap < 0 || dailyCap > 100) {
+    throw new Error('每日触发上限须为 0–100 的整数（0 表示不限）')
+  }
+  body.max_triggers_per_day = dailyCap
+  body.once = body.once === true
   if (body.mode === 'REALTIME' && body.enabled) {
     throw new Error('源延迟未知，实时风控尚未验收；实时规则只能保存为停用')
   }

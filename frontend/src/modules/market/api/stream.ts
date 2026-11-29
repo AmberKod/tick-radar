@@ -55,6 +55,8 @@ export async function streamQuotes(symbols: string[], options: {
     const controller = new AbortController(), requestId = crypto.randomUUID(), token = getAccessToken(), generation = getSessionGeneration()
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined, timer: ReturnType<typeof setTimeout> | undefined
     let receivedSnapshot = false
+    // 连接级序号：同一连接内序号必须连续，断档即重连并用首帧快照补齐。
+    let streamConnection = '', streamSequence = 0
     const abort = () => { controller.abort(); void reader?.cancel().catch(() => {}) }
     const arm = () => { clearTimeout(timer); timer = setTimeout(abort, 45_000) }
     signal.addEventListener('abort', abort, { once: true })
@@ -77,6 +79,13 @@ export async function streamQuotes(symbols: string[], options: {
         if (envelope.event !== event || envelope.schema_version !== 1 || !Array.isArray(envelope.quotes)) throw new Error('行情流事件格式无效')
         if (event === 'error') throw new ApiError(envelope.error?.message || '行情流暂不可用', 0, envelope.error?.code || 'STREAM_ERROR', requestId)
         if (!receivedSnapshot && event !== 'snapshot') throw new Error('行情流缺少初始快照')
+        if (envelope.connection_id && typeof envelope.sequence === 'number') {
+          if (envelope.connection_id === streamConnection && envelope.sequence !== streamSequence + 1) {
+            throw new Error('行情流序号断档，正在重新同步')
+          }
+          streamConnection = envelope.connection_id
+          streamSequence = envelope.sequence
+        }
         if (event === 'snapshot') { receivedSnapshot = true; options.onState('connected') }
         options.onEvent(envelope)
       })

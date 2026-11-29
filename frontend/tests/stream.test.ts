@@ -5,11 +5,29 @@ import { createQuoteSubscription } from '../src/modules/market/stores/subscripti
 const encoder = new TextEncoder()
 const envelope = (event = 'snapshot') => ({ id: '1', event, schema_version: 1, symbols: ['US:AAPL'], quotes: [], checked_at: '2026-01-01T00:00:00Z', observation_only: true, error: null })
 const frame = (event = 'snapshot') => `event: ${event}\r\ndata: ${JSON.stringify(envelope(event))}\r\n\r\n`
+const seqEnvelope = (connection: string, sequence: number, event = 'heartbeat') => ({ ...envelope(event), connection_id: connection, sequence, server_time: '2026-01-01T00:00:00Z' })
+const seqFrame = (connection: string, sequence: number, event = 'heartbeat') => `event: ${event}\r\ndata: ${JSON.stringify(seqEnvelope(connection, sequence, event))}\r\n\r\n`
 function response(text: string, close = false) {
   return new Response(new ReadableStream({ start(controller) { controller.enqueue(encoder.encode(text)); if (close) controller.close() } }), { headers: { 'Content-Type': 'text/event-stream' } })
 }
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); setAccessToken('') })
 describe('行情 SSE', () => {
+  it('同一连接序号断档时主动重连补齐快照', async () => {
+    vi.useFakeTimers()
+    const first = seqFrame('c1', 1, 'snapshot') + seqFrame('c1', 3)
+    const second = seqFrame('c2', 1, 'snapshot')
+    const fetchMock = vi.fn().mockResolvedValueOnce(response(first, true)).mockResolvedValueOnce(response(second))
+    vi.stubGlobal('fetch', fetchMock)
+    const controller = new AbortController(), onEvent = vi.fn(), onState = vi.fn()
+    const pending = streamQuotes(['US:AAPL'], { signal: controller.signal, onEvent, onState, onError: vi.fn() })
+    await vi.advanceTimersByTimeAsync(1250)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    // 断号帧被丢弃，第二次连接重新收到 snapshot 后才算 connected。
+    expect(onEvent).toHaveBeenCalledTimes(2)
+    expect(onState).toHaveBeenLastCalledWith('connected')
+    controller.abort(); await pending; await vi.advanceTimersByTimeAsync(60_000)
+  })
+
   it('跨 chunk 处理 CRLF、多行 data 和 UTF8', () => {
     const events: unknown[] = [], parse = createSSEParser((event, data) => events.push([event, data]))
     const bytes = encoder.encode(':注释\r\nevent: snapshot\r\ndata: 中文\r\ndata: 第二行\r\n\r\n')

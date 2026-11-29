@@ -82,6 +82,8 @@ async function submit() {
       threshold: threshold.value,
       reset_threshold: resetThreshold.value,
       cooldown_seconds: 300,
+      max_triggers_per_day: 0,
+      once: false,
       enabled: enabled.value,
     })
     await createRule(payload)

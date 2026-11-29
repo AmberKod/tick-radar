@@ -11,6 +11,23 @@ vi.mock('../src/modules/alerts/components/ExchangeSecuritySearch.vue', () => ({
   default: { template: '<div data-testid="cx-search" />' },
 }))
 
+describe('V2.43 预警限频字段', () => {
+  it('rulePayload 校验每日上限并保留只提醒一次', async () => {
+    const { rulePayload } = await import('../src/modules/alerts/composables/ruleDraft')
+    const base = {
+      name: '限频规则', security_id: 'sec-1', account_id: null, rule_type: 'PRICE_CROSS_UP' as const,
+      mode: 'OBSERVATION' as const, threshold: '120', reset_threshold: '119', cooldown_seconds: 0,
+      max_triggers_per_day: 3, once: true, quiet_start: null, quiet_end: null, rule_config: null, enabled: true,
+    }
+    const payload = rulePayload({ ...base })
+    expect(payload.max_triggers_per_day).toBe(3)
+    expect(payload.once).toBe(true)
+    expect(() => rulePayload({ ...base, max_triggers_per_day: 101 })).toThrow('每日触发上限')
+    expect(() => rulePayload({ ...base, max_triggers_per_day: -1 })).toThrow('每日触发上限')
+    expect(rulePayload({ ...base, max_triggers_per_day: 0, once: false }).once).toBe(false)
+  })
+})
+
 describe('V2.41 智能预警规则草稿与编辑器', () => {
   it('rulePayload 校验跨夜静默窗与指标/复合规则配置', () => {
     const smart = defaultSmartConfig()
@@ -23,6 +40,8 @@ describe('V2.41 智能预警规则草稿与编辑器', () => {
       threshold: '',
       reset_threshold: '',
       cooldown_seconds: 300,
+      max_triggers_per_day: 3,
+      once: false,
       quiet_start: '23:00',
       quiet_end: '08:30',
       rule_config: buildRuleConfig('INDICATOR_SIGNAL', smart),
@@ -30,6 +49,8 @@ describe('V2.41 智能预警规则草稿与编辑器', () => {
     })
     expect(payload.threshold).toBe('1')
     expect(payload.reset_threshold).toBe('0')
+    expect(payload.max_triggers_per_day).toBe(3)
+    expect(payload.once).toBe(false)
     expect(payload.quiet_start).toBe('23:00')
     expect(payload.quiet_end).toBe('08:30')
     expect((payload.rule_config as Record<string, unknown>).signal).toBe('MACD_GOLDEN_CROSS')
