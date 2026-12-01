@@ -2561,6 +2561,82 @@
         ]
       }
     },
+    "/api/v1/market/capabilities": {
+      "get": {
+        "tags": [
+          "market"
+        ],
+        "summary": "Capabilities",
+        "operationId": "capabilities_api_v1_market_capabilities_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapabilitiesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/market/sparklines": {
       "post": {
         "tags": [
@@ -10831,6 +10907,44 @@
         ],
         "title": "CalendarState"
       },
+      "CapabilitiesResponse": {
+        "properties": {
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked At"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderCapability"
+            },
+            "type": "array",
+            "title": "Providers"
+          },
+          "datasets": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetCapability"
+            },
+            "type": "array",
+            "title": "Datasets"
+          },
+          "priorities": {
+            "items": {
+              "$ref": "#/components/schemas/PriorityCapability"
+            },
+            "type": "array",
+            "title": "Priorities"
+          }
+        },
+        "type": "object",
+        "required": [
+          "checked_at",
+          "providers",
+          "datasets",
+          "priorities"
+        ],
+        "title": "CapabilitiesResponse"
+      },
       "ClosePreviewRequest": {
         "properties": {
           "symbol": {
@@ -11522,6 +11636,99 @@
           "formula_notes"
         ],
         "title": "DailyIndicatorsResponse"
+      },
+      "DatasetCapability": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded",
+              "unknown",
+              "unconfigured",
+              "unavailable"
+            ],
+            "title": "Status"
+          },
+          "markets": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetMarketCapability"
+            },
+            "type": "array",
+            "title": "Markets"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "label",
+          "status",
+          "markets"
+        ],
+        "title": "DatasetCapability"
+      },
+      "DatasetMarketCapability": {
+        "properties": {
+          "market": {
+            "type": "string",
+            "title": "Market"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded",
+              "unknown",
+              "unconfigured",
+              "unavailable"
+            ],
+            "title": "Status"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "fallback_from": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fallback From"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "market",
+          "status"
+        ],
+        "title": "DatasetMarketCapability"
       },
       "DrawdownSummary": {
         "properties": {
@@ -16149,6 +16356,27 @@
         ],
         "title": "PositionConcentrationItem"
       },
+      "PriorityCapability": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "order": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Order"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "order"
+        ],
+        "title": "PriorityCapability"
+      },
       "ProfileContext": {
         "properties": {
           "timeframe": {
@@ -16621,6 +16849,128 @@
           "items"
         ],
         "title": "ProfilesResponse"
+      },
+      "ProviderCapability": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "REST",
+              "WS",
+              "REST+WS"
+            ],
+            "title": "Transport"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "configured": {
+            "type": "boolean",
+            "title": "Configured"
+          },
+          "proxy_configured": {
+            "type": "boolean",
+            "title": "Proxy Configured",
+            "default": false
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded",
+              "unknown",
+              "unconfigured",
+              "unavailable"
+            ],
+            "title": "Status"
+          },
+          "circuit_status": {
+            "type": "string",
+            "enum": [
+              "closed",
+              "open",
+              "half_open",
+              "n/a"
+            ],
+            "title": "Circuit Status",
+            "default": "n/a"
+          },
+          "consecutive_failures": {
+            "type": "integer",
+            "title": "Consecutive Failures",
+            "default": 0
+          },
+          "cooldown_remaining_seconds": {
+            "type": "number",
+            "title": "Cooldown Remaining Seconds",
+            "default": 0.0
+          },
+          "last_error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error Code"
+          },
+          "last_success_seconds_ago": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success Seconds Ago"
+          },
+          "datasets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Datasets"
+          },
+          "dataset_markets": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Dataset Markets"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "label",
+          "transport",
+          "enabled",
+          "configured",
+          "status"
+        ],
+        "title": "ProviderCapability"
       },
       "QuoteDTO": {
         "properties": {

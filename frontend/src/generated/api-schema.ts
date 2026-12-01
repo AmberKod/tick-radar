@@ -438,6 +438,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/market/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Capabilities */
+        get: operations["capabilities_api_v1_market_capabilities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/market/sparklines": {
         parameters: {
             query?: never;
@@ -1970,6 +1987,20 @@ export interface components {
          */
         CalendarState: "REGULAR_SESSION" | "LUNCH_BREAK" | "OUTSIDE_REGULAR_SESSION" | "CLOSED" | "UNKNOWN";
         /** ClosePreviewRequest */
+        /** CapabilitiesResponse */
+        CapabilitiesResponse: {
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Providers */
+            providers: components["schemas"]["ProviderCapability"][];
+            /** Datasets */
+            datasets: components["schemas"]["DatasetCapability"][];
+            /** Priorities */
+            priorities: components["schemas"]["PriorityCapability"][];
+        };
         ClosePreviewRequest: {
             /** Symbol */
             symbol: string;
@@ -2211,6 +2242,41 @@ export interface components {
             extras?: components["schemas"]["DailyIndicatorExtras"] | null;
         };
         /** DrawdownSummary */
+        /** DatasetCapability */
+        DatasetCapability: {
+            /** Name */
+            name: string;
+            /** Label */
+            label: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "degraded" | "unknown" | "unconfigured" | "unavailable";
+            /** Markets */
+            markets: components["schemas"]["DatasetMarketCapability"][];
+            /** Warnings */
+            warnings?: string[];
+        };
+        /** DatasetMarketCapability */
+        DatasetMarketCapability: {
+            /** Market */
+            market: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "degraded" | "unknown" | "unconfigured" | "unavailable";
+            /** Source */
+            source?: string | null;
+            /** Fallback From */
+            fallback_from?: string[];
+            /**
+             * Note
+             * @default
+             */
+            note?: string;
+        };
         DrawdownSummary: {
             /** Snapshot Count */
             snapshot_count: number;
@@ -4093,6 +4159,13 @@ export interface components {
             concentration_warning: boolean;
         };
         /** ProfileContext */
+        /** PriorityCapability */
+        PriorityCapability: {
+            /** Name */
+            name: string;
+            /** Order */
+            order: string[];
+        };
         ProfileContext: {
             /**
              * Timeframe
@@ -4298,6 +4371,60 @@ export interface components {
             items: components["schemas"]["ProfileResponse"][];
         };
         /** QuoteDTO */
+        /** ProviderCapability */
+        ProviderCapability: {
+            /** Name */
+            name: string;
+            /** Label */
+            label: string;
+            /**
+             * Transport
+             * @enum {string}
+             */
+            transport: "REST" | "WS" | "REST+WS";
+            /** Enabled */
+            enabled: boolean;
+            /** Configured */
+            configured: boolean;
+            /**
+             * Proxy Configured
+             * @default false
+             */
+            proxy_configured?: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "degraded" | "unknown" | "unconfigured" | "unavailable";
+            /**
+             * Circuit Status
+             * @default n/a
+             * @enum {string}
+             */
+            circuit_status?: "closed" | "open" | "half_open" | "n/a";
+            /**
+             * Consecutive Failures
+             * @default 0
+             */
+            consecutive_failures?: number;
+            /**
+             * Cooldown Remaining Seconds
+             * @default 0
+             */
+            cooldown_remaining_seconds?: number;
+            /** Last Error Code */
+            last_error_code?: string | null;
+            /** Last Success Seconds Ago */
+            last_success_seconds_ago?: number | null;
+            /** Datasets */
+            datasets?: string[];
+            /** Dataset Markets */
+            dataset_markets?: {
+                [key: string]: string[];
+            };
+            /** Warnings */
+            warnings?: string[];
+        };
         QuoteDTO: {
             /** Symbol */
             symbol: string;
@@ -7257,6 +7384,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SourcesHealthResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    capabilities_api_v1_market_capabilities_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapabilitiesResponse"];
                 };
             };
             /** @description Unauthorized */
