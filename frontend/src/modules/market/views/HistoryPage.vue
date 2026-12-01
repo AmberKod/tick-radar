@@ -224,7 +224,7 @@ function time(value: string) {
         <span v-if="navSymbols.length > 1" class="nav-shortcut-hint">支持键盘 ← / → 切换</span>
       </div>
       <p v-if="period === 'day'" class="muted">周期：日线 · 排除交易所当地日期为今天的 Bar · 成交量保留原始口径 · 美股暂不支持后复权</p>
-      <p v-else class="muted">周期：15分钟 · 沪深走腾讯、美股优先 Alpaca、港股与未配 Alpaca 的美股走通达信扩展行情（≤700 根、近 1–3 个交易日）· 仅呈现时间标签不晚于当前时间减 {{ minuteGraceText }} 的 Bar（上游标签为区间结束时刻）；不代表历史连续性，不自动刷新。</p>
+      <p v-else class="muted">周期：15分钟 · 沪深走腾讯、美股优先 Alpaca、港股与未配 Alpaca 的美股走通达信扩展行情（≤700 根、近 1–3 个交易日）· 仅呈现时间标签不晚于当前时间减 {{ minuteGraceText }}的 Bar（上游标签为区间结束时刻）；不代表历史连续性，不自动刷新。</p>
     </section>
     <NAlert v-if="quickAlertNotice" type="success" closable data-testid="quick-alert-notice" @close="quickAlertNotice = ''">{{ quickAlertNotice }}</NAlert>
     <NAlert v-if="error" type="error" :title="`${title}读取失败`" role="alert">{{ error }}</NAlert>
