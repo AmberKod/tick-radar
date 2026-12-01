@@ -3,7 +3,8 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request
 
-from cross_market.modules.analytics.application import service, tail_service
+from cross_market.modules.analytics.application import risk, service, tail_service
+from cross_market.modules.analytics.application.risk_schemas import PortfolioRiskResponse
 from cross_market.modules.analytics.application.schemas import AnalyticsOverviewResponse, Currency
 from cross_market.modules.analytics.application.tail_schemas import (
     TailCandidateQuery,
@@ -40,10 +41,23 @@ async def analytics_overview(
     )
 
 
-@router.get("/tail-sessions", response_model=TailSessionListResponse)
-async def tail_sessions(
-    session: Session, limit: Annotated[int, Query(ge=1, le=90)] = 30
+@router.get("/risk", response_model=PortfolioRiskResponse)
+async def portfolio_risk(
+    request: Request,
+    session: Session,
+    base_currency: Annotated[Currency, Query()] = "CNY",
+    snapshot_limit: Annotated[int, Query(ge=2, le=100)] = 60,
 ):
+    return await risk.get_risk(
+        session,
+        request.app.state.quote_service,
+        base_currency=base_currency,
+        snapshot_limit=snapshot_limit,
+    )
+
+
+@router.get("/tail-sessions", response_model=TailSessionListResponse)
+async def tail_sessions(session: Session, limit: Annotated[int, Query(ge=1, le=90)] = 30):
     return await tail_service.list_sessions(session, limit)
 
 
