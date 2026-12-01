@@ -1408,6 +1408,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analytics/risk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Portfolio Risk */
+        get: operations["portfolio_risk_api_v1_analytics_risk_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analytics/tail-sessions": {
         parameters: {
             query?: never;
@@ -3942,6 +3959,35 @@ export interface components {
             reason: string;
         };
         /** PortfolioSummary */
+        /** PortfolioRiskResponse */
+        PortfolioRiskResponse: {
+            /**
+             * Base Currency
+             * @enum {string}
+             */
+            base_currency: "CNY" | "HKD" | "USD";
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /**
+             * Observation Only
+             * @default true
+             */
+            observation_only?: true;
+            /** Complete */
+            complete: boolean;
+            /** Flags */
+            flags: components["schemas"]["RiskFlag"][];
+            /** By Market */
+            by_market?: components["schemas"]["AllocationBucket"][];
+            /** By Currency */
+            by_currency?: components["schemas"]["AllocationBucket"][];
+            coverage: components["schemas"]["RiskCoverage"];
+            /** Warnings */
+            warnings?: string[];
+        };
         PortfolioSummary: {
             account: components["schemas"]["PortfolioAccount"];
             /** Cash Balance */
@@ -4637,6 +4683,43 @@ export interface components {
             warnings?: string[];
         };
         /** ScheduleCreate */
+        /** RiskCoverage */
+        RiskCoverage: {
+            /** Total Positions */
+            total_positions: number;
+            /** Priced Positions */
+            priced_positions: number;
+            /** Missing Price */
+            missing_price: number;
+            /** Stale Price */
+            stale_price: number;
+        };
+        /** RiskFlag */
+        RiskFlag: {
+            /**
+             * Key
+             * @enum {string}
+             */
+            key:
+                | "position_concentration"
+                | "sector_concentration"
+                | "drawdown"
+                | "stop_loss"
+                | "price_quality";
+            /** Label */
+            label: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "alert" | "watch" | "ok" | "unavailable";
+            /** Detail */
+            detail: string;
+            /** Metrics */
+            metrics?: {
+                [key: string]: string;
+            };
+        };
         ScheduleCreate: {
             /** Name */
             name: string;
@@ -12268,6 +12351,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AnalyticsOverviewResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    portfolio_risk_api_v1_analytics_risk_get: {
+        parameters: {
+            query?: {
+                base_currency?: "CNY" | "HKD" | "USD";
+                snapshot_limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioRiskResponse"];
                 };
             };
             /** @description Unauthorized */

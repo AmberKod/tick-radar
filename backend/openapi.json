@@ -9180,6 +9180,111 @@
         }
       }
     },
+    "/api/v1/analytics/risk": {
+      "get": {
+        "tags": [
+          "analytics"
+        ],
+        "summary": "Portfolio Risk",
+        "operationId": "portfolio_risk_api_v1_analytics_risk_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "base_currency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "CNY",
+                "HKD",
+                "USD"
+              ],
+              "type": "string",
+              "default": "CNY",
+              "title": "Base Currency"
+            }
+          },
+          {
+            "name": "snapshot_limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 2,
+              "default": 60,
+              "title": "Snapshot Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioRiskResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/analytics/tail-sessions": {
       "get": {
         "tags": [
@@ -15844,6 +15949,74 @@
         ],
         "title": "PortfolioReversalCreate"
       },
+      "PortfolioRiskResponse": {
+        "properties": {
+          "base_currency": {
+            "type": "string",
+            "enum": [
+              "CNY",
+              "HKD",
+              "USD"
+            ],
+            "title": "Base Currency"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked At"
+          },
+          "observation_only": {
+            "type": "boolean",
+            "const": true,
+            "title": "Observation Only",
+            "default": true
+          },
+          "complete": {
+            "type": "boolean",
+            "title": "Complete"
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/RiskFlag"
+            },
+            "type": "array",
+            "title": "Flags"
+          },
+          "by_market": {
+            "items": {
+              "$ref": "#/components/schemas/AllocationBucket"
+            },
+            "type": "array",
+            "title": "By Market"
+          },
+          "by_currency": {
+            "items": {
+              "$ref": "#/components/schemas/AllocationBucket"
+            },
+            "type": "array",
+            "title": "By Currency"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/RiskCoverage"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "base_currency",
+          "checked_at",
+          "complete",
+          "flags",
+          "coverage"
+        ],
+        "title": "PortfolioRiskResponse"
+      },
       "PortfolioSummary": {
         "properties": {
           "account": {
@@ -17532,6 +17705,83 @@
         ],
         "title": "ReturnBreakdown",
         "description": "观察口径收益拆解；任一持仓/账户缺少有效汇率或报价时对应汇总项为 None，不伪造零值。"
+      },
+      "RiskCoverage": {
+        "properties": {
+          "total_positions": {
+            "type": "integer",
+            "title": "Total Positions"
+          },
+          "priced_positions": {
+            "type": "integer",
+            "title": "Priced Positions"
+          },
+          "missing_price": {
+            "type": "integer",
+            "title": "Missing Price"
+          },
+          "stale_price": {
+            "type": "integer",
+            "title": "Stale Price"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total_positions",
+          "priced_positions",
+          "missing_price",
+          "stale_price"
+        ],
+        "title": "RiskCoverage",
+        "description": "价格覆盖：缺价与过期价分别计数，同一持仓只计一次。"
+      },
+      "RiskFlag": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "position_concentration",
+              "sector_concentration",
+              "drawdown",
+              "stop_loss",
+              "price_quality"
+            ],
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "alert",
+              "watch",
+              "ok",
+              "unavailable"
+            ],
+            "title": "Status"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Metrics"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "status",
+          "detail"
+        ],
+        "title": "RiskFlag"
       },
       "ScheduleCreate": {
         "properties": {
