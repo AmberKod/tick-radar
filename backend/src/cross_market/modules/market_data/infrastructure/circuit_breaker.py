@@ -24,6 +24,10 @@ class SourceCircuitState:
     opened_until: float = 0.0
     half_open_in_flight: bool = False
     last_error_code: str | None = None
+    successes: int = 0
+    failures: int = 0
+    # 单调时钟下的最近成功时刻；0 表示本进程内从未成功过（用于区分「未探测」与「已确认可用」）。
+    last_success_at: float = 0.0
 
 
 class SourceCircuitBreaker:
@@ -71,11 +75,14 @@ class SourceCircuitBreaker:
         state.opened_until = 0.0
         state.half_open_in_flight = False
         state.last_error_code = None
+        state.successes += 1
+        state.last_success_at = self._clock()
 
     def record_failure(self, source_name: str, error_code: str) -> bool:
         """记录一次源级失败；若本次触发或延续熔断返回 True。"""
         state = self._state(source_name)
         state.last_error_code = error_code
+        state.failures += 1
         was_half_open = state.half_open_in_flight
         state.half_open_in_flight = False
         state.consecutive_failures += 1
@@ -100,5 +107,10 @@ class SourceCircuitBreaker:
                 "consecutive_failures": state.consecutive_failures,
                 "cooldown_remaining_seconds": round(remaining, 1),
                 "last_error_code": state.last_error_code,
+                "successes": state.successes,
+                "failures": state.failures,
+                "last_success_seconds_ago": (
+                    round(now - state.last_success_at, 1) if state.last_success_at > 0 else None
+                ),
             }
         return result

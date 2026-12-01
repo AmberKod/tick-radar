@@ -35,6 +35,9 @@ def test_circuit_breaker_lifecycle_open_half_open_and_recover():
     snap = cb.snapshot()
     assert snap["finnhub_rest"]["status"] == "open"
     assert snap["finnhub_rest"]["last_error_code"] == "PROVIDER_RATE_LIMIT"
+    # 只有 allow 探测、从未成功过的源必须保持「无成功证据」，不能被当作可用。
+    assert snap["tencent_public"]["successes"] == 0
+    assert snap["tencent_public"]["last_success_seconds_ago"] is None
 
     # 冷却到期进入半开，仅放行 1 次试探请求
     now[0] = 131.0
@@ -50,7 +53,11 @@ def test_circuit_breaker_lifecycle_open_half_open_and_recover():
     assert cb.allow("finnhub_rest") is True
     cb.record_success("finnhub_rest")
     assert cb.allow("finnhub_rest") is True
-    assert cb.snapshot()["finnhub_rest"]["status"] == "closed"
+    recovered = cb.snapshot()["finnhub_rest"]
+    assert recovered["status"] == "closed"
+    assert recovered["successes"] == 1
+    assert recovered["failures"] == 3
+    assert recovered["last_success_seconds_ago"] == 0.0
 
 
 async def test_quote_service_skips_open_finnhub_circuit_and_falls_back_fast():

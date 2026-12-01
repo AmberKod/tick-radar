@@ -3,6 +3,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
 
+from cross_market.modules.market_data.application.capabilities_schemas import (
+    CapabilitiesResponse,
+)
 from cross_market.modules.market_data.application.history_schemas import HistoryResponse
 from cross_market.modules.market_data.application.minute_schemas import MinuteHistoryResponse
 from cross_market.modules.market_data.application.schemas import (
@@ -89,6 +92,11 @@ async def refresh_quotes(request: Request, body: RefreshRequest):
 @router.get("/sources/health", response_model=SourcesHealthResponse)
 async def sources_health(request: Request):
     return request.app.state.quote_service.sources_health()
+
+
+@router.get("/capabilities", response_model=CapabilitiesResponse)
+async def capabilities(request: Request):
+    return request.app.state.quote_service.capabilities()
 
 
 @router.post("/sparklines", response_model=SparklineResponse)

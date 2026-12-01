@@ -5,6 +5,10 @@ from time import monotonic
 
 from cross_market.modules.market_calendar.application.schemas import Exchange
 from cross_market.modules.market_calendar.application.service import CalendarService
+from cross_market.modules.market_data.application.capabilities import build_capabilities
+from cross_market.modules.market_data.application.capabilities_schemas import (
+    CapabilitiesResponse,
+)
 from cross_market.modules.market_data.application.ports import ProviderFailure
 from cross_market.modules.market_data.application.schemas import (
     QuoteDTO,
@@ -724,4 +728,8 @@ class QuoteService:
             ),
         ]
         return SourcesHealthResponse(checked_at=datetime.now(UTC), sources=items)
+
+    def capabilities(self) -> CapabilitiesResponse:
+        """数据集 × 市场的数据能力视图；只读配置与熔断快照，不触发外部请求。"""
+        return build_capabilities(self.settings, self.circuit_breaker.snapshot())
 
