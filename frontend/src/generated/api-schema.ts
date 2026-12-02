@@ -1425,6 +1425,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analytics/backtest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Backtest
+         * @description 历史日线回测（快慢均线）。信号取自 t 收盘、成交在 t+1 开盘，无未来函数。
+         */
+        post: operations["run_backtest_api_v1_analytics_backtest_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analytics/tail-sessions": {
         parameters: {
             query?: never;
@@ -1935,6 +1955,162 @@ export interface components {
             /** Token Enabled */
             token_enabled: boolean;
         };
+        /** BacktestEquityPoint */
+        BacktestEquityPoint: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Equity */
+            equity: string;
+        };
+        /** BacktestMetrics */
+        BacktestMetrics: {
+            /** Total Return Pct */
+            total_return_pct: string;
+            /** Annualized Return Pct */
+            annualized_return_pct?: string | null;
+            /** Max Drawdown Pct */
+            max_drawdown_pct: string;
+            /** Sharpe */
+            sharpe?: string | null;
+            /** Win Rate Pct */
+            win_rate_pct?: string | null;
+            /** Exposure Pct */
+            exposure_pct: string;
+            /** Trade Count */
+            trade_count: number;
+            /** Final Equity */
+            final_equity: string;
+        };
+        /** BacktestParamsEcho */
+        BacktestParamsEcho: {
+            /** Fast */
+            fast: number;
+            /** Slow */
+            slow: number;
+            /** Fee Rate */
+            fee_rate: string;
+            /** Slippage Rate */
+            slippage_rate: string;
+            /** Initial Cash */
+            initial_cash: string;
+        };
+        /** BacktestRequest */
+        BacktestRequest: {
+            /** Symbol */
+            symbol: string;
+            /**
+             * Limit
+             * @default 250
+             */
+            limit: number;
+            /**
+             * Adjustment
+             * @default raw
+             * @enum {string}
+             */
+            adjustment: "raw" | "qfq" | "hfq";
+            /**
+             * Fast
+             * @default 5
+             */
+            fast: number;
+            /**
+             * Slow
+             * @default 20
+             */
+            slow: number;
+            /**
+             * Fee Rate
+             * @default 0.0003
+             */
+            fee_rate: number | string;
+            /**
+             * Slippage Rate
+             * @default 0.0005
+             */
+            slippage_rate: number | string;
+            /**
+             * Initial Cash
+             * @default 100000
+             */
+            initial_cash: number | string;
+        };
+        /** BacktestResponse */
+        BacktestResponse: {
+            /** Symbol */
+            symbol: string;
+            /**
+             * Market
+             * @enum {string}
+             */
+            market: "CN" | "HK" | "US";
+            /**
+             * Currency
+             * @enum {string}
+             */
+            currency: "CNY" | "HKD" | "USD";
+            /**
+             * Adjustment
+             * @enum {string}
+             */
+            adjustment: "raw" | "qfq" | "hfq";
+            /** Data Source */
+            data_source: string;
+            /** Bars Used */
+            bars_used: number;
+            /**
+             * From Date
+             * Format: date
+             */
+            from_date: string;
+            /**
+             * To Date
+             * Format: date
+             */
+            to_date: string;
+            params: components["schemas"]["BacktestParamsEcho"];
+            metrics: components["schemas"]["BacktestMetrics"];
+            /** Open Position */
+            open_position: boolean;
+            /** Trades */
+            trades: components["schemas"]["BacktestTradeDTO"][];
+            /** Equity */
+            equity: components["schemas"]["BacktestEquityPoint"][];
+            /**
+             * Observation Only
+             * @default true
+             * @constant
+             */
+            observation_only: true;
+            /** Lookahead Guard */
+            lookahead_guard: string;
+            /** Warnings */
+            warnings: string[];
+        };
+        /** BacktestTradeDTO */
+        BacktestTradeDTO: {
+            /**
+             * Entry Date
+             * Format: date
+             */
+            entry_date: string;
+            /**
+             * Exit Date
+             * Format: date
+             */
+            exit_date: string;
+            /** Entry Price */
+            entry_price: string;
+            /** Exit Price */
+            exit_price: string;
+            /** Return Pct */
+            return_pct: string;
+            /** Holding Bars */
+            holding_bars: number;
+        };
         /**
          * CalendarBasis
          * @enum {string}
@@ -2003,7 +2179,6 @@ export interface components {
          * @enum {string}
          */
         CalendarState: "REGULAR_SESSION" | "LUNCH_BREAK" | "OUTSIDE_REGULAR_SESSION" | "CLOSED" | "UNKNOWN";
-        /** ClosePreviewRequest */
         /** CapabilitiesResponse */
         CapabilitiesResponse: {
             /**
@@ -2018,6 +2193,7 @@ export interface components {
             /** Priorities */
             priorities: components["schemas"]["PriorityCapability"][];
         };
+        /** ClosePreviewRequest */
         ClosePreviewRequest: {
             /** Symbol */
             symbol: string;
@@ -2258,7 +2434,6 @@ export interface components {
             formula_notes: string[];
             extras?: components["schemas"]["DailyIndicatorExtras"] | null;
         };
-        /** DrawdownSummary */
         /** DatasetCapability */
         DatasetCapability: {
             /** Name */
@@ -2292,8 +2467,9 @@ export interface components {
              * Note
              * @default
              */
-            note?: string;
+            note: string;
         };
+        /** DrawdownSummary */
         DrawdownSummary: {
             /** Snapshot Count */
             snapshot_count: number;
@@ -3958,7 +4134,6 @@ export interface components {
             /** Reason */
             reason: string;
         };
-        /** PortfolioSummary */
         /** PortfolioRiskResponse */
         PortfolioRiskResponse: {
             /**
@@ -3974,8 +4149,9 @@ export interface components {
             /**
              * Observation Only
              * @default true
+             * @constant
              */
-            observation_only?: true;
+            observation_only: true;
             /** Complete */
             complete: boolean;
             /** Flags */
@@ -3988,6 +4164,7 @@ export interface components {
             /** Warnings */
             warnings?: string[];
         };
+        /** PortfolioSummary */
         PortfolioSummary: {
             account: components["schemas"]["PortfolioAccount"];
             /** Cash Balance */
@@ -4204,7 +4381,6 @@ export interface components {
              */
             concentration_warning: boolean;
         };
-        /** ProfileContext */
         /** PriorityCapability */
         PriorityCapability: {
             /** Name */
@@ -4212,6 +4388,7 @@ export interface components {
             /** Order */
             order: string[];
         };
+        /** ProfileContext */
         ProfileContext: {
             /**
              * Timeframe
@@ -4416,7 +4593,6 @@ export interface components {
             /** Items */
             items: components["schemas"]["ProfileResponse"][];
         };
-        /** QuoteDTO */
         /** ProviderCapability */
         ProviderCapability: {
             /** Name */
@@ -4436,7 +4612,7 @@ export interface components {
              * Proxy Configured
              * @default false
              */
-            proxy_configured?: boolean;
+            proxy_configured: boolean;
             /**
              * Status
              * @enum {string}
@@ -4447,17 +4623,17 @@ export interface components {
              * @default n/a
              * @enum {string}
              */
-            circuit_status?: "closed" | "open" | "half_open" | "n/a";
+            circuit_status: "closed" | "open" | "half_open" | "n/a";
             /**
              * Consecutive Failures
              * @default 0
              */
-            consecutive_failures?: number;
+            consecutive_failures: number;
             /**
              * Cooldown Remaining Seconds
              * @default 0
              */
-            cooldown_remaining_seconds?: number;
+            cooldown_remaining_seconds: number;
             /** Last Error Code */
             last_error_code?: string | null;
             /** Last Success Seconds Ago */
@@ -4471,6 +4647,7 @@ export interface components {
             /** Warnings */
             warnings?: string[];
         };
+        /** QuoteDTO */
         QuoteDTO: {
             /** Symbol */
             symbol: string;
@@ -4682,8 +4859,10 @@ export interface components {
             /** Warnings */
             warnings?: string[];
         };
-        /** ScheduleCreate */
-        /** RiskCoverage */
+        /**
+         * RiskCoverage
+         * @description 价格覆盖：缺价与过期价分别计数，同一持仓只计一次。
+         */
         RiskCoverage: {
             /** Total Positions */
             total_positions: number;
@@ -4700,12 +4879,7 @@ export interface components {
              * Key
              * @enum {string}
              */
-            key:
-                | "position_concentration"
-                | "sector_concentration"
-                | "drawdown"
-                | "stop_loss"
-                | "price_quality";
+            key: "position_concentration" | "sector_concentration" | "drawdown" | "stop_loss" | "price_quality";
             /** Label */
             label: string;
             /**
@@ -4720,6 +4894,7 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** ScheduleCreate */
         ScheduleCreate: {
             /** Name */
             name: string;
@@ -12419,6 +12594,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PortfolioRiskResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    run_backtest_api_v1_analytics_backtest_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BacktestRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BacktestResponse"];
                 };
             };
             /** @description Unauthorized */

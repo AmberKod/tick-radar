@@ -9285,6 +9285,93 @@
         }
       }
     },
+    "/api/v1/analytics/backtest": {
+      "post": {
+        "tags": [
+          "analytics"
+        ],
+        "summary": "Run Backtest",
+        "description": "历史日线回测（快慢均线）。信号取自 t 收盘、成交在 t+1 开盘，无未来函数。",
+        "operationId": "run_backtest_api_v1_analytics_backtest_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BacktestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacktestResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/analytics/tail-sessions": {
       "get": {
         "tags": [
@@ -10828,6 +10915,365 @@
           "token_enabled"
         ],
         "title": "AuthConfigStatus"
+      },
+      "BacktestEquityPoint": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "equity": {
+            "type": "string",
+            "title": "Equity"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "equity"
+        ],
+        "title": "BacktestEquityPoint"
+      },
+      "BacktestMetrics": {
+        "properties": {
+          "total_return_pct": {
+            "type": "string",
+            "title": "Total Return Pct"
+          },
+          "annualized_return_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annualized Return Pct"
+          },
+          "max_drawdown_pct": {
+            "type": "string",
+            "title": "Max Drawdown Pct"
+          },
+          "sharpe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sharpe"
+          },
+          "win_rate_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate Pct"
+          },
+          "exposure_pct": {
+            "type": "string",
+            "title": "Exposure Pct"
+          },
+          "trade_count": {
+            "type": "integer",
+            "title": "Trade Count"
+          },
+          "final_equity": {
+            "type": "string",
+            "title": "Final Equity"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total_return_pct",
+          "max_drawdown_pct",
+          "exposure_pct",
+          "trade_count",
+          "final_equity"
+        ],
+        "title": "BacktestMetrics"
+      },
+      "BacktestParamsEcho": {
+        "properties": {
+          "fast": {
+            "type": "integer",
+            "title": "Fast"
+          },
+          "slow": {
+            "type": "integer",
+            "title": "Slow"
+          },
+          "fee_rate": {
+            "type": "string",
+            "title": "Fee Rate"
+          },
+          "slippage_rate": {
+            "type": "string",
+            "title": "Slippage Rate"
+          },
+          "initial_cash": {
+            "type": "string",
+            "title": "Initial Cash"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fast",
+          "slow",
+          "fee_rate",
+          "slippage_rate",
+          "initial_cash"
+        ],
+        "title": "BacktestParamsEcho"
+      },
+      "BacktestRequest": {
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 3,
+            "title": "Symbol"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 640.0,
+            "minimum": 60.0,
+            "title": "Limit",
+            "default": 250
+          },
+          "adjustment": {
+            "type": "string",
+            "enum": [
+              "raw",
+              "qfq",
+              "hfq"
+            ],
+            "title": "Adjustment",
+            "default": "raw"
+          },
+          "fast": {
+            "type": "integer",
+            "maximum": 60.0,
+            "minimum": 2.0,
+            "title": "Fast",
+            "default": 5
+          },
+          "slow": {
+            "type": "integer",
+            "maximum": 250.0,
+            "minimum": 3.0,
+            "title": "Slow",
+            "default": 20
+          },
+          "fee_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 0.01,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Fee Rate",
+            "default": "0.0003"
+          },
+          "slippage_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 0.02,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Slippage Rate",
+            "default": "0.0005"
+          },
+          "initial_cash": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Initial Cash",
+            "default": "100000"
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbol"
+        ],
+        "title": "BacktestRequest"
+      },
+      "BacktestResponse": {
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "market": {
+            "type": "string",
+            "enum": [
+              "CN",
+              "HK",
+              "US"
+            ],
+            "title": "Market"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "CNY",
+              "HKD",
+              "USD"
+            ],
+            "title": "Currency"
+          },
+          "adjustment": {
+            "type": "string",
+            "enum": [
+              "raw",
+              "qfq",
+              "hfq"
+            ],
+            "title": "Adjustment"
+          },
+          "data_source": {
+            "type": "string",
+            "title": "Data Source"
+          },
+          "bars_used": {
+            "type": "integer",
+            "title": "Bars Used"
+          },
+          "from_date": {
+            "type": "string",
+            "format": "date",
+            "title": "From Date"
+          },
+          "to_date": {
+            "type": "string",
+            "format": "date",
+            "title": "To Date"
+          },
+          "params": {
+            "$ref": "#/components/schemas/BacktestParamsEcho"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/BacktestMetrics"
+          },
+          "open_position": {
+            "type": "boolean",
+            "title": "Open Position"
+          },
+          "trades": {
+            "items": {
+              "$ref": "#/components/schemas/BacktestTradeDTO"
+            },
+            "type": "array",
+            "title": "Trades"
+          },
+          "equity": {
+            "items": {
+              "$ref": "#/components/schemas/BacktestEquityPoint"
+            },
+            "type": "array",
+            "title": "Equity"
+          },
+          "observation_only": {
+            "type": "boolean",
+            "const": true,
+            "title": "Observation Only",
+            "default": true
+          },
+          "lookahead_guard": {
+            "type": "string",
+            "title": "Lookahead Guard"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbol",
+          "market",
+          "currency",
+          "adjustment",
+          "data_source",
+          "bars_used",
+          "from_date",
+          "to_date",
+          "params",
+          "metrics",
+          "open_position",
+          "trades",
+          "equity",
+          "lookahead_guard",
+          "warnings"
+        ],
+        "title": "BacktestResponse"
+      },
+      "BacktestTradeDTO": {
+        "properties": {
+          "entry_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Entry Date"
+          },
+          "exit_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Exit Date"
+          },
+          "entry_price": {
+            "type": "string",
+            "title": "Entry Price"
+          },
+          "exit_price": {
+            "type": "string",
+            "title": "Exit Price"
+          },
+          "return_pct": {
+            "type": "string",
+            "title": "Return Pct"
+          },
+          "holding_bars": {
+            "type": "integer",
+            "title": "Holding Bars"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entry_date",
+          "exit_date",
+          "entry_price",
+          "exit_price",
+          "return_pct",
+          "holding_bars"
+        ],
+        "title": "BacktestTradeDTO"
       },
       "CalendarBasis": {
         "type": "string",
