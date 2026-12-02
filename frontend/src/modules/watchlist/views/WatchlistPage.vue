@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { NAlert, NButton } from 'naive-ui'
 import { SecuritySearch } from '../../securities'
@@ -8,10 +8,13 @@ import GroupSummaryBar from '../../market/components/GroupSummaryBar.vue'
 import { useSparklines } from '../../market/composables/useSparklines'
 import { useAuthStore } from '../../auth'
 import { createQuoteSubscription } from '../../market/stores/subscription'
+import { listRules } from '../../alerts/api'
+import type { AlertRule } from '../../alerts/types'
 import { useWatchlistStore } from '../stores/watchlist'
 import * as api from '../api'
 import GroupList from '../components/GroupList.vue'
 import MemberTable from '../components/MemberTable.vue'
+import NextActionBoard from '../components/NextActionBoard.vue'
 import WatchlistQuickAdd from '../components/WatchlistQuickAdd.vue'
 const store = useWatchlistStore()
 const busy = computed(() => store.loading || store.saving)
@@ -27,7 +30,24 @@ const { items: sparklineItems, error: sparklineError } = useSparklines(
 watch(() => store.selected, () => subscription.stop(), { flush: 'sync' })
 watch(() => store.items, () => subscription.subscribe(store.items.map(item => item.security.symbol)), { flush: 'sync' })
 window.addEventListener('auth:cleared', subscription.stop)
-onMounted(() => { void store.load() })
+// 预警规则只用来判断「下一步」里是否已有规则覆盖；读取失败不阻塞报价与成员管理。
+const rules = ref<AlertRule[]>([])
+const ruleCounts = computed(() => {
+  const counts: Record<string, number> = {}
+  for (const rule of rules.value) {
+    if (rule.enabled) counts[rule.symbol] = (counts[rule.symbol] || 0) + 1
+  }
+  return counts
+})
+async function loadRules() {
+  try {
+    const data = await listRules()
+    rules.value = data.items
+  } catch {
+    rules.value = []
+  }
+}
+onMounted(() => { void store.load(); void loadRules() })
 onBeforeUnmount(() => { window.removeEventListener('auth:cleared', subscription.stop); subscription.stop(); store.clear() })
 </script>
 <template>
@@ -53,6 +73,7 @@ onBeforeUnmount(() => { window.removeEventListener('auth:cleared', subscription.
           <p class="muted">{{ stateLabel }}</p>
           <NAlert v-if="quoteError" type="warning">报价暂不可读，成员管理不受影响：{{ quoteError }}</NAlert>
           <GroupSummaryBar v-if="quotes.length" :quotes="quotes" label="当前分组概览" />
+          <NextActionBoard v-if="quotes.length" :quotes="quotes" :rule-counts="ruleCounts" />
           <p v-if="sparklineError" class="muted sparkline-error">迷你走势读取失败：{{ sparklineError }}</p>
           <QuoteTable :quotes="quotes" :sparklines="sparklineItems" :sparkline-points="20" empty-text="添加证券后显示观察报价；失败或时效未知将明确标注。" />
           <p v-if="store.items.length > 50" class="muted">当前只观察前50个成员；完整列表仍可管理。</p>
