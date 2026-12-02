@@ -17,6 +17,9 @@ export type BacktestResponse = components['schemas']['BacktestResponse']
 export type BacktestMetrics = components['schemas']['BacktestMetrics']
 export type BacktestTrade = components['schemas']['BacktestTradeDTO']
 export type BacktestEquityPoint = components['schemas']['BacktestEquityPoint']
+export type AttributionResponse = components['schemas']['AttributionResponse']
+export type AttributionContribution = components['schemas']['AttributionContribution']
+export type AttributionBreakdown = components['schemas']['AttributionBreakdown']
 
 export const getAnalyticsOverview = (
   baseCurrency: ConsolidatedCurrency,
@@ -41,3 +44,14 @@ export const getPortfolioRisk = (
 // 回测会触发一次历史日线取数，超时上限比普通读接口放宽。
 export const runBacktest = (body: BacktestRequest, options?: RequestOptions) =>
   apiPost<BacktestResponse>('/analytics/backtest', body, { timeoutMs: 30_000, ...options })
+
+// 归因只读冻结快照，不发外部请求。
+export const getAttribution = (
+  baseCurrency: ConsolidatedCurrency,
+  snapshotLimit = 60,
+  options?: RequestOptions,
+) =>
+  apiGet<AttributionResponse>(
+    `/analytics/attribution?base_currency=${baseCurrency}&snapshot_limit=${snapshotLimit}`,
+    options,
+  )

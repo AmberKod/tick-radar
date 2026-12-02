@@ -8,6 +8,7 @@ import { decimalLabel, beijingTime } from '../../portfolio/composables/format'
 import type { ConsolidatedCurrency } from '../../portfolio/types/consolidated'
 import { errorMessage } from '../../../shared/api/client'
 import BacktestPanel from '../components/BacktestPanel.vue'
+import AttributionPanel from '../components/AttributionPanel.vue'
 
 const baseCurrency = ref<ConsolidatedCurrency>('CNY')
 const loading = ref(false)
@@ -434,6 +435,8 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
     </section>
 
     <BacktestPanel />
+
+    <AttributionPanel :base-currency="baseCurrency" />
 
     <details class="tr-disclosure-fold">
       <summary>口径边界说明（观察估值 · 非正式日终收益归因）</summary>
