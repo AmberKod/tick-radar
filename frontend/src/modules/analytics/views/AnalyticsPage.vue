@@ -7,6 +7,7 @@ import { getAnalyticsOverview, getPortfolioRisk, type AnalyticsOverviewResponse,
 import { decimalLabel, beijingTime } from '../../portfolio/composables/format'
 import type { ConsolidatedCurrency } from '../../portfolio/types/consolidated'
 import { errorMessage } from '../../../shared/api/client'
+import BacktestPanel from '../components/BacktestPanel.vue'
 
 const baseCurrency = ref<ConsolidatedCurrency>('CNY')
 const loading = ref(false)
@@ -431,6 +432,8 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
         <p>{{ (overview.nav_trend?.length || 0) === 1 ? '当前仅有 1 条观察快照，至少冻结 2 条后即可绘制趋势曲线与最大回撤。' : '尚未冻结任何观察快照。可在「资产组合 → 观察快照」随时冻结当前资产状态。' }}</p>
       </div>
     </section>
+
+    <BacktestPanel />
 
     <details class="tr-disclosure-fold">
       <summary>口径边界说明（观察估值 · 非正式日终收益归因）</summary>

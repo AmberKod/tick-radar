@@ -1,4 +1,4 @@
-import { apiGet, type RequestOptions } from '../../../shared/api/client'
+import { apiGet, apiPost, type RequestOptions } from '../../../shared/api/client'
 import type { components } from '../../../generated/api-schema'
 import type { ConsolidatedCurrency } from '../../portfolio/types/consolidated'
 
@@ -12,6 +12,11 @@ export type PortfolioRiskResponse = components['schemas']['PortfolioRiskResponse
 export type RiskFlag = components['schemas']['RiskFlag']
 export type RiskFlagStatus = RiskFlag['status']
 export type RiskCoverage = components['schemas']['RiskCoverage']
+export type BacktestRequest = components['schemas']['BacktestRequest']
+export type BacktestResponse = components['schemas']['BacktestResponse']
+export type BacktestMetrics = components['schemas']['BacktestMetrics']
+export type BacktestTrade = components['schemas']['BacktestTradeDTO']
+export type BacktestEquityPoint = components['schemas']['BacktestEquityPoint']
 
 export const getAnalyticsOverview = (
   baseCurrency: ConsolidatedCurrency,
@@ -32,3 +37,7 @@ export const getPortfolioRisk = (
     `/analytics/risk?base_currency=${baseCurrency}&snapshot_limit=${snapshotLimit}`,
     options,
   )
+
+// 回测会触发一次历史日线取数，超时上限比普通读接口放宽。
+export const runBacktest = (body: BacktestRequest, options?: RequestOptions) =>
+  apiPost<BacktestResponse>('/analytics/backtest', body, { timeoutMs: 30_000, ...options })
