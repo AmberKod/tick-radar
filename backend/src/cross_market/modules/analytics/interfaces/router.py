@@ -3,7 +3,11 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request
 
-from cross_market.modules.analytics.application import risk, service, tail_service
+from cross_market.modules.analytics.application import backtest, risk, service, tail_service
+from cross_market.modules.analytics.application.backtest_schemas import (
+    BacktestRequest,
+    BacktestResponse,
+)
 from cross_market.modules.analytics.application.risk_schemas import PortfolioRiskResponse
 from cross_market.modules.analytics.application.schemas import AnalyticsOverviewResponse, Currency
 from cross_market.modules.analytics.application.tail_schemas import (
@@ -54,6 +58,12 @@ async def portfolio_risk(
         base_currency=base_currency,
         snapshot_limit=snapshot_limit,
     )
+
+
+@router.post("/backtest", response_model=BacktestResponse)
+async def run_backtest(request: Request, body: BacktestRequest):
+    """历史日线回测（快慢均线）。信号取自 t 收盘、成交在 t+1 开盘，无未来函数。"""
+    return await backtest.run_backtest(request.app.state.history_service, body)
 
 
 @router.get("/tail-sessions", response_model=TailSessionListResponse)
