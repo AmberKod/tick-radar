@@ -3,7 +3,14 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request
 
-from cross_market.modules.analytics.application import backtest, risk, service, tail_service
+from cross_market.modules.analytics.application import (
+    attribution,
+    backtest,
+    risk,
+    service,
+    tail_service,
+)
+from cross_market.modules.analytics.application.attribution_schemas import AttributionResponse
 from cross_market.modules.analytics.application.backtest_schemas import (
     BacktestRequest,
     BacktestResponse,
@@ -55,6 +62,20 @@ async def portfolio_risk(
     return await risk.get_risk(
         session,
         request.app.state.quote_service,
+        base_currency=base_currency,
+        snapshot_limit=snapshot_limit,
+    )
+
+
+@router.get("/attribution", response_model=AttributionResponse)
+async def portfolio_attribution(
+    session: Session,
+    base_currency: Annotated[Currency, Query()] = "CNY",
+    snapshot_limit: Annotated[int, Query(ge=2, le=100)] = 60,
+):
+    """冻结观察快照口径的组合收益归因：价格 / 换手 / 现金 / 汇率 + 显式残差。"""
+    return await attribution.get_attribution(
+        session,
         base_currency=base_currency,
         snapshot_limit=snapshot_limit,
     )

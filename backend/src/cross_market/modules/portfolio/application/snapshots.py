@@ -319,6 +319,14 @@ async def list_snapshots(
     return SnapshotPage(items=items, total=total or 0, page=page, page_size=page_size)
 
 
+async def list_snapshot_payloads(
+    session: AsyncSession, base_currency: Currency = "CNY", limit: int = 60
+) -> list[ObservationSnapshot]:
+    """按时间倒序返回完整快照（含估值明细），供跨快照归因等只读聚合使用。"""
+    rows = await session.scalars(_by_currency(base_currency).limit(limit))
+    return [_decode(row) for row in rows]
+
+
 async def get_snapshot(session: AsyncSession, id: str) -> ObservationSnapshot:
     row = await session.get(ObservationSnapshotRow, id)
     if row is None:
