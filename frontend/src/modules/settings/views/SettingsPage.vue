@@ -4,8 +4,9 @@ import { RouterLink } from 'vue-router'
 import { NAlert, NButton, NIcon } from 'naive-ui'
 import { RefreshCw, Send, ShieldCheck, BellRing, Cpu, ArrowUpRight, Radio } from 'lucide-vue-next'
 import { getChannels, testNotification } from '../../notifications/api'
-import { getSourcesHealth } from '../../market/api'
-import type { SourceHealthItem } from '../../market/types'
+import { getCapabilities, getSourcesHealth } from '../../market/api'
+import type { CapabilitiesResponse, SourceHealthItem } from '../../market/types'
+import CapabilityMatrix from '../components/CapabilityMatrix.vue'
 import { channelLabels } from '../../notifications/composables/useNotifications'
 import type { NotificationChannels } from '../../notifications/types'
 import { useSystemStore } from '../../system/stores/system'
@@ -18,6 +19,7 @@ const auth = useAuthStore()
 
 const channels = ref<NotificationChannels | null>(null)
 const sources = ref<SourceHealthItem[]>([])
+const capabilities = ref<CapabilitiesResponse | null>(null)
 const loading = ref(false)
 const testing = ref(false)
 const notice = ref('')
@@ -63,14 +65,16 @@ async function refresh() {
   loading.value = true
   error.value = ''
   try {
-    const [ch, src] = await Promise.all([
+    const [ch, src, cap] = await Promise.all([
       getChannels({ signal: request.signal }),
       getSourcesHealth({ signal: request.signal }).catch(() => null),
+      getCapabilities({ signal: request.signal }).catch(() => null),
       system.refresh(),
     ])
     if (request.signal.aborted || current !== revision) return
     channels.value = ch
     if (src) sources.value = src.sources
+    capabilities.value = cap
   } catch (cause) {
     if (request.signal.aborted || current !== revision) return
     error.value = errorMessage(cause)
@@ -222,6 +226,9 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
       </div>
       <p v-else class="set-muted">正在读取行情数据源状态…</p>
     </section>
+
+    <!-- 数据集 × 市场能力矩阵（只读契约） -->
+    <CapabilityMatrix :capabilities="capabilities" />
 
     <!-- 后台任务与采集运行配置 -->
     <section class="panel business-panel set-card">

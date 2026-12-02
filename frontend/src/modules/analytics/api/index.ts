@@ -8,6 +8,10 @@ export type PositionConcentrationItem = components['schemas']['PositionConcentra
 export type ReturnBreakdown = components['schemas']['ReturnBreakdown']
 export type NavTrendPoint = components['schemas']['NavTrendPoint']
 export type DrawdownSummary = components['schemas']['DrawdownSummary']
+export type PortfolioRiskResponse = components['schemas']['PortfolioRiskResponse']
+export type RiskFlag = components['schemas']['RiskFlag']
+export type RiskFlagStatus = RiskFlag['status']
+export type RiskCoverage = components['schemas']['RiskCoverage']
 
 export const getAnalyticsOverview = (
   baseCurrency: ConsolidatedCurrency,
@@ -16,5 +20,15 @@ export const getAnalyticsOverview = (
 ) =>
   apiGet<AnalyticsOverviewResponse>(
     `/analytics/overview?base_currency=${baseCurrency}&snapshot_limit=${snapshotLimit}`,
+    options,
+  )
+
+export const getPortfolioRisk = (
+  baseCurrency: ConsolidatedCurrency,
+  snapshotLimit = 60,
+  options?: RequestOptions,
+) =>
+  apiGet<PortfolioRiskResponse>(
+    `/analytics/risk?base_currency=${baseCurrency}&snapshot_limit=${snapshotLimit}`,
     options,
   )

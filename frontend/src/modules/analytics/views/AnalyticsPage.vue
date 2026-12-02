@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { NButton, NIcon } from 'naive-ui'
 import { RefreshCw, ArrowUpRight, AlertTriangle, TrendingUp, ShieldAlert, PieChart, Wallet } from 'lucide-vue-next'
-import { getAnalyticsOverview, type AnalyticsOverviewResponse } from '../api'
+import { getAnalyticsOverview, getPortfolioRisk, type AnalyticsOverviewResponse, type PortfolioRiskResponse, type RiskFlagStatus } from '../api'
 import { decimalLabel, beijingTime } from '../../portfolio/composables/format'
 import type { ConsolidatedCurrency } from '../../portfolio/types/consolidated'
 import { errorMessage } from '../../../shared/api/client'
@@ -12,6 +12,8 @@ const baseCurrency = ref<ConsolidatedCurrency>('CNY')
 const loading = ref(false)
 const error = ref('')
 const overview = ref<AnalyticsOverviewResponse | null>(null)
+const risk = ref<PortfolioRiskResponse | null>(null)
+const riskError = ref('')
 
 let controller: AbortController | undefined
 let revision = 0
@@ -57,6 +59,28 @@ const hhiLevel = computed(() => {
   return { label: '相对分散', cls: 'down' }
 })
 
+// 风险旗标四态：alert 已触发、watch 接近阈值、ok 有完整证据且正常、unavailable 数据不足。
+// 缺证据一律显示「数据不足」，绝不渲染成 0 或「正常」。
+const riskStatusMeta: Record<RiskFlagStatus, { cls: string; text: string }> = {
+  alert: { cls: 'up', text: '已触发' },
+  watch: { cls: 'warn', text: '接近阈值' },
+  ok: { cls: 'down', text: '正常' },
+  unavailable: { cls: 'neutral', text: '数据不足' },
+}
+const riskMetricLabels: Record<string, string> = {
+  top_holding_pct: '第一重仓',
+  max_drawdown_pct: '最大回撤',
+  worst_unrealized_pct: '最差观察亏损',
+  worst_symbol: '标的',
+  total_positions: '持仓数',
+  missing_price: '缺价',
+  stale_price: '过期价',
+}
+const pctMetrics = new Set(['top_holding_pct', 'max_drawdown_pct', 'worst_unrealized_pct'])
+const riskMetricText = (key: string, value: string) => (pctMetrics.has(key) ? `${value}%` : value)
+const alertCount = computed(() => (risk.value?.flags || []).filter(item => item.status === 'alert').length)
+const watchCount = computed(() => (risk.value?.flags || []).filter(item => item.status === 'watch').length)
+
 const trendSvg = computed(() => {
   const pts = (overview.value?.nav_trend || [])
     .map(item => ({
@@ -88,10 +112,19 @@ async function load() {
   controller = request
   loading.value = true
   error.value = ''
+  riskError.value = ''
   try {
-    const data = await getAnalyticsOverview(baseCurrency.value, 60, { signal: request.signal })
+    // 风险旗标是独立端点：它失败不应连带让概览整页不可读。
+    const [data, riskData] = await Promise.all([
+      getAnalyticsOverview(baseCurrency.value, 60, { signal: request.signal }),
+      getPortfolioRisk(baseCurrency.value, 60, { signal: request.signal }).catch((cause: unknown) => {
+        if (!request.signal.aborted) riskError.value = errorMessage(cause)
+        return null
+      }),
+    ])
     if (request.signal.aborted || current !== revision) return
     overview.value = data
+    risk.value = riskData
   } catch (cause) {
     if (request.signal.aborted || current !== revision) return
     error.value = errorMessage(cause)
@@ -204,6 +237,46 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
         </div>
       </article>
     </section>
+
+    <section v-if="risk" class="panel business-panel an-card" data-testid="risk-flags">
+      <header class="an-card-head">
+        <div>
+          <h2>组合风险旗标</h2>
+          <p class="an-sub">缺数据一律标「数据不足」，不把未知伪装成正常；本系统不设置止损价，亏损旗标仅为观察口径</p>
+        </div>
+        <div class="risk-summary">
+          <span class="tr-pill" :class="alertCount ? 'up' : 'neutral'">已触发 {{ alertCount }}</span>
+          <span class="tr-pill" :class="watchCount ? 'warn' : 'neutral'">接近阈值 {{ watchCount }}</span>
+          <span class="an-sub tr-num">有价 {{ risk.coverage.priced_positions }}/{{ risk.coverage.total_positions }}</span>
+        </div>
+      </header>
+      <div class="risk-grid">
+        <article
+          v-for="flag in risk.flags"
+          :key="flag.key"
+          class="risk-card"
+          :class="`is-${flag.status}`"
+          :data-testid="`risk-flag-${flag.key}`"
+        >
+          <div class="risk-top">
+            <strong>{{ flag.label }}</strong>
+            <span class="tr-pill" :class="riskStatusMeta[flag.status].cls">{{ riskStatusMeta[flag.status].text }}</span>
+          </div>
+          <p>{{ flag.detail }}</p>
+          <div v-if="Object.keys(flag.metrics || {}).length" class="risk-metrics tr-num">
+            <span v-for="(value, key) in (flag.metrics || {})" :key="key">
+              {{ riskMetricLabels[key] || key }} {{ riskMetricText(key, value) }}
+            </span>
+          </div>
+        </article>
+      </div>
+      <p v-if="risk.coverage.missing_price || risk.coverage.stale_price" class="an-sub">
+        价格覆盖 {{ risk.coverage.priced_positions }}/{{ risk.coverage.total_positions }}：缺价
+        {{ risk.coverage.missing_price }} 只、过期 {{ risk.coverage.stale_price }} 只。缺价与过期会让集中度、回撤与亏损判断降级为「数据不足」。
+      </p>
+      <p v-for="warning in risk.warnings" :key="warning" class="an-sub">{{ warning }}</p>
+    </section>
+    <p v-else-if="riskError" role="alert" class="an-error">风险旗标读取失败：{{ riskError }}</p>
 
     <section v-if="overview" class="panel business-panel an-card">
       <header class="an-card-head">
@@ -392,6 +465,16 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
 .return-cell strong { font-size: 18px; font-weight: 700; color: var(--tr-text); }
 
 .an-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.risk-summary { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.risk-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.risk-card { padding: 13px 14px; border-radius: 10px; background: var(--tr-surface-soft); border: 1px solid var(--tr-border); display: grid; gap: 7px; align-content: start; }
+.risk-card.is-alert { border-color: #fecaca; background: var(--tr-up-soft); }
+.risk-card.is-watch { border-color: #fde68a; background: var(--tr-warn-soft); }
+.risk-card.is-unavailable { border-style: dashed; }
+.risk-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.risk-top strong { font-size: 13px; color: var(--tr-text); }
+.risk-card p { font-size: 12px; line-height: 1.6; color: var(--tr-text-secondary); }
+.risk-metrics { display: flex; flex-wrap: wrap; gap: 6px 10px; font-size: 11px; color: var(--tr-text-muted); }
 .an-card { display: grid; gap: 16px; align-content: start; }
 .an-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .an-card-head h2 { margin-bottom: 0; }

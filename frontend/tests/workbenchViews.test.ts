@@ -30,6 +30,7 @@ vi.mock('../src/modules/dashboard/api', async importOriginal => {
 
 vi.mock('../src/modules/analytics/api', () => ({
   getAnalyticsOverview: vi.fn(),
+  getPortfolioRisk: vi.fn(),
 }))
 
 vi.mock('../src/modules/notifications/api', () => ({
@@ -189,9 +190,42 @@ describe('P0 工作台主视图与正式页面', () => {
       warnings: [],
     })
 
+    vi.mocked(analyticsApi.getPortfolioRisk).mockResolvedValue({
+      base_currency: 'CNY',
+      checked_at: '2026-11-27T14:00:00Z',
+      observation_only: true,
+      complete: true,
+      flags: [
+        {
+          key: 'position_concentration',
+          label: '个股集中度',
+          status: 'alert',
+          detail: '第一大持仓占比 80.00%，达到 35% 集中度阈值',
+          metrics: { top_holding_pct: '80.00' },
+        },
+        {
+          key: 'sector_concentration',
+          label: '行业集中度',
+          status: 'unavailable',
+          detail: '系统未接入行业分类数据源，不做行业集中度推断',
+          metrics: {},
+        },
+      ],
+      by_market: [],
+      by_currency: [],
+      coverage: { total_positions: 2, priced_positions: 1, missing_price: 1, stale_price: 0 },
+      warnings: [],
+    } as never)
+
     const wrapper = mount(AnalyticsPage, { global: { stubs: routerStub } })
     await flushPromises()
     expect(wrapper.find('[data-testid="concentration-alert"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="risk-flags"]').exists()).toBe(true)
+    // 缺证据必须显示「数据不足」，不能渲染成正常或 0。
+    expect(wrapper.find('[data-testid="risk-flag-sector_concentration"]').text()).toContain('数据不足')
+    expect(wrapper.find('[data-testid="risk-flag-position_concentration"]').text()).toContain('已触发')
+    expect(wrapper.text()).toContain('已触发 1')
+    expect(wrapper.text()).toContain('缺价 1 只')
     expect(wrapper.text()).toContain('CN:600519')
     expect(wrapper.text()).toContain('6400.00')
     expect(wrapper.text()).toContain('-1.25%')
