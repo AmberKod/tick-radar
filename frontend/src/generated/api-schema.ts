@@ -1425,6 +1425,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analytics/attribution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Portfolio Attribution
+         * @description 冻结观察快照口径的组合收益归因：价格 / 换手 / 现金 / 汇率 + 显式残差。
+         */
+        get: operations["portfolio_attribution_api_v1_analytics_attribution_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analytics/backtest": {
         parameters: {
             query?: never;
@@ -1947,6 +1967,135 @@ export interface components {
             metadata_basis: "CURRENT_METADATA";
             /** Warnings */
             warnings?: string[];
+        };
+        /**
+         * AttributionBreakdown
+         * @description 四类贡献 + 残差。`price + trade + cash + fx + residual` 恒等于 `nav_change`。
+         */
+        AttributionBreakdown: {
+            /** Price Effect */
+            price_effect: string;
+            /** Trade Effect */
+            trade_effect: string;
+            /** Cash Effect */
+            cash_effect: string;
+            /** Fx Effect */
+            fx_effect: string;
+            /** Residual */
+            residual: string;
+        };
+        /**
+         * AttributionContribution
+         * @description 单标的归因。`price_effect + trade_effect` 恒等于 `base_change`（均为折算后本币）。
+         */
+        AttributionContribution: {
+            /** Symbol */
+            symbol: string;
+            /** Name */
+            name: string;
+            /** Market */
+            market: string;
+            /** Currency */
+            currency: string;
+            /** Base Change */
+            base_change: string;
+            /** Price Effect */
+            price_effect: string;
+            /** Trade Effect */
+            trade_effect: string;
+            /** Weight Pct */
+            weight_pct?: string | null;
+            /** Price Change Pct */
+            price_change_pct?: string | null;
+            /** Start Quantity */
+            start_quantity: string;
+            /** End Quantity */
+            end_quantity: string;
+            /** Still Held */
+            still_held: boolean;
+            /** Note */
+            note?: string | null;
+        };
+        /** AttributionCoverage */
+        AttributionCoverage: {
+            /** Accounts Total */
+            accounts_total: number;
+            /** Accounts Attributed */
+            accounts_attributed: number;
+            /** Symbols Total */
+            symbols_total: number;
+            /** Symbols Attributed */
+            symbols_attributed: number;
+            /**
+             * Missing Price Symbols
+             * @default 0
+             */
+            missing_price_symbols: number;
+        };
+        /** AttributionResponse */
+        AttributionResponse: {
+            /**
+             * Base Currency
+             * @enum {string}
+             */
+            base_currency: "CNY" | "HKD" | "USD";
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /**
+             * Observation Only
+             * @default true
+             * @constant
+             */
+            observation_only: true;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "unavailable";
+            /** Reason */
+            reason?: string | null;
+            window?: components["schemas"]["AttributionWindow"] | null;
+            breakdown?: components["schemas"]["AttributionBreakdown"] | null;
+            /** Contributions */
+            contributions?: components["schemas"]["AttributionContribution"][];
+            coverage?: components["schemas"]["AttributionCoverage"] | null;
+            /** Warnings */
+            warnings?: string[];
+        };
+        /**
+         * AttributionWindow
+         * @description 归因窗口：起止快照与净资产变化。
+         */
+        AttributionWindow: {
+            /** Start Snapshot Id */
+            start_snapshot_id: string;
+            /**
+             * Start Generated At
+             * Format: date-time
+             */
+            start_generated_at: string;
+            /** End Snapshot Id */
+            end_snapshot_id: string;
+            /**
+             * End Generated At
+             * Format: date-time
+             */
+            end_generated_at: string;
+            /** Start Nav */
+            start_nav: string;
+            /** End Nav */
+            end_nav: string;
+            /** Nav Change */
+            nav_change: string;
+            /** External Net Flow */
+            external_net_flow?: string | null;
+            /** Observed Return */
+            observed_return?: string | null;
+            /** Observed Return Pct */
+            observed_return_pct?: string | null;
         };
         /** AuthConfigStatus */
         AuthConfigStatus: {
@@ -12594,6 +12743,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PortfolioRiskResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    portfolio_attribution_api_v1_analytics_attribution_get: {
+        parameters: {
+            query?: {
+                base_currency?: "CNY" | "HKD" | "USD";
+                snapshot_limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttributionResponse"];
                 };
             };
             /** @description Unauthorized */

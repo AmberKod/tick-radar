@@ -9285,6 +9285,112 @@
         }
       }
     },
+    "/api/v1/analytics/attribution": {
+      "get": {
+        "tags": [
+          "analytics"
+        ],
+        "summary": "Portfolio Attribution",
+        "description": "冻结观察快照口径的组合收益归因：价格 / 换手 / 现金 / 汇率 + 显式残差。",
+        "operationId": "portfolio_attribution_api_v1_analytics_attribution_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "base_currency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "CNY",
+                "HKD",
+                "USD"
+              ],
+              "type": "string",
+              "default": "CNY",
+              "title": "Base Currency"
+            }
+          },
+          {
+            "name": "snapshot_limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 2,
+              "default": 60,
+              "title": "Snapshot Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttributionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/analytics/backtest": {
       "post": {
         "tags": [
@@ -10897,6 +11003,338 @@
           "audit_sha256"
         ],
         "title": "AsOfResponse"
+      },
+      "AttributionBreakdown": {
+        "properties": {
+          "price_effect": {
+            "type": "string",
+            "title": "Price Effect"
+          },
+          "trade_effect": {
+            "type": "string",
+            "title": "Trade Effect"
+          },
+          "cash_effect": {
+            "type": "string",
+            "title": "Cash Effect"
+          },
+          "fx_effect": {
+            "type": "string",
+            "title": "Fx Effect"
+          },
+          "residual": {
+            "type": "string",
+            "title": "Residual"
+          }
+        },
+        "type": "object",
+        "required": [
+          "price_effect",
+          "trade_effect",
+          "cash_effect",
+          "fx_effect",
+          "residual"
+        ],
+        "title": "AttributionBreakdown",
+        "description": "四类贡献 + 残差。`price + trade + cash + fx + residual` 恒等于 `nav_change`。"
+      },
+      "AttributionContribution": {
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "market": {
+            "type": "string",
+            "title": "Market"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "base_change": {
+            "type": "string",
+            "title": "Base Change"
+          },
+          "price_effect": {
+            "type": "string",
+            "title": "Price Effect"
+          },
+          "trade_effect": {
+            "type": "string",
+            "title": "Trade Effect"
+          },
+          "weight_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight Pct"
+          },
+          "price_change_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Change Pct"
+          },
+          "start_quantity": {
+            "type": "string",
+            "title": "Start Quantity"
+          },
+          "end_quantity": {
+            "type": "string",
+            "title": "End Quantity"
+          },
+          "still_held": {
+            "type": "boolean",
+            "title": "Still Held"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbol",
+          "name",
+          "market",
+          "currency",
+          "base_change",
+          "price_effect",
+          "trade_effect",
+          "start_quantity",
+          "end_quantity",
+          "still_held"
+        ],
+        "title": "AttributionContribution",
+        "description": "单标的归因。`price_effect + trade_effect` 恒等于 `base_change`（均为折算后本币）。"
+      },
+      "AttributionCoverage": {
+        "properties": {
+          "accounts_total": {
+            "type": "integer",
+            "title": "Accounts Total"
+          },
+          "accounts_attributed": {
+            "type": "integer",
+            "title": "Accounts Attributed"
+          },
+          "symbols_total": {
+            "type": "integer",
+            "title": "Symbols Total"
+          },
+          "symbols_attributed": {
+            "type": "integer",
+            "title": "Symbols Attributed"
+          },
+          "missing_price_symbols": {
+            "type": "integer",
+            "title": "Missing Price Symbols",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "accounts_total",
+          "accounts_attributed",
+          "symbols_total",
+          "symbols_attributed"
+        ],
+        "title": "AttributionCoverage"
+      },
+      "AttributionResponse": {
+        "properties": {
+          "base_currency": {
+            "type": "string",
+            "enum": [
+              "CNY",
+              "HKD",
+              "USD"
+            ],
+            "title": "Base Currency"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked At"
+          },
+          "observation_only": {
+            "type": "boolean",
+            "const": true,
+            "title": "Observation Only",
+            "default": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "unavailable"
+            ],
+            "title": "Status"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "window": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttributionWindow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "breakdown": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttributionBreakdown"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contributions": {
+            "items": {
+              "$ref": "#/components/schemas/AttributionContribution"
+            },
+            "type": "array",
+            "title": "Contributions"
+          },
+          "coverage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttributionCoverage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "base_currency",
+          "checked_at",
+          "status"
+        ],
+        "title": "AttributionResponse"
+      },
+      "AttributionWindow": {
+        "properties": {
+          "start_snapshot_id": {
+            "type": "string",
+            "title": "Start Snapshot Id"
+          },
+          "start_generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start Generated At"
+          },
+          "end_snapshot_id": {
+            "type": "string",
+            "title": "End Snapshot Id"
+          },
+          "end_generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End Generated At"
+          },
+          "start_nav": {
+            "type": "string",
+            "title": "Start Nav"
+          },
+          "end_nav": {
+            "type": "string",
+            "title": "End Nav"
+          },
+          "nav_change": {
+            "type": "string",
+            "title": "Nav Change"
+          },
+          "external_net_flow": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Net Flow"
+          },
+          "observed_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Return"
+          },
+          "observed_return_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Return Pct"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start_snapshot_id",
+          "start_generated_at",
+          "end_snapshot_id",
+          "end_generated_at",
+          "start_nav",
+          "end_nav",
+          "nav_change"
+        ],
+        "title": "AttributionWindow",
+        "description": "归因窗口：起止快照与净资产变化。"
       },
       "AuthConfigStatus": {
         "properties": {
