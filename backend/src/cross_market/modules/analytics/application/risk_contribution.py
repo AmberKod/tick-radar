@@ -148,17 +148,36 @@ async def get_risk_contribution(
     )
     holdings = _aggregate(valuation)
     warnings = list(valuation.warnings)
-    total_value = sum((item.base_value for item in holdings if item.base_value), Decimal(0))
 
-    if not holdings or total_value <= 0:
+    if not holdings:
         return _empty(
             valuation,
             base_currency,
             window,
-            "当前没有可用估值的持仓，无法计算波动率与风险贡献",
+            "当前没有持仓，无法计算波动率与风险贡献",
             warnings=warnings,
         )
 
+    total_value = sum((item.base_value for item in holdings if item.base_value), Decimal(0))
+    if total_value <= 0:
+        # 有仓但全部缺价或缺汇率：必须把持仓列出来，不能说成「空仓」。
+        return _empty(
+            valuation,
+            base_currency,
+            window,
+            "持仓均无可用估值（缺有效报价或汇率），无法计算权重",
+            holdings=[
+                RiskContributionHolding(
+                    symbol=item.symbol,
+                    name=item.name,
+                    currency=item.currency,
+                    included=False,
+                    excluded_reason=item.excluded_reason or "缺有效报价或汇率",
+                )
+                for item in holdings
+            ],
+            warnings=warnings,
+        )
     series: dict[str, engine.PriceSeries] = {}
     weights: dict[str, Decimal] = {}
     meta: dict[str, tuple[str | None, str | None]] = {}

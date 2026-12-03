@@ -361,5 +361,36 @@ async def test_endpoint_unavailable_when_no_positions(rc_db_url):
         assert res.status_code == 200
         body = res.json()
         assert body["status"] == "unavailable"
-        assert "没有可用估值的持仓" in body["reason"]
+        assert "当前没有持仓" in body["reason"]
         assert body["portfolio"]["annualized_volatility_pct"] is None
+
+
+@pytest.mark.asyncio
+async def test_endpoint_lists_holdings_when_all_unpriced(rc_db_url):
+    """有仓但全部缺价时，必须把持仓列出来并说明原因，不能伪装成空仓。"""
+    history = _FakeHistory({"CN:600519": _path(), "CN:000001": _path(start="10")})
+    app, factory = _app(rc_db_url, history)
+    await _seed(factory)
+    now = datetime.now(UTC)
+    app.state.quote_service = SimpleNamespace(
+        snapshot=AsyncMock(return_value=QuotesResponse(quotes=[], checked_at=now))
+    )
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        res = await client.get(
+            "/api/v1/analytics/risk-contribution",
+            headers={"Authorization": "Bearer rc-secret"},
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["status"] == "unavailable"
+        assert "持仓均无可用估值" in body["reason"]
+        assert body["portfolio"]["holdings_total"] == 2
+        assert body["portfolio"]["holdings_included"] == 0
+        assert {item["symbol"] for item in body["holdings"]} == {"CN:600519", "CN:000001"}
+        assert all(not item["included"] for item in body["holdings"])
+        assert all(item["excluded_reason"] for item in body["holdings"])
+        # 缺价时不该去拉历史日线，省一次外部请求。
+        assert history.calls == []
