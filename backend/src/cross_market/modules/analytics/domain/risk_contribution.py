@@ -73,7 +73,7 @@ class Result:
     holdings: tuple[HoldingRisk, ...]
 
 
-def _aligned(series: dict[str, PriceSeries]) -> tuple[list[date], dict[str, list[Decimal]]]:
+def align_closes(series: dict[str, PriceSeries]) -> tuple[list[date], dict[str, list[Decimal]]]:
     """按日期交集对齐收盘价；任一条目重复日期或价格非正直接拒绝。"""
     if not series:
         raise ValueError("没有可用的价格序列")
@@ -96,11 +96,11 @@ def _aligned(series: dict[str, PriceSeries]) -> tuple[list[date], dict[str, list
     return dates, aligned
 
 
-def _returns(closes: list[Decimal]) -> list[Decimal]:
+def simple_returns(closes: list[Decimal]) -> list[Decimal]:
     return [closes[index] / closes[index - 1] - 1 for index in range(1, len(closes))]
 
 
-def _mean(values: list[Decimal]) -> Decimal:
+def mean(values: list[Decimal]) -> Decimal:
     return sum(values, Decimal(0)) / Decimal(len(values))
 
 
@@ -132,15 +132,15 @@ def compute(
         if total_weight <= 0:
             raise ValueError("持仓权重合计为零，无法归一化")
 
-        dates, aligned = _aligned({symbol: series[symbol] for symbol in symbols})
+        dates, aligned = align_closes({symbol: series[symbol] for symbol in symbols})
         if len(dates) < min_samples + 1:
             raise ValueError(
                 f"共同交易日仅 {len(dates)} 个，不足 {min_samples + 1} 个，无法可靠估计协方差"
             )
 
-        returns = {symbol: _returns(aligned[symbol]) for symbol in symbols}
+        returns = {symbol: simple_returns(aligned[symbol]) for symbol in symbols}
         samples = len(dates) - 1
-        means = {symbol: _mean(values) for symbol, values in returns.items()}
+        means = {symbol: mean(values) for symbol, values in returns.items()}
         cov = {
             left: {
                 right: _covariance(

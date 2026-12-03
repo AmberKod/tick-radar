@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -8,6 +9,7 @@ from cross_market.modules.analytics.application import (
     backtest,
     risk,
     risk_contribution,
+    risk_stress,
     service,
     tail_service,
 )
@@ -20,6 +22,7 @@ from cross_market.modules.analytics.application.risk_contribution_schemas import
     RiskContributionResponse,
 )
 from cross_market.modules.analytics.application.risk_schemas import PortfolioRiskResponse
+from cross_market.modules.analytics.application.risk_stress_schemas import StressTestResponse
 from cross_market.modules.analytics.application.schemas import AnalyticsOverviewResponse, Currency
 from cross_market.modules.analytics.application.tail_schemas import (
     TailCandidateQuery,
@@ -87,6 +90,27 @@ async def risk_contribution_view(
         base_currency=base_currency,
         window=window,
         adjustment=adjustment,
+    )
+
+
+@router.get("/stress-test", response_model=StressTestResponse)
+async def stress_test_view(
+    request: Request,
+    session: Session,
+    base_currency: Annotated[Currency, Query()] = "CNY",
+    window: Annotated[int, Query(ge=40, le=250)] = 250,
+    adjustment: Annotated[Literal["raw", "qfq", "hfq"], Query()] = "qfq",
+    confidence: Annotated[Literal["95", "99"], Query()] = "95",
+):
+    """历史模拟法 VaR/CVaR 与线性情景冲击（原币口径，汇率风险未计入）。"""
+    return await risk_stress.get_stress_test(
+        session,
+        request.app.state.quote_service,
+        request.app.state.history_service,
+        base_currency=base_currency,
+        window=window,
+        adjustment=adjustment,
+        confidence_pct=Decimal(confidence),
     )
 
 
