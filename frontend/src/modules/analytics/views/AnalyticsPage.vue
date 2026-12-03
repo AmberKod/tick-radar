@@ -10,6 +10,7 @@ import { errorMessage } from '../../../shared/api/client'
 import BacktestPanel from '../components/BacktestPanel.vue'
 import AttributionPanel from '../components/AttributionPanel.vue'
 import RiskContributionPanel from '../components/RiskContributionPanel.vue'
+import StressTestPanel from '../components/StressTestPanel.vue'
 
 const baseCurrency = ref<ConsolidatedCurrency>('CNY')
 const loading = ref(false)
@@ -438,6 +439,8 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
     <BacktestPanel />
 
     <RiskContributionPanel :base-currency="baseCurrency" />
+
+    <StressTestPanel :base-currency="baseCurrency" />
 
     <AttributionPanel :base-currency="baseCurrency" />
 

@@ -24,6 +24,9 @@ export type RiskContributionResponse = components['schemas']['RiskContributionRe
 export type RiskContributionHolding = components['schemas']['RiskContributionHolding']
 export type RiskContributionPortfolio = components['schemas']['RiskContributionPortfolio']
 export type RiskContributionWindow = components['schemas']['RiskContributionWindow']
+export type StressTestResponse = components['schemas']['StressTestResponse']
+export type VarEstimate = components['schemas']['VarEstimate']
+export type StressScenarioImpact = components['schemas']['StressScenarioImpact']
 
 export const getAnalyticsOverview = (
   baseCurrency: ConsolidatedCurrency,
@@ -69,5 +72,17 @@ export const getRiskContribution = (
 ) =>
   apiGet<RiskContributionResponse>(
     `/analytics/risk-contribution?base_currency=${baseCurrency}&window=${window}&adjustment=${adjustment}`,
+    { timeoutMs: 30_000, ...options },
+  )
+
+// 压力测试同样要批量取日线，样本默认 250 根。
+export const getStressTest = (
+  baseCurrency: ConsolidatedCurrency,
+  confidence: '95' | '99' = '95',
+  window = 250,
+  options?: RequestOptions,
+) =>
+  apiGet<StressTestResponse>(
+    `/analytics/stress-test?base_currency=${baseCurrency}&confidence=${confidence}&window=${window}`,
     { timeoutMs: 30_000, ...options },
   )
