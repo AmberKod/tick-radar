@@ -1,5 +1,5 @@
 from datetime import date
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 
@@ -7,6 +7,7 @@ from cross_market.modules.analytics.application import (
     attribution,
     backtest,
     risk,
+    risk_contribution,
     service,
     tail_service,
 )
@@ -14,6 +15,9 @@ from cross_market.modules.analytics.application.attribution_schemas import Attri
 from cross_market.modules.analytics.application.backtest_schemas import (
     BacktestRequest,
     BacktestResponse,
+)
+from cross_market.modules.analytics.application.risk_contribution_schemas import (
+    RiskContributionResponse,
 )
 from cross_market.modules.analytics.application.risk_schemas import PortfolioRiskResponse
 from cross_market.modules.analytics.application.schemas import AnalyticsOverviewResponse, Currency
@@ -64,6 +68,25 @@ async def portfolio_risk(
         request.app.state.quote_service,
         base_currency=base_currency,
         snapshot_limit=snapshot_limit,
+    )
+
+
+@router.get("/risk-contribution", response_model=RiskContributionResponse)
+async def risk_contribution_view(
+    request: Request,
+    session: Session,
+    base_currency: Annotated[Currency, Query()] = "CNY",
+    window: Annotated[int, Query(ge=40, le=250)] = 120,
+    adjustment: Annotated[Literal["raw", "qfq", "hfq"], Query()] = "qfq",
+):
+    """组合波动率与各标的成分风险贡献（历史样本口径，汇率风险未计入）。"""
+    return await risk_contribution.get_risk_contribution(
+        session,
+        request.app.state.quote_service,
+        request.app.state.history_service,
+        base_currency=base_currency,
+        window=window,
+        adjustment=adjustment,
     )
 
 
