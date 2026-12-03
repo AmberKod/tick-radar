@@ -1425,6 +1425,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analytics/risk-contribution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Risk Contribution View
+         * @description 组合波动率与各标的成分风险贡献（历史样本口径，汇率风险未计入）。
+         */
+        get: operations["risk_contribution_view_api_v1_analytics_risk_contribution_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analytics/attribution": {
         parameters: {
             query?: never;
@@ -5007,6 +5027,120 @@ export interface components {
             known_standalone_fees: string;
             /** Warnings */
             warnings?: string[];
+        };
+        /**
+         * RiskContributionHolding
+         * @description 单标的：权重、年化波动、对组合的边际贡献与占比。
+         *
+         *     `contribution_pct` 为占组合波动的百分比，纳入计算的标的合计恰为 100%
+         *     （四舍五入后可能有 ±0.01 的显示误差）。
+         */
+        RiskContributionHolding: {
+            /** Symbol */
+            symbol: string;
+            /** Name */
+            name: string;
+            /** Currency */
+            currency: string;
+            /** Weight Pct */
+            weight_pct?: string | null;
+            /** Annualized Volatility Pct */
+            annualized_volatility_pct?: string | null;
+            /** Beta */
+            beta?: string | null;
+            /** Risk Contribution Pct */
+            risk_contribution_pct?: string | null;
+            /**
+             * Samples
+             * @default 0
+             */
+            samples: number;
+            /** Data Source */
+            data_source?: string | null;
+            /** Adjustment */
+            adjustment?: string | null;
+            /**
+             * Included
+             * @default true
+             */
+            included: boolean;
+            /** Excluded Reason */
+            excluded_reason?: string | null;
+        };
+        /**
+         * RiskContributionPortfolio
+         * @description 组合层面：年化波动、无相关性基准、分散化比率与权重覆盖。
+         */
+        RiskContributionPortfolio: {
+            /** Annualized Volatility Pct */
+            annualized_volatility_pct?: string | null;
+            /** Weighted Average Volatility Pct */
+            weighted_average_volatility_pct?: string | null;
+            /** Diversification Ratio */
+            diversification_ratio?: string | null;
+            /** Coverage Weight Pct */
+            coverage_weight_pct?: string | null;
+            /**
+             * Holdings Total
+             * @default 0
+             */
+            holdings_total: number;
+            /**
+             * Holdings Included
+             * @default 0
+             */
+            holdings_included: number;
+        };
+        /** RiskContributionResponse */
+        RiskContributionResponse: {
+            /**
+             * Base Currency
+             * @enum {string}
+             */
+            base_currency: "CNY" | "HKD" | "USD";
+            /** Checked At */
+            checked_at?: string | null;
+            /**
+             * Observation Only
+             * @default true
+             * @constant
+             */
+            observation_only: true;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "partial" | "unavailable";
+            /** Reason */
+            reason?: string | null;
+            window: components["schemas"]["RiskContributionWindow"];
+            /**
+             * Fx Included
+             * @default false
+             * @constant
+             */
+            fx_included: false;
+            portfolio: components["schemas"]["RiskContributionPortfolio"];
+            /** Holdings */
+            holdings?: components["schemas"]["RiskContributionHolding"][];
+            /** Warnings */
+            warnings?: string[];
+        };
+        /**
+         * RiskContributionWindow
+         * @description 样本窗口：请求根数、实际共同交易日与起止日期。
+         */
+        RiskContributionWindow: {
+            /** Requested Bars */
+            requested_bars: number;
+            /** Samples */
+            samples: number;
+            /** From Date */
+            from_date?: string | null;
+            /** To Date */
+            to_date?: string | null;
+            /** Min Required Samples */
+            min_required_samples: number;
         };
         /**
          * RiskCoverage
@@ -12743,6 +12877,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PortfolioRiskResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    risk_contribution_view_api_v1_analytics_risk_contribution_get: {
+        parameters: {
+            query?: {
+                base_currency?: "CNY" | "HKD" | "USD";
+                window?: number;
+                adjustment?: "raw" | "qfq" | "hfq";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskContributionResponse"];
                 };
             };
             /** @description Unauthorized */
