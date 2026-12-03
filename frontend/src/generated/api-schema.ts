@@ -1445,6 +1445,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analytics/stress-test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stress Test View
+         * @description 历史模拟法 VaR/CVaR 与线性情景冲击（原币口径，汇率风险未计入）。
+         */
+        get: operations["stress_test_view_api_v1_analytics_stress_test_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analytics/attribution": {
         parameters: {
             query?: never;
@@ -5745,6 +5765,72 @@ export interface components {
             /** Warnings */
             warnings?: string[];
         };
+        /**
+         * StressScenarioImpact
+         * @description 线性情景冲击：`impact_amount` 为负数代表市值减少。
+         */
+        StressScenarioImpact: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Description */
+            description: string;
+            /** Shock Pct */
+            shock_pct: string;
+            /** Impact Amount */
+            impact_amount: string;
+            /** Impact Pct Of Market Value */
+            impact_pct_of_market_value: string;
+        };
+        /** StressTestResponse */
+        StressTestResponse: {
+            /**
+             * Base Currency
+             * @enum {string}
+             */
+            base_currency: "CNY" | "HKD" | "USD";
+            /** Checked At */
+            checked_at?: string | null;
+            /**
+             * Observation Only
+             * @default true
+             * @constant
+             */
+            observation_only: true;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "partial" | "unavailable";
+            /** Reason */
+            reason?: string | null;
+            window: components["schemas"]["StressWindow"];
+            /** Confidence Pct */
+            confidence_pct: string;
+            /** Market Value */
+            market_value?: string | null;
+            /** Coverage Weight Pct */
+            coverage_weight_pct?: string | null;
+            var?: components["schemas"]["VarEstimate"] | null;
+            /** Scenarios */
+            scenarios?: components["schemas"]["StressScenarioImpact"][];
+            /** Warnings */
+            warnings?: string[];
+        };
+        /** StressWindow */
+        StressWindow: {
+            /** Requested Bars */
+            requested_bars: number;
+            /** Samples */
+            samples: number;
+            /** From Date */
+            from_date?: string | null;
+            /** To Date */
+            to_date?: string | null;
+            /** Min Required Samples */
+            min_required_samples: number;
+        };
         /** SystemStatus */
         SystemStatus: {
             /**
@@ -6006,6 +6092,43 @@ export interface components {
             /** Unrealized Pnl */
             unrealized_pnl?: string | null;
             quote?: components["schemas"]["QuoteDTO"] | null;
+        };
+        /**
+         * VarEstimate
+         * @description 历史模拟法单日风险估计。
+         */
+        VarEstimate: {
+            /** Confidence Pct */
+            confidence_pct: string;
+            /**
+             * Horizon Days
+             * @default 1
+             * @constant
+             */
+            horizon_days: 1;
+            /**
+             * Method
+             * @default historical_simulation
+             * @constant
+             */
+            method: "historical_simulation";
+            /** Var Return Pct */
+            var_return_pct: string;
+            /** Var Loss Amount */
+            var_loss_amount: string;
+            /** Cvar Return Pct */
+            cvar_return_pct: string;
+            /** Cvar Loss Amount */
+            cvar_loss_amount: string;
+            /** Tail Days */
+            tail_days: number;
+            /** Worst Return Pct */
+            worst_return_pct: string;
+            /**
+             * Worst Date
+             * Format: date
+             */
+            worst_date: string;
         };
     };
     responses: never;
@@ -12946,6 +13069,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RiskContributionResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    stress_test_view_api_v1_analytics_stress_test_get: {
+        parameters: {
+            query?: {
+                base_currency?: "CNY" | "HKD" | "USD";
+                window?: number;
+                adjustment?: "raw" | "qfq" | "hfq";
+                confidence?: "95" | "99";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StressTestResponse"];
                 };
             };
             /** @description Unauthorized */

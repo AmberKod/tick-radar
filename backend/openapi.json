@@ -9406,6 +9406,141 @@
         }
       }
     },
+    "/api/v1/analytics/stress-test": {
+      "get": {
+        "tags": [
+          "analytics"
+        ],
+        "summary": "Stress Test View",
+        "description": "历史模拟法 VaR/CVaR 与线性情景冲击（原币口径，汇率风险未计入）。",
+        "operationId": "stress_test_view_api_v1_analytics_stress_test_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "base_currency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "CNY",
+                "HKD",
+                "USD"
+              ],
+              "type": "string",
+              "default": "CNY",
+              "title": "Base Currency"
+            }
+          },
+          {
+            "name": "window",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 250,
+              "minimum": 40,
+              "default": 250,
+              "title": "Window"
+            }
+          },
+          {
+            "name": "adjustment",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "raw",
+                "qfq",
+                "hfq"
+              ],
+              "type": "string",
+              "default": "qfq",
+              "title": "Adjustment"
+            }
+          },
+          {
+            "name": "confidence",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "95",
+                "99"
+              ],
+              "type": "string",
+              "default": "95",
+              "title": "Confidence"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StressTestResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/analytics/attribution": {
       "get": {
         "tags": [
@@ -20474,6 +20609,204 @@
         ],
         "title": "SparklineResponse"
       },
+      "StressScenarioImpact": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "shock_pct": {
+            "type": "string",
+            "title": "Shock Pct"
+          },
+          "impact_amount": {
+            "type": "string",
+            "title": "Impact Amount"
+          },
+          "impact_pct_of_market_value": {
+            "type": "string",
+            "title": "Impact Pct Of Market Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "description",
+          "shock_pct",
+          "impact_amount",
+          "impact_pct_of_market_value"
+        ],
+        "title": "StressScenarioImpact",
+        "description": "线性情景冲击：`impact_amount` 为负数代表市值减少。"
+      },
+      "StressTestResponse": {
+        "properties": {
+          "base_currency": {
+            "type": "string",
+            "enum": [
+              "CNY",
+              "HKD",
+              "USD"
+            ],
+            "title": "Base Currency"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "observation_only": {
+            "type": "boolean",
+            "const": true,
+            "title": "Observation Only",
+            "default": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "partial",
+              "unavailable"
+            ],
+            "title": "Status"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "window": {
+            "$ref": "#/components/schemas/StressWindow"
+          },
+          "confidence_pct": {
+            "type": "string",
+            "title": "Confidence Pct"
+          },
+          "market_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Value"
+          },
+          "coverage_weight_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage Weight Pct"
+          },
+          "var": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VarEstimate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/StressScenarioImpact"
+            },
+            "type": "array",
+            "title": "Scenarios"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "base_currency",
+          "status",
+          "window",
+          "confidence_pct"
+        ],
+        "title": "StressTestResponse"
+      },
+      "StressWindow": {
+        "properties": {
+          "requested_bars": {
+            "type": "integer",
+            "title": "Requested Bars"
+          },
+          "samples": {
+            "type": "integer",
+            "title": "Samples"
+          },
+          "from_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Date"
+          },
+          "to_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Date"
+          },
+          "min_required_samples": {
+            "type": "integer",
+            "title": "Min Required Samples"
+          }
+        },
+        "type": "object",
+        "required": [
+          "requested_bars",
+          "samples",
+          "min_required_samples"
+        ],
+        "title": "StressWindow"
+      },
       "SystemStatus": {
         "properties": {
           "status": {
@@ -21131,6 +21464,68 @@
           "dividend_income"
         ],
         "title": "ValuedPortfolioPosition"
+      },
+      "VarEstimate": {
+        "properties": {
+          "confidence_pct": {
+            "type": "string",
+            "title": "Confidence Pct"
+          },
+          "horizon_days": {
+            "type": "integer",
+            "const": 1,
+            "title": "Horizon Days",
+            "default": 1
+          },
+          "method": {
+            "type": "string",
+            "const": "historical_simulation",
+            "title": "Method",
+            "default": "historical_simulation"
+          },
+          "var_return_pct": {
+            "type": "string",
+            "title": "Var Return Pct"
+          },
+          "var_loss_amount": {
+            "type": "string",
+            "title": "Var Loss Amount"
+          },
+          "cvar_return_pct": {
+            "type": "string",
+            "title": "Cvar Return Pct"
+          },
+          "cvar_loss_amount": {
+            "type": "string",
+            "title": "Cvar Loss Amount"
+          },
+          "tail_days": {
+            "type": "integer",
+            "title": "Tail Days"
+          },
+          "worst_return_pct": {
+            "type": "string",
+            "title": "Worst Return Pct"
+          },
+          "worst_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Worst Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "confidence_pct",
+          "var_return_pct",
+          "var_loss_amount",
+          "cvar_return_pct",
+          "cvar_loss_amount",
+          "tail_days",
+          "worst_return_pct",
+          "worst_date"
+        ],
+        "title": "VarEstimate",
+        "description": "历史模拟法单日风险估计。"
       }
     },
     "securitySchemes": {
