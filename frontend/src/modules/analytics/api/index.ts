@@ -20,6 +20,10 @@ export type BacktestEquityPoint = components['schemas']['BacktestEquityPoint']
 export type AttributionResponse = components['schemas']['AttributionResponse']
 export type AttributionContribution = components['schemas']['AttributionContribution']
 export type AttributionBreakdown = components['schemas']['AttributionBreakdown']
+export type RiskContributionResponse = components['schemas']['RiskContributionResponse']
+export type RiskContributionHolding = components['schemas']['RiskContributionHolding']
+export type RiskContributionPortfolio = components['schemas']['RiskContributionPortfolio']
+export type RiskContributionWindow = components['schemas']['RiskContributionWindow']
 
 export const getAnalyticsOverview = (
   baseCurrency: ConsolidatedCurrency,
@@ -54,4 +58,16 @@ export const getAttribution = (
   apiGet<AttributionResponse>(
     `/analytics/attribution?base_currency=${baseCurrency}&snapshot_limit=${snapshotLimit}`,
     options,
+  )
+
+// 风险贡献要按标的批量取历史日线，外部请求较多，超时上限放宽。
+export const getRiskContribution = (
+  baseCurrency: ConsolidatedCurrency,
+  window = 120,
+  adjustment: 'raw' | 'qfq' | 'hfq' = 'qfq',
+  options?: RequestOptions,
+) =>
+  apiGet<RiskContributionResponse>(
+    `/analytics/risk-contribution?base_currency=${baseCurrency}&window=${window}&adjustment=${adjustment}`,
+    { timeoutMs: 30_000, ...options },
   )

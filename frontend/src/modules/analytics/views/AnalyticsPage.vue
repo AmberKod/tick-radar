@@ -9,6 +9,7 @@ import type { ConsolidatedCurrency } from '../../portfolio/types/consolidated'
 import { errorMessage } from '../../../shared/api/client'
 import BacktestPanel from '../components/BacktestPanel.vue'
 import AttributionPanel from '../components/AttributionPanel.vue'
+import RiskContributionPanel from '../components/RiskContributionPanel.vue'
 
 const baseCurrency = ref<ConsolidatedCurrency>('CNY')
 const loading = ref(false)
@@ -435,6 +436,8 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
     </section>
 
     <BacktestPanel />
+
+    <RiskContributionPanel :base-currency="baseCurrency" />
 
     <AttributionPanel :base-currency="baseCurrency" />
 
