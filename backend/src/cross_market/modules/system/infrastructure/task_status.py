@@ -43,6 +43,12 @@ CHANNEL_DETAILS = {
     "error": "外部渠道通知投递任务失败",
     "idle": "暂无待投递的外部渠道通知",
 }
+SNAPSHOT_DETAILS = {
+    "success": "日终观察快照已冻结",
+    "partial": "部分基准币种的日终快照未冻结",
+    "error": "日终观察快照冻结失败",
+    "idle": "当前不在日终快照窗口，或该交易日已冻结",
+}
 FINNHUB_WS_DETAILS = {
     "success": "Finnhub 美股 WebSocket 实时推流已连接",
     "partial": "Finnhub 美股 WebSocket 部分标的未同步",
@@ -109,6 +115,12 @@ async def task_statuses(redis, settings) -> list[TaskStatus]:
             NOTIFICATION_DETAILS,
         ),
         (
+            "daily_snapshot",
+            getattr(settings, "daily_snapshot_enabled", True) and market,
+            getattr(settings, "daily_snapshot_scan_seconds", 600),
+            SNAPSHOT_DETAILS,
+        ),
+        (
             "schedule_reminder",
             getattr(settings, "schedule_reminders_enabled", True),
             getattr(settings, "schedule_scan_interval_seconds", 5),
@@ -157,6 +169,7 @@ async def task_statuses(redis, settings) -> list[TaskStatus]:
         "finnhub_ws_collector": "Finnhub 美股 WebSocket 推流已关闭",
         "exchange_quote_collector": "独立币股观察采集已关闭",
         "exchange_ws_collector": "Bitget 币股 WebSocket 推流已关闭",
+        "daily_snapshot": "日终自动快照已关闭",
         "schedule_reminder": "定时提醒任务已关闭",
         "notification_channel_dispatcher": "未配置外部通知渠道",
     }

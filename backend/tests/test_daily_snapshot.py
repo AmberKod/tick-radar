@@ -32,6 +32,7 @@ from cross_market.modules.portfolio.application.schemas import (
 from cross_market.modules.portfolio.infrastructure.snapshot_models import ObservationSnapshotRow
 from cross_market.modules.securities.application.schemas import SecurityCreate
 from cross_market.modules.securities.application.service import create_security
+from cross_market.modules.system.infrastructure.task_status import task_statuses
 from cross_market.shared.config import Settings
 
 ROOT = __import__("pathlib").Path(__file__).resolve().parents[1]
@@ -339,3 +340,15 @@ def test_registry_includes_daily_snapshot_task():
         calendar=object(),
     )
     assert "daily_snapshot" not in [task.func.__name__ for task in disabled]
+
+
+async def test_health_status_exposes_daily_snapshot_task():
+    """任务写 Redis 还不够：/health/ready 的任务清单是硬编码的，不加进去就等于静默运行。"""
+    async with fakeredis.aioredis.FakeRedis(decode_responses=True) as redis:
+        tasks = await task_statuses(redis, Settings(daily_snapshot_enabled=True))
+        assert next(t for t in tasks if t.name == "daily_snapshot").status == "waiting"
+
+        off = await task_statuses(redis, Settings(daily_snapshot_enabled=False))
+        snapshot = next(t for t in off if t.name == "daily_snapshot")
+        assert snapshot.status == "disabled"
+        assert "日终" in snapshot.detail

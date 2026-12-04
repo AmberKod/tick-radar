@@ -41,7 +41,15 @@ async def test_task_read_failure_does_not_report_collector_healthy():
     tasks = await task_statuses(redis, settings)
     # 未配置凭据时外部渠道任务明确禁用，不读 Redis、不伪装成正常。
     assert [task.status for task in tasks] == [
-        "unknown", "unknown", "unknown", "unknown", "disabled",
+        "unknown", "unknown", "unknown", "unknown", "unknown", "disabled",
+    ]
+    assert [task.name for task in tasks] == [
+        "quote_collector",
+        "alert_engine",
+        "notification_dispatcher",
+        "daily_snapshot",
+        "schedule_reminder",
+        "notification_channel_dispatcher",
     ]
     assert "private password" not in tasks[0].model_dump_json()
 
@@ -53,16 +61,23 @@ async def test_new_tasks_default_waiting_and_notifications_remain_enabled():
     )
     tasks = await task_statuses(redis, settings)
     assert [task.status for task in tasks] == [
-        "disabled", "disabled", "waiting", "waiting", "disabled",
+        "disabled", "disabled", "waiting", "disabled", "waiting", "disabled",
     ]
     settings.market_observation_enabled = True
     tasks = await task_statuses(redis, settings)
     assert [task.status for task in tasks] == [
-        "waiting", "waiting", "waiting", "waiting", "disabled",
+        "waiting", "waiting", "waiting", "waiting", "waiting", "disabled",
     ]
     settings.alert_observation_enabled = False
     assert (await task_statuses(redis, settings))[1].status == "disabled"
-    # 配置外部渠道后第 5 个任务参与同样的状态判定。
+    # 日终快照依赖行情采集，行情观察关闭时同步禁用而不是谎报等待。
+    settings.market_observation_enabled = False
+    assert (await task_statuses(redis, settings))[3].status == "disabled"
+    settings.market_observation_enabled = True
+    settings.daily_snapshot_enabled = False
+    assert (await task_statuses(redis, settings))[3].status == "disabled"
+    settings.daily_snapshot_enabled = True
+    # 配置外部渠道后第 6 个任务参与同样的状态判定。
     settings.notification_channels = ("FEISHU",)
     assert (await task_statuses(redis, settings))[-1].status == "waiting"
 
