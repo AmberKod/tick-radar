@@ -13,6 +13,12 @@
 - 手续费按成交额比例双边收取；滑点买价上浮、卖价下浮；
 - **不计分红与公司行为**，价格口径完全由调用方选择的复权方式决定；
 - 结束时仍持仓的部分按最后一根收盘价估值，并标记 `open_position`。
+
+样本外切分（`trade_start_index`）：
+
+- 指标预热必须吃切点**之前**的 Bar，否则样本外前几十根没有均线/RSI，等于白送一段空仓；
+- 但资金必须从切点**重新起算**，不能带着样本内已经赚到的仓位进入样本外；
+- 因此 `trade_start_index` 只影响「从哪一根开始允许成交与记录净值」，信号仍然按全段计算。
 """
 
 from __future__ import annotations
@@ -251,8 +257,14 @@ SIGNAL_BUILDERS = {
 }
 
 
-def _execute(bars: list[Bar], params: Params, signals: list[bool | None]) -> Result:
-    """统一的成交执行：按上一根收盘的信号在本根开盘成交，计入滑点与手续费。"""
+def _execute(
+    bars: list[Bar], params: Params, signals: list[bool | None], trade_start_index: int = 0
+) -> Result:
+    """统一的成交执行：按上一根收盘的信号在本根开盘成交，计入滑点与手续费。
+
+    `trade_start_index > 0` 时，切点之前只当作指标预热：不成交、不记净值，
+    资金在切点当天按 `initial_cash` 重新起算（样本外回测不继承样本内盈亏）。
+    """
     with localcontext() as ctx:
         ctx.prec = 28
         cash = params.initial_cash
@@ -266,7 +278,10 @@ def _execute(bars: list[Bar], params: Params, signals: list[bool | None]) -> Res
         days_in_market = 0
 
         for index, bar in enumerate(bars):
+            if index < trade_start_index:
+                continue
             # 信号只取上一根收盘时刻的值，本根开盘执行——这就是防未来函数的全部。
+            # 切点首日的信号来自切点前一根收盘，属于当时已知的历史信息，不构成未来函数。
             signal = signals[index - 1] if index > 0 else None
 
             if signal is True and shares == 0:
@@ -324,20 +339,31 @@ def _execute(bars: list[Bar], params: Params, signals: list[bool | None]) -> Res
         )
 
 
-def run(bars: list[Bar], params: Params) -> Result:
-    """按 `params.strategy` 跑回测；未知策略直接拒绝，不做静默兜底。"""
+def run(bars: list[Bar], params: Params, trade_start_index: int = 0) -> Result:
+    """按 `params.strategy` 跑回测；未知策略直接拒绝，不做静默兜底。
+
+    `trade_start_index` 用于样本外验证：指标按全段预热，资金从切点重新起算。
+    """
     if params.strategy not in SIGNAL_BUILDERS:
         raise ValueError(f"不支持的回测策略：{params.strategy}")
     if not bars:
         raise ValueError("样本不足：没有可用的历史日线")
+    if trade_start_index < 0:
+        raise ValueError("样本外起点不能为负")
+    if trade_start_index >= len(bars):
+        raise ValueError("样本外起点超出样本范围")
     _validate_common(params)
     if params.strategy == STRATEGY_MA_CROSS:
         _validate_ma_cross(bars, params)
     else:
         _validate_rsi(bars, params)
-    return _execute(bars, params, SIGNAL_BUILDERS[params.strategy](bars, params))
+    if len(bars) - trade_start_index < 2:
+        raise ValueError("样本外可交易日不足 2 根，无法评估")
+    return _execute(
+        bars, params, SIGNAL_BUILDERS[params.strategy](bars, params), trade_start_index
+    )
 
 
-def run_ma_cross(bars: list[Bar], params: Params) -> Result:
+def run_ma_cross(bars: list[Bar], params: Params, trade_start_index: int = 0) -> Result:
     """快慢均线交叉策略：快线在慢线上方持有，跌破则清仓。"""
-    return run(bars, replace(params, strategy=STRATEGY_MA_CROSS))
+    return run(bars, replace(params, strategy=STRATEGY_MA_CROSS), trade_start_index)

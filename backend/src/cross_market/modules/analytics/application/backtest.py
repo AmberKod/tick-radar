@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from decimal import Decimal
+from typing import Any
 
 from cross_market.modules.analytics.application.backtest_schemas import (
     BacktestEquityPoint,
@@ -46,16 +47,43 @@ def _bars_of(data) -> list[engine.Bar]:
     return bars
 
 
-async def run_backtest(history_service, request: BacktestRequest) -> BacktestResponse:
+async def load_bars(
+    history_service, symbol: str, limit: int, adjustment: str
+) -> tuple[Any, list[engine.Bar]]:
+    """取历史日线并转成引擎 Bar；网格寻优与单次回测共用同一条取数路径。"""
     try:
-        data = await history_service.get_history(request.symbol, request.limit, request.adjustment)
+        data = await history_service.get_history(symbol, limit, adjustment)
     except AppError:
         raise
     except ValueError as exc:
         # 取数层对「无法识别的标的」只抛 ValueError，直接冒泡会变成 500，
         # 用户看到「服务器内部错误」而不是「这个代码查不到」。
         raise AppError(422, "BACKTEST_SYMBOL_INVALID", str(exc)) from exc
-    bars = _bars_of(data)
+    return data, _bars_of(data)
+
+
+def metrics_dto(result: engine.Result) -> BacktestMetrics:
+    """把引擎结果转成契约；`None` 原样透出，不用 0 冒充「算不出来」。"""
+    return BacktestMetrics(
+        total_return_pct=engine.fmt_pct(result.total_return_pct),
+        annualized_return_pct=(
+            None
+            if result.annualized_return_pct is None
+            else engine.fmt_pct(result.annualized_return_pct * 100)
+        ),
+        max_drawdown_pct=engine.fmt_pct(result.max_drawdown_pct),
+        sharpe=None if result.sharpe is None else engine.fmt_pct(result.sharpe),
+        win_rate_pct=(None if result.win_rate_pct is None else engine.fmt_pct(result.win_rate_pct)),
+        exposure_pct=engine.fmt_pct(result.exposure_pct),
+        trade_count=len(result.trades),
+        final_equity=engine.fmt_money(result.final_equity),
+    )
+
+
+async def run_backtest(history_service, request: BacktestRequest) -> BacktestResponse:
+    data, bars = await load_bars(
+        history_service, request.symbol, request.limit, request.adjustment
+    )
     params = engine.Params(
         strategy=request.strategy,
         fast=request.fast,
@@ -113,22 +141,7 @@ async def run_backtest(history_service, request: BacktestRequest) -> BacktestRes
             slippage_rate=str(params.slippage_rate),
             initial_cash=engine.fmt_money(params.initial_cash),
         ),
-        metrics=BacktestMetrics(
-            total_return_pct=engine.fmt_pct(result.total_return_pct),
-            annualized_return_pct=(
-                None
-                if result.annualized_return_pct is None
-                else engine.fmt_pct(result.annualized_return_pct * 100)
-            ),
-            max_drawdown_pct=engine.fmt_pct(result.max_drawdown_pct),
-            sharpe=None if result.sharpe is None else engine.fmt_pct(result.sharpe),
-            win_rate_pct=(
-                None if result.win_rate_pct is None else engine.fmt_pct(result.win_rate_pct)
-            ),
-            exposure_pct=engine.fmt_pct(result.exposure_pct),
-            trade_count=len(result.trades),
-            final_equity=engine.fmt_money(result.final_equity),
-        ),
+        metrics=metrics_dto(result),
         open_position=result.open_position,
         trades=[
             BacktestTradeDTO(

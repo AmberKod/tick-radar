@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from cross_market.modules.analytics.application import (
     attribution,
     backtest,
+    backtest_grid,
     observation,
     risk,
     risk_contribution,
@@ -15,6 +16,10 @@ from cross_market.modules.analytics.application import (
     tail_service,
 )
 from cross_market.modules.analytics.application.attribution_schemas import AttributionResponse
+from cross_market.modules.analytics.application.backtest_grid_schemas import (
+    BacktestGridRequest,
+    BacktestGridResponse,
+)
 from cross_market.modules.analytics.application.backtest_schemas import (
     BacktestRequest,
     BacktestResponse,
@@ -138,6 +143,12 @@ async def portfolio_attribution(
 async def run_backtest(request: Request, body: BacktestRequest):
     """历史日线回测（快慢均线）。信号取自 t 收盘、成交在 t+1 开盘，无未来函数。"""
     return await backtest.run_backtest(request.app.state.history_service, body)
+
+
+@router.post("/backtest/grid", response_model=BacktestGridResponse)
+async def run_backtest_grid(request: Request, body: BacktestGridRequest):
+    """参数网格寻优 + 样本外验证：样本内选参、样本外检验，不落库。"""
+    return await backtest_grid.run_grid(request.app.state.history_service, body)
 
 
 @router.post("/backtest/observations", response_model=StrategyObservationDTO)
