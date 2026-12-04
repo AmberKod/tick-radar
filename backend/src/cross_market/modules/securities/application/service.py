@@ -109,6 +109,40 @@ async def list_securities(session, *, q="", market=None, asset_class=None, page=
     )
 
 
+async def list_security_symbols(
+    session,
+    *,
+    market: str | None = None,
+    status: str | None = None,
+    asset_class: str | None = None,
+    security_type: str | None = None,
+    ids: list[str] | None = None,
+    limit: int | None = None,
+) -> list[str]:
+    """按条件列 symbol（升序），供采集目标等内部编排使用；不分页、不返回其它字段。
+
+    这是「哪些标的属于这个筛选口径」的唯一出口：Worker 与其它模块不要自己拼
+    `select(Security)`。`ids=[]` 表示限定到空集合，直接返回空列表，不退化成全表查询。
+    """
+    if ids is not None and not ids:
+        return []
+    statement = select(Security.symbol)
+    if ids is not None:
+        statement = statement.where(Security.id.in_(ids))
+    if market is not None:
+        statement = statement.where(Security.market == market)
+    if status is not None:
+        statement = statement.where(Security.status == status)
+    if asset_class is not None:
+        statement = statement.where(Security.asset_class == asset_class)
+    if security_type is not None:
+        statement = statement.where(Security.security_type == security_type)
+    statement = statement.order_by(Security.symbol)
+    if limit is not None:
+        statement = statement.limit(limit)
+    return list(await session.scalars(statement))
+
+
 async def update_security(session, security_id, body):
     await get_security(session, security_id)
     row = await session.get(Security, security_id)

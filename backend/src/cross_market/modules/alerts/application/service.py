@@ -69,17 +69,26 @@ async def serialize_rule(session, row, *, security=None):
     )
 
 
+async def list_rule_security_ids(session, *, limit: int = 200) -> list[str]:
+    """已启用观察规则指向的证券 ID（去重，保持规则创建顺序）。
+
+    只查本模块的规则表，不联表取证券字段——证券侧的筛选走 `securities.application`。
+    """
+    rows = await repo.rules(session, active=True, limit=limit)
+    return list(dict.fromkeys(row.security_id for row in rows))
+
+
 async def list_quote_targets(session, limit=50, *, asset_class: str | None = None):
-    rows = await repo.rules(session, active=True, limit=200)
-    securities = await get_securities(session, [row.security_id for row in rows])
+    security_ids = await list_rule_security_ids(session)
+    securities = await get_securities(session, security_ids)
     symbols = list(
         dict.fromkeys(
-            securities[row.security_id].symbol
-            for row in rows
-            if row.security_id in securities
+            securities[security_id].symbol
+            for security_id in security_ids
+            if security_id in securities
             and (
                 asset_class is None
-                or getattr(securities[row.security_id], "asset_class", "EQUITY") == asset_class
+                or getattr(securities[security_id], "asset_class", "EQUITY") == asset_class
             )
         )
     )

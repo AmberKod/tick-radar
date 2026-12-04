@@ -12,14 +12,17 @@ from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from time import monotonic
 
-from sqlalchemy import select
-
 from cross_market.apps.worker.status import round_received, task_key, write_status
-from cross_market.modules.alerts.infrastructure.models import AlertRule
-from cross_market.modules.securities.infrastructure.models import Security
+from cross_market.modules.alerts.application.service import list_rule_security_ids
+from cross_market.modules.securities.application.service import list_security_symbols
 
 TASK_NAME = "exchange_quote_collector"
 TASK_KEY = task_key(TASK_NAME)
+
+# 加密平台永续观察域的固定筛选口径：只采已登记且 ACTIVE 的永续，SPOT 端点未实测不采。
+CX_MARKET = "CX"
+CX_ASSET_CLASS = "EXCHANGE_DERIVATIVE"
+CX_SECURITY_TYPE = "STOCK_PERP"
 
 
 def valid_exchange_quote(quote) -> bool:
@@ -33,36 +36,24 @@ def valid_exchange_quote(quote) -> bool:
 
 
 async def list_exchange_targets(session, limit: int = 20) -> list[str]:
-    """查询 CX 活跃永续采集目标：已启用观察规则优先，再用已登记活跃标的补足至上限。"""
+    """查询 CX 活跃永续采集目标：已启用观察规则优先，再用已登记活跃标的补足至上限。
+
+    这里只做编排与去重：筛选口径和 SQL 都在各模块的 application 层，
+    Worker 不直接读 alerts / securities 的业务表。
+    """
     if not 1 <= limit <= 50:
         raise ValueError("加密平台报价目标数量必须在 1 至 50 之间")
-    alert_stmt = (
-        select(Security.symbol)
-        .join(AlertRule, AlertRule.security_id == Security.id)
-        .where(
-            AlertRule.is_deleted.is_(False),
-            AlertRule.enabled.is_(True),
-            Security.market == "CX",
-            Security.status == "ACTIVE",
-            Security.asset_class == "EXCHANGE_DERIVATIVE",
-            Security.security_type == "STOCK_PERP",
-        )
-        .order_by(Security.symbol)
-        .limit(limit)
+    filters = {
+        "market": CX_MARKET,
+        "status": "ACTIVE",
+        "asset_class": CX_ASSET_CLASS,
+        "security_type": CX_SECURITY_TYPE,
+        "limit": limit,
+    }
+    alert_symbols = await list_security_symbols(
+        session, ids=await list_rule_security_ids(session), **filters
     )
-    registered_stmt = (
-        select(Security.symbol)
-        .where(
-            Security.market == "CX",
-            Security.status == "ACTIVE",
-            Security.asset_class == "EXCHANGE_DERIVATIVE",
-            Security.security_type == "STOCK_PERP",
-        )
-        .order_by(Security.symbol)
-        .limit(limit)
-    )
-    alert_symbols = list(await session.scalars(alert_stmt))
-    registered_symbols = list(await session.scalars(registered_stmt))
+    registered_symbols = await list_security_symbols(session, **filters)
     return list(dict.fromkeys([*alert_symbols, *registered_symbols]))[:limit]
 
 

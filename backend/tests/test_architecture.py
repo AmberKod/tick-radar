@@ -184,3 +184,23 @@ def test_shared_does_not_know_business_vocabulary():
     database = (ROOT / "shared" / "database.py").read_text(encoding="utf-8")
     for word in ("watchlist", "portfolio", "alerts", "analytics", "quote"):
         assert word not in database, word
+
+
+# apps 是编排层：构造基础设施适配器（WS 客户端、事件总线、探针、通知通道）属于依赖注入，
+# 但直接引 ORM 模型或仓储去查业务表不是——那说明业务查询被写在了模块之外。
+APP_FORBIDDEN_INFRASTRUCTURE = ("infrastructure.models", "infrastructure.repository")
+
+
+def test_apps_do_not_query_business_tables_directly():
+    """apps 只能编排：不得引模块的 ORM 模型 / 仓储，业务查询必须留在模块 application 层。
+
+    这条是 V2.60 那个 `select(Security).join(AlertRule)` 的回归守卫。
+    """
+    violations = []
+    for path in (ROOT / "apps").rglob("*.py"):
+        for name in _imports(path):
+            if not name.startswith("cross_market.modules."):
+                continue
+            if any(marker in name for marker in APP_FORBIDDEN_INFRASTRUCTURE):
+                violations.append(f"{path.relative_to(ROOT)} -> {name}")
+    assert not violations, f"apps 直连模块持久化层：{violations}"
