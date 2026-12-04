@@ -1505,6 +1505,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analytics/backtest/grid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Backtest Grid
+         * @description 参数网格寻优 + 样本外验证：样本内选参、样本外检验，不落库。
+         */
+        post: operations["run_backtest_grid_api_v1_analytics_backtest_grid_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analytics/backtest/observations": {
         parameters: {
             query?: never;
@@ -2194,6 +2214,129 @@ export interface components {
             date: string;
             /** Equity */
             equity: string;
+        };
+        /** BacktestGridRequest */
+        BacktestGridRequest: {
+            /**
+             * Strategy
+             * @default ma_cross
+             * @enum {string}
+             */
+            strategy: "ma_cross" | "rsi_reversal";
+            /** Symbol */
+            symbol: string;
+            /**
+             * Limit
+             * @default 400
+             */
+            limit: number;
+            /**
+             * Adjustment
+             * @default raw
+             * @enum {string}
+             */
+            adjustment: "raw" | "qfq" | "hfq";
+            /** Fast Values */
+            fast_values?: number[];
+            /** Slow Values */
+            slow_values?: number[];
+            /** Rsi Period Values */
+            rsi_period_values?: number[];
+            /** Oversold Values */
+            oversold_values?: (number | string)[];
+            /** Overbought Values */
+            overbought_values?: (number | string)[];
+            /**
+             * Split Ratio
+             * @default 0.7
+             */
+            split_ratio: number | string;
+            /**
+             * Rank By
+             * @default total_return
+             * @enum {string}
+             */
+            rank_by: "total_return" | "sharpe" | "calmar";
+            /**
+             * Top N
+             * @default 10
+             */
+            top_n: number;
+            /**
+             * Fee Rate
+             * @default 0.0003
+             */
+            fee_rate: number | string;
+            /**
+             * Slippage Rate
+             * @default 0.0005
+             */
+            slippage_rate: number | string;
+            /**
+             * Initial Cash
+             * @default 100000
+             */
+            initial_cash: number | string;
+        };
+        /** BacktestGridResponse */
+        BacktestGridResponse: {
+            /**
+             * Strategy
+             * @enum {string}
+             */
+            strategy: "ma_cross" | "rsi_reversal";
+            /** Symbol */
+            symbol: string;
+            /**
+             * Market
+             * @enum {string}
+             */
+            market: "CN" | "HK" | "US";
+            /**
+             * Currency
+             * @enum {string}
+             */
+            currency: "CNY" | "HKD" | "USD";
+            /**
+             * Adjustment
+             * @enum {string}
+             */
+            adjustment: "raw" | "qfq" | "hfq";
+            /** Data Source */
+            data_source: string;
+            /** Bars Used */
+            bars_used: number;
+            /**
+             * From Date
+             * Format: date
+             */
+            from_date: string;
+            /**
+             * To Date
+             * Format: date
+             */
+            to_date: string;
+            split: components["schemas"]["GridSplit"];
+            grid: components["schemas"]["GridSummary"];
+            benchmark: components["schemas"]["GridBenchmark"];
+            best: components["schemas"]["GridCandidate"];
+            /** Candidates */
+            candidates: components["schemas"]["GridCandidate"][];
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "positive" | "weaker" | "negative";
+            /**
+             * Observation Only
+             * @default true
+             * @constant
+             */
+            observation_only: true;
+            /** Lookahead Guard */
+            lookahead_guard: string;
+            /** Warnings */
+            warnings: string[];
         };
         /** BacktestMetrics */
         BacktestMetrics: {
@@ -3142,6 +3285,92 @@ export interface components {
              * @constant
              */
             observation_only: true;
+        };
+        /** GridBenchmark */
+        GridBenchmark: {
+            /** In Sample Return Pct */
+            in_sample_return_pct: string;
+            /** Out Sample Return Pct */
+            out_sample_return_pct: string;
+            /** Note */
+            note: string;
+        };
+        /** GridCandidate */
+        GridCandidate: {
+            /** Rank */
+            rank: number;
+            params: components["schemas"]["GridParams"];
+            in_sample: components["schemas"]["BacktestMetrics"];
+            out_sample: components["schemas"]["BacktestMetrics"];
+            /** Return Decay Pct */
+            return_decay_pct: string;
+            /** Out Sample Excess Pct */
+            out_sample_excess_pct: string;
+        };
+        /** GridParams */
+        GridParams: {
+            /**
+             * Strategy
+             * @enum {string}
+             */
+            strategy: "ma_cross" | "rsi_reversal";
+            /** Fast */
+            fast?: number | null;
+            /** Slow */
+            slow?: number | null;
+            /** Rsi Period */
+            rsi_period?: number | null;
+            /** Oversold */
+            oversold?: string | null;
+            /** Overbought */
+            overbought?: string | null;
+        };
+        /** GridSplit */
+        GridSplit: {
+            /** Ratio Pct */
+            ratio_pct: string;
+            /** In Sample Bars */
+            in_sample_bars: number;
+            /** Out Sample Bars */
+            out_sample_bars: number;
+            /**
+             * In Sample From
+             * Format: date
+             */
+            in_sample_from: string;
+            /**
+             * In Sample To
+             * Format: date
+             */
+            in_sample_to: string;
+            /**
+             * Out Sample From
+             * Format: date
+             */
+            out_sample_from: string;
+            /**
+             * Out Sample To
+             * Format: date
+             */
+            out_sample_to: string;
+        };
+        /** GridSummary */
+        GridSummary: {
+            /** Combinations */
+            combinations: number;
+            /** Rejected */
+            rejected: number;
+            /** Rejected Reasons */
+            rejected_reasons: string[];
+            /** Evaluated */
+            evaluated: number;
+            /**
+             * Rank By
+             * @enum {string}
+             */
+            rank_by: "total_return" | "sharpe" | "calmar";
+            /** Top N */
+            top_n: number;
         };
         /** GroupDTO */
         GroupDTO: {
@@ -13526,6 +13755,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BacktestResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    run_backtest_grid_api_v1_analytics_backtest_grid_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BacktestGridRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BacktestGridResponse"];
                 };
             };
             /** @description Unauthorized */

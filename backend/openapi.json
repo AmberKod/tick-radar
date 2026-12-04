@@ -9734,6 +9734,93 @@
         ]
       }
     },
+    "/api/v1/analytics/backtest/grid": {
+      "post": {
+        "tags": [
+          "analytics"
+        ],
+        "summary": "Run Backtest Grid",
+        "description": "参数网格寻优 + 样本外验证：样本内选参、样本外检验，不落库。",
+        "operationId": "run_backtest_grid_api_v1_analytics_backtest_grid_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BacktestGridRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacktestGridResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/analytics/backtest/observations": {
       "post": {
         "tags": [
@@ -11921,6 +12008,296 @@
           "equity"
         ],
         "title": "BacktestEquityPoint"
+      },
+      "BacktestGridRequest": {
+        "properties": {
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "ma_cross",
+              "rsi_reversal"
+            ],
+            "title": "Strategy",
+            "default": "ma_cross"
+          },
+          "symbol": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 3,
+            "title": "Symbol"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 640.0,
+            "minimum": 120.0,
+            "title": "Limit",
+            "default": 400
+          },
+          "adjustment": {
+            "type": "string",
+            "enum": [
+              "raw",
+              "qfq",
+              "hfq"
+            ],
+            "title": "Adjustment",
+            "default": "raw"
+          },
+          "fast_values": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Fast Values"
+          },
+          "slow_values": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Slow Values"
+          },
+          "rsi_period_values": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Rsi Period Values"
+          },
+          "oversold_values": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Oversold Values"
+          },
+          "overbought_values": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Overbought Values"
+          },
+          "split_ratio": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 0.9,
+                "exclusiveMinimum": 0.4
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Split Ratio",
+            "default": "0.7"
+          },
+          "rank_by": {
+            "type": "string",
+            "enum": [
+              "total_return",
+              "sharpe",
+              "calmar"
+            ],
+            "title": "Rank By",
+            "default": "total_return"
+          },
+          "top_n": {
+            "type": "integer",
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Top N",
+            "default": 10
+          },
+          "fee_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 0.01,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Fee Rate",
+            "default": "0.0003"
+          },
+          "slippage_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 0.02,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Slippage Rate",
+            "default": "0.0005"
+          },
+          "initial_cash": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Initial Cash",
+            "default": "100000"
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbol"
+        ],
+        "title": "BacktestGridRequest"
+      },
+      "BacktestGridResponse": {
+        "properties": {
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "ma_cross",
+              "rsi_reversal"
+            ],
+            "title": "Strategy"
+          },
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "market": {
+            "type": "string",
+            "enum": [
+              "CN",
+              "HK",
+              "US"
+            ],
+            "title": "Market"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "CNY",
+              "HKD",
+              "USD"
+            ],
+            "title": "Currency"
+          },
+          "adjustment": {
+            "type": "string",
+            "enum": [
+              "raw",
+              "qfq",
+              "hfq"
+            ],
+            "title": "Adjustment"
+          },
+          "data_source": {
+            "type": "string",
+            "title": "Data Source"
+          },
+          "bars_used": {
+            "type": "integer",
+            "title": "Bars Used"
+          },
+          "from_date": {
+            "type": "string",
+            "format": "date",
+            "title": "From Date"
+          },
+          "to_date": {
+            "type": "string",
+            "format": "date",
+            "title": "To Date"
+          },
+          "split": {
+            "$ref": "#/components/schemas/GridSplit"
+          },
+          "grid": {
+            "$ref": "#/components/schemas/GridSummary"
+          },
+          "benchmark": {
+            "$ref": "#/components/schemas/GridBenchmark"
+          },
+          "best": {
+            "$ref": "#/components/schemas/GridCandidate"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/GridCandidate"
+            },
+            "type": "array",
+            "title": "Candidates"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "positive",
+              "weaker",
+              "negative"
+            ],
+            "title": "Verdict"
+          },
+          "observation_only": {
+            "type": "boolean",
+            "const": true,
+            "title": "Observation Only",
+            "default": true
+          },
+          "lookahead_guard": {
+            "type": "string",
+            "title": "Lookahead Guard"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "strategy",
+          "symbol",
+          "market",
+          "currency",
+          "adjustment",
+          "data_source",
+          "bars_used",
+          "from_date",
+          "to_date",
+          "split",
+          "grid",
+          "benchmark",
+          "best",
+          "candidates",
+          "verdict",
+          "lookahead_guard",
+          "warnings"
+        ],
+        "title": "BacktestGridResponse"
       },
       "BacktestMetrics": {
         "properties": {
@@ -14345,6 +14722,229 @@
           "warnings"
         ],
         "title": "FxReferenceResponse"
+      },
+      "GridBenchmark": {
+        "properties": {
+          "in_sample_return_pct": {
+            "type": "string",
+            "title": "In Sample Return Pct"
+          },
+          "out_sample_return_pct": {
+            "type": "string",
+            "title": "Out Sample Return Pct"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "in_sample_return_pct",
+          "out_sample_return_pct",
+          "note"
+        ],
+        "title": "GridBenchmark"
+      },
+      "GridCandidate": {
+        "properties": {
+          "rank": {
+            "type": "integer",
+            "title": "Rank"
+          },
+          "params": {
+            "$ref": "#/components/schemas/GridParams"
+          },
+          "in_sample": {
+            "$ref": "#/components/schemas/BacktestMetrics"
+          },
+          "out_sample": {
+            "$ref": "#/components/schemas/BacktestMetrics"
+          },
+          "return_decay_pct": {
+            "type": "string",
+            "title": "Return Decay Pct"
+          },
+          "out_sample_excess_pct": {
+            "type": "string",
+            "title": "Out Sample Excess Pct"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rank",
+          "params",
+          "in_sample",
+          "out_sample",
+          "return_decay_pct",
+          "out_sample_excess_pct"
+        ],
+        "title": "GridCandidate"
+      },
+      "GridParams": {
+        "properties": {
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "ma_cross",
+              "rsi_reversal"
+            ],
+            "title": "Strategy"
+          },
+          "fast": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fast"
+          },
+          "slow": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slow"
+          },
+          "rsi_period": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rsi Period"
+          },
+          "oversold": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oversold"
+          },
+          "overbought": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overbought"
+          }
+        },
+        "type": "object",
+        "required": [
+          "strategy"
+        ],
+        "title": "GridParams"
+      },
+      "GridSplit": {
+        "properties": {
+          "ratio_pct": {
+            "type": "string",
+            "title": "Ratio Pct"
+          },
+          "in_sample_bars": {
+            "type": "integer",
+            "title": "In Sample Bars"
+          },
+          "out_sample_bars": {
+            "type": "integer",
+            "title": "Out Sample Bars"
+          },
+          "in_sample_from": {
+            "type": "string",
+            "format": "date",
+            "title": "In Sample From"
+          },
+          "in_sample_to": {
+            "type": "string",
+            "format": "date",
+            "title": "In Sample To"
+          },
+          "out_sample_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Out Sample From"
+          },
+          "out_sample_to": {
+            "type": "string",
+            "format": "date",
+            "title": "Out Sample To"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ratio_pct",
+          "in_sample_bars",
+          "out_sample_bars",
+          "in_sample_from",
+          "in_sample_to",
+          "out_sample_from",
+          "out_sample_to"
+        ],
+        "title": "GridSplit"
+      },
+      "GridSummary": {
+        "properties": {
+          "combinations": {
+            "type": "integer",
+            "title": "Combinations"
+          },
+          "rejected": {
+            "type": "integer",
+            "title": "Rejected"
+          },
+          "rejected_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Rejected Reasons"
+          },
+          "evaluated": {
+            "type": "integer",
+            "title": "Evaluated"
+          },
+          "rank_by": {
+            "type": "string",
+            "enum": [
+              "total_return",
+              "sharpe",
+              "calmar"
+            ],
+            "title": "Rank By"
+          },
+          "top_n": {
+            "type": "integer",
+            "title": "Top N"
+          }
+        },
+        "type": "object",
+        "required": [
+          "combinations",
+          "rejected",
+          "rejected_reasons",
+          "evaluated",
+          "rank_by",
+          "top_n"
+        ],
+        "title": "GridSummary"
       },
       "GroupDTO": {
         "properties": {
