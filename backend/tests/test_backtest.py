@@ -211,6 +211,125 @@ async def test_service_turns_unrecognized_symbol_into_422():
     assert "无法识别的标的代码" in exc.value.message
 
 
+# --- RSI 反转策略（V2.58） ---------------------------------------------------
+
+RSI_ROWS = [
+    ("10", "10"),
+    ("10", "10"),
+    ("10", "10"),
+    ("10", "10"),
+    ("5", "5"),
+    ("5", "5"),
+    ("5", "5"),
+    ("30", "30"),
+    ("30", "30"),
+    ("30", "30"),
+]
+
+
+def _rsi_params(**overrides) -> engine.Params:
+    base = dict(
+        strategy="rsi_reversal",
+        rsi_period=2,
+        oversold=Decimal("20"),
+        overbought=Decimal("80"),
+        fee_rate=Decimal("0.0003"),
+        slippage_rate=Decimal("0.0005"),
+        initial_cash=Decimal("100000"),
+    )
+    base.update(overrides)
+    return engine.Params(**base)
+
+
+def test_rsi_is_neutral_when_price_never_moves():
+    flat = [Decimal(10)] * 6
+    line = engine.rsi(flat, 3)
+    assert line[:3] == [None, None, None]
+    # 涨跌都为 0 时给 50（中性），否则平价会被误判成超买并凭空开仓。
+    assert line[3:] == [Decimal(50)] * 3
+
+
+def test_rsi_reaches_extremes_on_one_way_moves():
+    rising = [Decimal(i) for i in range(1, 8)]
+    falling = [Decimal(10 - i) for i in range(1, 8)]
+    assert engine.rsi(rising, 3)[-1] == Decimal(100)
+    assert engine.rsi(falling, 3)[-1] == Decimal(0)
+
+
+def test_rsi_signal_fires_on_oversold_and_exits_on_overbought():
+    bars = _series(RSI_ROWS)
+    result = engine.run(bars, _rsi_params())
+
+    assert len(result.trades) == 1
+    trade = result.trades[0]
+    # 第 4 根收盘 RSI 触底，成交落在第 5 根开盘；第 7 根收盘冲上超买，第 8 根开盘离场。
+    assert trade.entry_date == bars[5].date
+    assert trade.exit_date == bars[8].date
+    assert trade.entry_price == Decimal("5") * Decimal("1.0005")
+    assert trade.exit_price == Decimal("30") * Decimal("0.9995")
+    assert trade.return_pct > 0
+
+
+def test_rsi_holds_state_inside_neutral_band():
+    """RSI 在 30–70 之间反复穿越不应抖动持仓：信号是状态机，不是逐根判定。"""
+    bars = _series(RSI_ROWS)
+    signals = engine.SIGNAL_BUILDERS["rsi_reversal"](bars, _rsi_params())
+    # 预热期没有观点；第一根有 RSI 的 Bar 只建立状态，也不产生信号。
+    assert signals[:3] == [None, None, None]
+    assert signals[3] is False
+    # 超卖后连续持有，直到超买才翻空。
+    assert signals[4:7] == [True, True, True]
+    assert signals[7] is False
+
+
+def test_rsi_rejects_bad_thresholds_and_short_samples():
+    with pytest.raises(ValueError, match="超卖 < 超买"):
+        engine.run(_series(RSI_ROWS), _rsi_params(oversold=Decimal("80"), overbought=Decimal("20")))
+    with pytest.raises(ValueError, match="样本不足"):
+        engine.run(_series(RSI_ROWS[:4]), _rsi_params(rsi_period=5))
+    with pytest.raises(ValueError, match="不支持的回测策略"):
+        engine.run(_series(RSI_ROWS), _rsi_params(strategy="magic"))
+
+
+def test_rsi_endpoint_echoes_strategy_and_params():
+    app = create_app(Settings(api_token="test-token"))
+    with TestClient(app) as client:
+        app.state.history_service = _FakeHistory(RSI_ROWS)
+        res = client.post(
+            "/api/v1/analytics/backtest",
+            json={
+                "strategy": "rsi_reversal",
+                "symbol": "CN:600519",
+                "limit": 60,
+                "rsi_period": 2,
+                "oversold": "20",
+                "overbought": "80",
+            },
+            headers={"Authorization": "Bearer test-token"},
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["strategy"] == "rsi_reversal"
+        assert body["metrics"]["trade_count"] == 1
+        assert body["params"]["strategy"] == "rsi_reversal"
+        assert body["params"]["rsi_period"] == 2
+        assert body["params"]["oversold"] == "20.00"
+        assert "RSI 超卖反转" in " ".join(body["warnings"])
+
+        bad = client.post(
+            "/api/v1/analytics/backtest",
+            json={
+                "strategy": "rsi_reversal",
+                "symbol": "CN:600519",
+                "limit": 60,
+                "oversold": "80",
+                "overbought": "20",
+            },
+            headers={"Authorization": "Bearer test-token"},
+        )
+        assert bad.status_code == 422
+
+
 def test_backtest_endpoint_requires_auth_and_validates_params():
     app = create_app(Settings(api_token="test-token"))
     with TestClient(app) as client:

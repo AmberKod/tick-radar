@@ -269,3 +269,59 @@ async def test_endpoints_require_auth(obs_db_url):
         assert (
             await client.delete("/api/v1/analytics/backtest/observations/whatever")
         ).status_code == 401
+
+
+RSI_ROWS = [("10", "10")] * 4 + [("5", "5")] * 3 + [("30", "30")] * 3
+
+
+@pytest.mark.asyncio
+async def test_two_strategies_can_be_observed_side_by_side(obs_db_url):
+    """台账的 `strategy` 维度必须真的能区分策略，否则「多策略并行观察」是空话。"""
+    app = _app(obs_db_url, _FakeHistory())
+    async with _client(app) as client:
+        ma = await client.post(
+            "/api/v1/analytics/backtest/observations",
+            json=_payload(request_id="00000000-0000-4000-8000-00000000e001", label="均线"),
+            headers=HEADERS,
+        )
+        assert ma.status_code == 200
+        assert ma.json()["strategy"] == "ma_cross"
+        # 均线策略下 RSI 参数必须留空，避免前端把无关参数当生效参数展示。
+        assert ma.json()["params"]["rsi_period"] is None
+
+    app_rsi = _app(obs_db_url, _FakeHistory(rows=RSI_ROWS))
+    async with _client(app_rsi) as client:
+        rsi = await client.post(
+            "/api/v1/analytics/backtest/observations",
+            json=_payload(
+                request_id="00000000-0000-4000-8000-00000000e002",
+                label="RSI",
+                strategy="rsi_reversal",
+                rsi_period=2,
+                oversold="20",
+                overbought="80",
+            ),
+            headers=HEADERS,
+        )
+        assert rsi.status_code == 200
+        body = rsi.json()
+        assert body["strategy"] == "rsi_reversal"
+        assert body["params"]["rsi_period"] == 2
+        assert body["params"]["oversold"] == "20.00"
+        assert body["metrics"]["trade_count"] == 1
+
+        only_rsi = (
+            await client.get(
+                "/api/v1/analytics/backtest/observations?strategy=rsi_reversal", headers=HEADERS
+            )
+        ).json()
+        assert only_rsi["total"] == 1
+        assert only_rsi["items"][0]["label"] == "RSI"
+
+        only_ma = (
+            await client.get(
+                "/api/v1/analytics/backtest/observations?strategy=ma_cross", headers=HEADERS
+            )
+        ).json()
+        assert only_ma["total"] == 1
+        assert only_ma["items"][0]["label"] == "均线"

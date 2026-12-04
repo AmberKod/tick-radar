@@ -28,8 +28,6 @@ from cross_market.modules.analytics.application.observation_schemas import (
 from cross_market.modules.analytics.infrastructure.observation_models import StrategyObservation
 from cross_market.shared.exceptions import AppError
 
-STRATEGY_MA_CROSS = "ma_cross"
-
 
 def _dto(row: StrategyObservation) -> StrategyObservationDTO:
     return StrategyObservationDTO(
@@ -73,17 +71,13 @@ async def save_observation(session, history_service, body: ObservationSaveReques
         symbol=result.symbol,
         market=result.market,
         currency=result.currency,
-        strategy=STRATEGY_MA_CROSS,
+        strategy=result.strategy,
         label=body.label.strip(),
         note=body.note.strip(),
         params=ObservationParamsEcho(
-            fast=result.params.fast,
-            slow=result.params.slow,
+            **result.params.model_dump(),
             limit=body.limit,
             adjustment=result.adjustment,
-            fee_rate=result.params.fee_rate,
-            slippage_rate=result.params.slippage_rate,
-            initial_cash=result.params.initial_cash,
         ).model_dump(mode="json"),
         metrics=result.metrics.model_dump(mode="json"),
         data_source=result.data_source,

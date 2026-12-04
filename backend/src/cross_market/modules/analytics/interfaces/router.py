@@ -152,7 +152,7 @@ async def save_backtest_observation(
 async def list_backtest_observations(
     session: Session,
     symbol: Annotated[str | None, Query(max_length=40)] = None,
-    strategy: Annotated[Literal["ma_cross"] | None, Query()] = None,
+    strategy: Annotated[Literal["ma_cross", "rsi_reversal"] | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ):
     """策略观察台账，按创建时间倒序。只读历史记录，不重跑回测。"""

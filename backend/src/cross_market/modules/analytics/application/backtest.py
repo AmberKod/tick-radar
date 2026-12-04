@@ -24,6 +24,7 @@ from cross_market.shared.exceptions import AppError
 LOOKAHEAD_GUARD = "信号取自第 t 根收盘，成交在第 t+1 根开盘，且已计入滑点与手续费"
 
 ADJUSTMENT_LABELS = {"raw": "不复权", "qfq": "前复权", "hfq": "后复权"}
+STRATEGY_LABELS = {"ma_cross": "快慢均线交叉", "rsi_reversal": "RSI 超卖反转"}
 
 
 def _bars_of(data) -> list[engine.Bar]:
@@ -56,29 +57,39 @@ async def run_backtest(history_service, request: BacktestRequest) -> BacktestRes
         raise AppError(422, "BACKTEST_SYMBOL_INVALID", str(exc)) from exc
     bars = _bars_of(data)
     params = engine.Params(
+        strategy=request.strategy,
         fast=request.fast,
         slow=request.slow,
+        rsi_period=request.rsi_period,
+        oversold=request.oversold,
+        overbought=request.overbought,
         fee_rate=request.fee_rate,
         slippage_rate=request.slippage_rate,
         initial_cash=request.initial_cash,
     )
     try:
-        result = engine.run_ma_cross(bars, params)
+        result = engine.run(bars, params)
     except ValueError as exc:
         raise AppError(422, "BACKTEST_PARAMS_INVALID", str(exc)) from exc
 
     warnings = [
+        f"策略为「{STRATEGY_LABELS[request.strategy]}」，不同策略的收益不可直接相加或平均。",
         f"复权口径为「{ADJUSTMENT_LABELS[request.adjustment]}」，不同口径的回测结果不可直接比较。",
         "只做多、整数股全仓成交，未模拟整手、涨跌停、停牌与分红，实际成交可能显著偏离。",
         "历史日线来自公开行情接口，展示与缓存授权尚未核实，结果仅供本地研究。",
         "回测不构成投资建议，历史表现不代表未来收益。",
     ]
+    if request.strategy == "ma_cross":
+        min_bars = request.slow + 2
+    else:
+        min_bars = request.rsi_period + 2
     if result.open_position:
         warnings.append("回测结束时仍有持仓，按最后一根收盘价估值，未强制平仓。")
-    if result.bars < request.slow + 20:
-        warnings.append("样本长度接近慢线窗口下限，统计意义有限。")
+    if result.bars < min_bars + 20:
+        warnings.append("样本长度接近该策略的最小样本下限，统计意义有限。")
 
     return BacktestResponse(
+        strategy=request.strategy,
         symbol=data.symbol,
         market=data.market,
         currency=data.currency,
@@ -88,8 +99,16 @@ async def run_backtest(history_service, request: BacktestRequest) -> BacktestRes
         from_date=bars[0].date,
         to_date=bars[-1].date,
         params=BacktestParamsEcho(
+            strategy=request.strategy,
             fast=params.fast,
             slow=params.slow,
+            rsi_period=params.rsi_period if request.strategy == "rsi_reversal" else None,
+            oversold=(
+                engine.fmt_pct(params.oversold) if request.strategy == "rsi_reversal" else None
+            ),
+            overbought=(
+                engine.fmt_pct(params.overbought) if request.strategy == "rsi_reversal" else None
+            ),
             fee_rate=str(params.fee_rate),
             slippage_rate=str(params.slippage_rate),
             initial_cash=engine.fmt_money(params.initial_cash),

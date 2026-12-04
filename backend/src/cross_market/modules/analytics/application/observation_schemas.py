@@ -1,7 +1,7 @@
 """策略观察台账契约。
 
 一条观察 = 一次回测的冻结结果。参数里必须带上样本上限与复权口径，否则「收益 20%」
-这种数字没有可比性；`strategy` 目前只有 `ma_cross`，保留字段是为了多策略并行观察。
+这种数字没有可比性；策略键与回测共用同一份 `StrategyKey`，避免两处枚举悄悄分叉。
 """
 
 from datetime import date, datetime
@@ -11,12 +11,11 @@ from pydantic import BaseModel, Field
 
 from cross_market.modules.analytics.application.backtest_schemas import (
     BacktestMetrics,
+    BacktestParamsEcho,
     BacktestRequest,
+    StrategyKey,
 )
-from cross_market.modules.market_data.application.history_schemas import HistoryAdjustment
 from cross_market.shared.identifiers import EntityId
-
-StrategyKey = Literal["ma_cross"]
 
 
 class ObservationSaveRequest(BacktestRequest):
@@ -27,14 +26,9 @@ class ObservationSaveRequest(BacktestRequest):
     note: str = Field(default="", max_length=500)
 
 
-class ObservationParamsEcho(BaseModel):
-    fast: int
-    slow: int
+class ObservationParamsEcho(BacktestParamsEcho):
     limit: int
-    adjustment: HistoryAdjustment
-    fee_rate: str
-    slippage_rate: str
-    initial_cash: str
+    adjustment: str
 
 
 class StrategyObservationDTO(BaseModel):

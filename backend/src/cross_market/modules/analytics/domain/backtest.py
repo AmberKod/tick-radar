@@ -17,7 +17,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 
@@ -46,8 +46,13 @@ class Bar:
 
 @dataclass(frozen=True, slots=True)
 class Params:
+    strategy: str = "ma_cross"
     fast: int = 5
     slow: int = 20
+    # RSI 反转用；跑均线策略时忽略这三项。
+    rsi_period: int = 14
+    oversold: Decimal = Decimal("30")
+    overbought: Decimal = Decimal("70")
     fee_rate: Decimal = Decimal("0.0003")
     slippage_rate: Decimal = Decimal("0.0005")
     initial_cash: Decimal = Decimal("100000")
@@ -92,6 +97,47 @@ def sma(values: list[Decimal], window: int) -> list[Decimal | None]:
     return out
 
 
+def rsi(values: list[Decimal], period: int) -> list[Decimal | None]:
+    """Wilder RSI；不足 period+1 根时返回 None。
+
+    全程用 Decimal 手算，不复用浮点指标库：回测与实盘的数值口径必须一致。
+    均价完全不动（涨跌都为 0）时返回 50（中性），否则会凭空制造超买超卖信号。
+    """
+    if period < 2:
+        raise ValueError("RSI 周期至少 2 根")
+    out: list[Decimal | None] = [None] * len(values)
+    if len(values) <= period:
+        return out
+    hundred = Decimal(100)
+    period_dec = Decimal(period)
+    gains = Decimal(0)
+    losses = Decimal(0)
+    for index in range(1, period + 1):
+        delta = values[index] - values[index - 1]
+        if delta > 0:
+            gains += delta
+        else:
+            losses -= delta
+    avg_gain = gains / period_dec
+    avg_loss = losses / period_dec
+    out[period] = _rsi_value(avg_gain, avg_loss, hundred)
+    for index in range(period + 1, len(values)):
+        delta = values[index] - values[index - 1]
+        gain = delta if delta > 0 else Decimal(0)
+        loss = -delta if delta < 0 else Decimal(0)
+        avg_gain = (avg_gain * (period_dec - 1) + gain) / period_dec
+        avg_loss = (avg_loss * (period_dec - 1) + loss) / period_dec
+        out[index] = _rsi_value(avg_gain, avg_loss, hundred)
+    return out
+
+
+def _rsi_value(avg_gain: Decimal, avg_loss: Decimal, hundred: Decimal) -> Decimal:
+    if avg_loss == 0:
+        return Decimal(50) if avg_gain == 0 else hundred
+    strength = avg_gain / avg_loss
+    return hundred - hundred / (Decimal(1) + strength)
+
+
 def _annualized(total_return: Decimal, bars: int) -> Decimal | None:
     """按 252 交易日折算年化；净值归零或样本不足时返回 None，不编造数字。"""
     if bars < 2:
@@ -129,25 +175,86 @@ def _max_drawdown(equity: list[Decimal]) -> Decimal:
     return worst * 100
 
 
-def run_ma_cross(bars: list[Bar], params: Params) -> Result:
-    """快慢均线交叉策略：快线在慢线上方持有，跌破则清仓。"""
-    if params.fast < 1 or params.slow < 2:
-        raise ValueError("均线窗口必须为正整数，且慢线至少 2 根")
-    if params.fast >= params.slow:
-        raise ValueError("快线窗口必须小于慢线窗口")
+STRATEGY_MA_CROSS = "ma_cross"
+STRATEGY_RSI_REVERSAL = "rsi_reversal"
+STRATEGIES = (STRATEGY_MA_CROSS, STRATEGY_RSI_REVERSAL)
+
+
+def _validate_common(params: Params) -> None:
     if params.initial_cash <= 0:
         raise ValueError("初始资金必须为正数")
     if params.fee_rate < 0 or params.slippage_rate < 0:
         raise ValueError("费率与滑点不能为负")
+
+
+def _validate_ma_cross(bars: list[Bar], params: Params) -> None:
+    if params.fast < 1 or params.slow < 2:
+        raise ValueError("均线窗口必须为正整数，且慢线至少 2 根")
+    if params.fast >= params.slow:
+        raise ValueError("快线窗口必须小于慢线窗口")
     if len(bars) < params.slow + 2:
         raise ValueError(f"样本不足：至少需要 {params.slow + 2} 根日线，当前 {len(bars)} 根")
 
+
+def _validate_rsi(bars: list[Bar], params: Params) -> None:
+    if params.rsi_period < 2:
+        raise ValueError("RSI 周期至少 2 根")
+    if not (Decimal(0) < params.oversold < params.overbought < Decimal(100)):
+        raise ValueError("RSI 阈值必须满足 0 < 超卖 < 超买 < 100")
+    if len(bars) < params.rsi_period + 2:
+        raise ValueError(f"样本不足：至少需要 {params.rsi_period + 2} 根日线，当前 {len(bars)} 根")
+
+
+def _ma_cross_signals(bars: list[Bar], params: Params) -> list[bool | None]:
+    """`signals[i]` = 第 i 根收盘后的目标持仓状态；执行层用 `signals[i-1]` 在第 i 根开盘成交。"""
+    closes = [bar.close for bar in bars]
+    fast_line = sma(closes, params.fast)
+    slow_line = sma(closes, params.slow)
+    signals: list[bool | None] = [None] * len(bars)
+    for index in range(len(bars)):
+        fast_value, slow_value = fast_line[index], slow_line[index]
+        if fast_value is not None and slow_value is not None:
+            signals[index] = fast_value > slow_value
+    return signals
+
+
+def _rsi_signals(bars: list[Bar], params: Params) -> list[bool | None]:
+    """RSI 跌破超卖后持有、升破超买后空仓；中间区间维持原状态。
+
+    状态机而不是「逐根判断」，否则 RSI 在 30–70 之间反复穿越会让持仓状态来回抖动。
+    预热期（RSI 无值）一律 None，表示「还没有观点」，不产生任何成交。
+    """
+    closes = [bar.close for bar in bars]
+    line = rsi(closes, params.rsi_period)
+    signals: list[bool | None] = [None] * len(bars)
+    holding = False
+    started = False
+    for index, value in enumerate(line):
+        if value is None:
+            continue
+        if not started:
+            # 第一根有 RSI 的 Bar 只建立状态，不当成信号日，避免凭空开仓。
+            started = True
+            signals[index] = None
+            continue
+        if value <= params.oversold:
+            holding = True
+        elif value >= params.overbought:
+            holding = False
+        signals[index] = holding
+    return signals
+
+
+SIGNAL_BUILDERS = {
+    STRATEGY_MA_CROSS: _ma_cross_signals,
+    STRATEGY_RSI_REVERSAL: _rsi_signals,
+}
+
+
+def _execute(bars: list[Bar], params: Params, signals: list[bool | None]) -> Result:
+    """统一的成交执行：按上一根收盘的信号在本根开盘成交，计入滑点与手续费。"""
     with localcontext() as ctx:
         ctx.prec = 28
-        closes = [bar.close for bar in bars]
-        fast_line = sma(closes, params.fast)
-        slow_line = sma(closes, params.slow)
-
         cash = params.initial_cash
         shares = Decimal(0)
         entry_price: Decimal | None = None
@@ -159,12 +266,8 @@ def run_ma_cross(bars: list[Bar], params: Params) -> Result:
         days_in_market = 0
 
         for index, bar in enumerate(bars):
-            # 信号只取上一根收盘时刻的均线值，本根开盘执行——这就是防未来函数的全部。
-            signal: bool | None = None
-            if index > 0:
-                prev_fast, prev_slow = fast_line[index - 1], slow_line[index - 1]
-                if prev_fast is not None and prev_slow is not None:
-                    signal = prev_fast > prev_slow
+            # 信号只取上一根收盘时刻的值，本根开盘执行——这就是防未来函数的全部。
+            signal = signals[index - 1] if index > 0 else None
 
             if signal is True and shares == 0:
                 fill = bar.open * (Decimal(1) + params.slippage_rate)
@@ -206,7 +309,7 @@ def run_ma_cross(bars: list[Bar], params: Params) -> Result:
         final_equity = equity_values[-1]
         total_return = final_equity / params.initial_cash - 1
         wins = sum(1 for trade in trades if trade.return_pct > 0)
-        result = Result(
+        return Result(
             bars=len(bars),
             final_equity=final_equity,
             total_return_pct=total_return * 100,
@@ -219,4 +322,22 @@ def run_ma_cross(bars: list[Bar], params: Params) -> Result:
             trades=trades,
             equity=equity_points,
         )
-    return result
+
+
+def run(bars: list[Bar], params: Params) -> Result:
+    """按 `params.strategy` 跑回测；未知策略直接拒绝，不做静默兜底。"""
+    if params.strategy not in SIGNAL_BUILDERS:
+        raise ValueError(f"不支持的回测策略：{params.strategy}")
+    if not bars:
+        raise ValueError("样本不足：没有可用的历史日线")
+    _validate_common(params)
+    if params.strategy == STRATEGY_MA_CROSS:
+        _validate_ma_cross(bars, params)
+    else:
+        _validate_rsi(bars, params)
+    return _execute(bars, params, SIGNAL_BUILDERS[params.strategy](bars, params))
+
+
+def run_ma_cross(bars: list[Bar], params: Params) -> Result:
+    """快慢均线交叉策略：快线在慢线上方持有，跌破则清仓。"""
+    return run(bars, replace(params, strategy=STRATEGY_MA_CROSS))
