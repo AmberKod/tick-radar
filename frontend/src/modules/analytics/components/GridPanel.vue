@@ -302,7 +302,10 @@ async function run() {
       </div>
 
       <div class="gd-bench tr-num">
-        <span>衰减（样本内 − 样本外）<strong :class="pnlClass(best.return_decay_pct)">{{ best.return_decay_pct }}%</strong></span>
+        <span>
+          衰减（样本内 − 样本外，正数=样本外更差）
+          <strong>{{ best.return_decay_pct }}%</strong>
+        </span>
         <span>样本外超额（相对买入持有）<strong :class="pnlClass(best.out_sample_excess_pct)">{{ best.out_sample_excess_pct }}%</strong></span>
         <span>买入持有：样本内 {{ result.benchmark.in_sample_return_pct }}% · 样本外 {{ result.benchmark.out_sample_return_pct }}%</span>
       </div>
@@ -315,7 +318,7 @@ async function run() {
               <th>参数</th>
               <th>样本内收益</th>
               <th>样本外收益</th>
-              <th>衰减</th>
+              <th>衰减（正=更差）</th>
               <th>样本外超额</th>
               <th>样本外成交</th>
             </tr>
