@@ -19576,6 +19576,7 @@
             "enum": [
               "tencent_public",
               "sina_public",
+              "tdx",
               "finnhub_rest",
               "finnhub_ws"
             ],

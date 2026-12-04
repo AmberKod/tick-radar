@@ -28,6 +28,7 @@ from cross_market.modules.market_data.infrastructure.cache import LEASE_SECONDS,
 from cross_market.modules.market_data.infrastructure.circuit_breaker import SourceCircuitBreaker
 from cross_market.modules.market_data.infrastructure.finnhub import FinnhubRestSource
 from cross_market.modules.market_data.infrastructure.sina import SinaSource
+from cross_market.modules.market_data.infrastructure.tdx_quote import TdxQuoteSource
 from cross_market.modules.market_data.infrastructure.tencent import TencentSource
 
 # Redis故障时，同进程所有服务实例共享保守预算。
@@ -46,6 +47,21 @@ def take_local_budget() -> bool:
     return True
 
 
+def _build_fallback_source(settings, client):
+    """按配置装配备用源；未知取值直接拒绝，不在启动时静默退回某一源。
+
+    备用源的**逻辑**都一样，差别只在能不能连上——这正是「配错了不报错」最容易长期
+    潜伏的地方：腾讯一直成功，降级分支从不触发，等到真要降级才发现源是死的。
+    """
+    name = getattr(settings, "quote_fallback_source", "sina")
+    if name == "sina":
+        return SinaSource(client)
+    if name == "tdx":
+        hosts = getattr(settings, "tdx_ex_hosts", "")
+        return TdxQuoteSource([part.strip() for part in hosts.split(",") if part.strip()])
+    raise ValueError(f"未知的备用源配置：{name}")
+
+
 class QuoteService:
     def __init__(
         self,
@@ -57,10 +73,11 @@ class QuoteService:
         finnhub_client=None,
         circuit_breaker: SourceCircuitBreaker | None = None,
     ):
-        # 沪深/港股主源为腾讯，备用源为新浪；配置 Finnhub Key 后，美股优先走 Finnhub REST，
-        # 失败或超预算时按标的降级回腾讯→新浪。
+        # 沪深/港股主源为腾讯；备用源按配置取新浪或通达信（两者实现同一份源契约，
+        # 但可达性随网络出口而变，见 settings.quote_fallback_source 的说明）。
+        # 配置 Finnhub Key 后，美股优先走 Finnhub REST，失败或超预算时按标的降级。
         self.source = TencentSource(client)
-        self.fallback_source = SinaSource(client)
+        self.fallback_source = _build_fallback_source(settings, client)
         finnhub_key = getattr(settings, "finnhub_api_key", None)
         api_key = finnhub_key.get_secret_value().strip() if finnhub_key is not None else ""
         self.finnhub_source: FinnhubRestSource | None = (
@@ -97,10 +114,20 @@ class QuoteService:
     def present(self, quote: QuoteDTO, checked_at: datetime) -> QuoteDTO:
         quote = quote.model_copy(deep=True)
         # 降级说明按本轮标记动态生成，避免旧价降级为 STALE 后仍带着误导性的 warning。
+        # 先清掉上一轮留下的同类说明：缓存里的 DTO 可能已经带过一条，直接 append 会
+        # 每次呈现都多出一句，越滚越长。
+        quote.warnings = [warning for warning in quote.warnings if "已降级到" not in warning]
         if quote.fallback_used:
             if quote.source == "sina_public":
                 quote.warnings.append(
                     "主源未返回可用报价，已降级到新浪公开候选源；授权与实时时效仍未核验"
+                )
+            elif quote.source == "tdx":
+                # 通达信报价没有源端时间戳，这一条必须说清楚，否则「降级成功」会被
+                # 读成「时效已验证」。
+                quote.warnings.append(
+                    "主源未返回可用报价，已降级到通达信源；该源不提供源端时间戳，"
+                    "时效只能按接收时间判断，授权仍未核验"
                 )
             elif quote.source == "tencent_public" and quote.market == "US":
                 quote.warnings.append(
@@ -520,8 +547,9 @@ class QuoteService:
                                     "warnings": [
                                         warning
                                         for warning in old.warnings
-                                        if "已降级到新浪公开候选源" not in warning
-                                        and "已降级到腾讯公开源" not in warning
+                                        # 用共同前缀而不是逐条枚举：新增备用源时不会漏删，
+                                        # 否则旧价的降级说明会一直挂着误导人。
+                                        if "已降级到" not in warning
                                     ],
                                 },
                             )

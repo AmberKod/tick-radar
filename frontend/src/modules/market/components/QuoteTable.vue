@@ -13,6 +13,7 @@ const quotesWithFreshness = computed(() => props.quotes as QuoteWithFreshness[])
 const sourceLabels: Record<string, string> = {
   tencent_public: '腾讯公开',
   sina_public: '新浪公开',
+  tdx: '通达信',
   finnhub_rest: 'Finnhub REST',
   finnhub_ws: 'Finnhub 实时流',
 }

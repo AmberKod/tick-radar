@@ -36,6 +36,10 @@ x-backend: &backend
     TR_DAILY_SNAPSHOT_SCAN_SECONDS: ${TR_DAILY_SNAPSHOT_SCAN_SECONDS:-600}
     TR_QUOTE_MAX_SYMBOLS: ${TR_QUOTE_MAX_SYMBOLS:-50}
     TR_QUOTE_FALLBACK_ENABLED: ${TR_QUOTE_FALLBACK_ENABLED:-true}
+    # 备用源选择。这里默认 tdx 而不是代码里的 sina：实测本机网络出口的应用管控会丢弃
+    # hq.sinajs.cn 的 TLS 握手（HTTP 返回 Application Control Violation），新浪与东方
+    # 财富都不可达，而通达信可达。换到别的网络若通达信不通，把它改回 sina 即可。
+    TR_QUOTE_FALLBACK_SOURCE: ${TR_QUOTE_FALLBACK_SOURCE:-tdx}
     # Finnhub 美股实时行情（仅 US:* 优先走 Finnhub REST + WS，留空自动回退腾讯→新浪）。
     TR_FINNHUB_API_KEY: ${TR_FINNHUB_API_KEY:-}
     TR_FINNHUB_WS_ENABLED: ${TR_FINNHUB_WS_ENABLED:-true}

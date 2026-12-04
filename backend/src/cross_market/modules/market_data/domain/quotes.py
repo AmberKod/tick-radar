@@ -220,6 +220,73 @@ def parse_sina_record(symbol: str, raw: str) -> dict:
     }
 
 
+# 通达信市场号（供应商数据，实测核对：沪 1 / 深 0 / 港股主板 31 / 美股 74）。
+# 放在 domain 只作为常量表，不 import 协议包的枚举，避免领域层依赖供应商代码。
+TDX_MARKETS = {"SH": 1, "SZ": 0, "HK": 31, "US": 74}
+
+
+def tdx_symbol_key(symbol: str) -> str | None:
+    """通达信供应商代码「市场号:代码」；未验证覆盖的证券返回 None，不猜测。
+
+    北交所（4/8/92 开头）、基金代码与带点划线的美股代码尚未验证通达信覆盖，
+    明确不映射——宁可少一个标的，也不要拿错市场号去查出一只同名证券。
+    """
+    market, _, ticker = symbol.partition(":")
+    if market == "CN":
+        if not re.fullmatch(r"[0-9]{6}", ticker):
+            return None
+        # 920xxx 是北交所，虽然以 9 开头但不是沪市，不能按「9 开头归沪」处理。
+        if ticker.startswith("920"):
+            return None
+        if ticker.startswith(("6", "9")):
+            return f"{TDX_MARKETS['SH']}:{ticker}"
+        if ticker.startswith(("0", "3")):
+            return f"{TDX_MARKETS['SZ']}:{ticker}"
+        return None
+    if market == "HK" and re.fullmatch(r"0[0-9]{4}", ticker):
+        return f"{TDX_MARKETS['HK']}:{ticker}"
+    if market == "US" and re.fullmatch(r"[A-Z][A-Z0-9]*", ticker):
+        return f"{TDX_MARKETS['US']}:{ticker}"
+    return None
+
+
+def parse_tdx_quote(symbol: str, raw: str) -> dict:
+    """解析通达信报价记录，输出与 parse_record 相同的字段集合。
+
+    基础设施层已把二进制协议的响应序列化成 JSON（见 infrastructure/tdx_quote.py），
+    因为 `raw` 在本项目里表示「供应商原始记录」，而二进制协议没有可读的原始文本。
+
+    **通达信报价不带源端时间戳**（字段里没有时间列），因此 `source_time_raw` 与
+    `market_timestamp` 恒为 None，时区基准记 `UNAVAILABLE`。不拿接收时刻冒充来源
+    时刻——那会把「不知道」说成「零延迟」。新鲜度仍由缓存接收时间把关。
+    """
+    provider_symbol(symbol)
+    try:
+        payload = json.loads(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("通达信报价记录不可解析") from exc
+    if not isinstance(payload, dict):
+        raise ValueError("通达信报价记录结构无效")
+    price = positive_decimal(str(payload.get("price") or ""))
+    previous = positive_decimal(str(payload.get("prev_close") or ""))
+    with localcontext() as context:
+        context.prec = 80
+        change = price - previous
+        percent = (change / previous * 100).quantize(Decimal("0.0001"))
+    name = payload.get("name")
+    return {
+        "name": str(name).strip()[:120] or None if name else None,
+        "provider_exchange": None,
+        "price": format(price, "f"),
+        "prev_close": format(previous, "f"),
+        "change": format(change, "f"),
+        "change_percent": format(percent, ".4f"),
+        "source_time_raw": None,
+        "market_timestamp": None,
+        "timestamp_timezone_basis": "UNAVAILABLE",
+    }
+
+
 def finnhub_symbol_key(symbol: str) -> str | None:
     """Finnhub 美股代码映射：仅接受 US:*，不覆盖 CN/HK。"""
     market, _, ticker = symbol.partition(":")

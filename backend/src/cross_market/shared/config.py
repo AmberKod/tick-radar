@@ -37,8 +37,14 @@ class Settings(BaseSettings):
     notification_dispatch_interval_seconds: int = Field(default=2, ge=1, le=60)
     quote_refresh_interval_seconds: int = Field(default=30, ge=10, le=300)
     quote_max_symbols: int = Field(default=50, ge=1, le=50)
-    # 主源技术失败时按标的降级到新浪公开候选源；关闭后维持单源行为。
+    # 主源技术失败时按标的降级到备用源；关闭后维持单源行为。
     quote_fallback_enabled: bool = True
+    # 备用源选择：sina（新浪公开行情，默认）或 tdx（通达信二进制协议）。
+    # 逻辑上两者都实现同一份源契约，但**可达性随网络出口而变**：实测本机网络的应用管控
+    # 丢弃了 hq.sinajs.cn 的 TLS 握手（HTTP 返回 Application Control Violation），新浪
+    # 与东方财富都不可用，而通达信可达，因此部署侧显式改成 tdx。默认值保持 sina 是为了
+    # 不让已有部署在无提示的情况下换源。
+    quote_fallback_source: str = Field(default="sina", pattern=r"^(sina|tdx)$")
     # Finnhub 美股实时行情（仅覆盖 US:* 标的；留空时不启用，保持腾讯→新浪链路不变）。
     finnhub_api_key: SecretStr = SecretStr("")
     finnhub_ws_enabled: bool = True
