@@ -11,8 +11,11 @@ import BacktestPanel from '../components/BacktestPanel.vue'
 import AttributionPanel from '../components/AttributionPanel.vue'
 import RiskContributionPanel from '../components/RiskContributionPanel.vue'
 import StressTestPanel from '../components/StressTestPanel.vue'
+import ObservationPanel from '../components/ObservationPanel.vue'
 
 const baseCurrency = ref<ConsolidatedCurrency>('CNY')
+// 保存观察后递增，让台账面板重新拉取；避免两个组件之间直接持有引用。
+const observationKey = ref(0)
 const loading = ref(false)
 const error = ref('')
 const overview = ref<AnalyticsOverviewResponse | null>(null)
@@ -436,7 +439,9 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
       </div>
     </section>
 
-    <BacktestPanel />
+    <BacktestPanel @saved="observationKey += 1" />
+
+    <ObservationPanel :refresh-key="observationKey" />
 
     <RiskContributionPanel :base-currency="baseCurrency" />
 

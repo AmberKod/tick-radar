@@ -6,7 +6,7 @@ import { ApiError } from '../src/shared/api/client'
 
 vi.mock('../src/modules/analytics/api', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/modules/analytics/api')>()
-  return { ...actual, runBacktest: vi.fn() }
+  return { ...actual, runBacktest: vi.fn(), saveObservation: vi.fn() }
 })
 
 const fixture = {
@@ -97,6 +97,102 @@ describe('历史回测面板', () => {
     expect(wrapper.text()).toContain('回测失败')
     expect(wrapper.text()).toContain('样本不足')
     expect(wrapper.find('svg.bt-svg').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('跑出结果后可保存为观察，请求带上幂等键与参数快照', async () => {
+    vi.mocked(analyticsApi.runBacktest).mockResolvedValue(fixture as never)
+    vi.mocked(analyticsApi.saveObservation).mockResolvedValue({
+      id: 'obs-1',
+      request_id: '00000000-0000-4000-8000-000000000001',
+      symbol: 'CN:600519',
+      market: 'CN',
+      currency: 'CNY',
+      strategy: 'ma_cross',
+      label: '茅台快慢线',
+      note: '',
+      params: {
+        fast: 5,
+        slow: 20,
+        limit: 250,
+        adjustment: 'raw',
+        fee_rate: '0.0003',
+        slippage_rate: '0.0005',
+        initial_cash: '100000.00000000',
+      },
+      metrics: fixture.metrics,
+      data_source: 'tencent_history_public',
+      bars_used: 250,
+      from_date: '2025-12-01',
+      to_date: '2026-11-28',
+      open_position: false,
+      created_at: '2026-12-04T06:30:00Z',
+      observation_only: true,
+    } as never)
+
+    const wrapper = mount(BacktestPanel)
+    await wrapper.find('[data-testid="backtest-run"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.find('[data-testid="backtest-label"] input').setValue('茅台快慢线')
+    await wrapper.find('[data-testid="backtest-save"]').trigger('click')
+    await flushPromises()
+
+    const body = vi.mocked(analyticsApi.saveObservation).mock.calls[0][0]
+    expect(body.symbol).toBe('CN:600519')
+    expect(body.limit).toBe(250)
+    expect(body.label).toBe('茅台快慢线')
+    // 幂等键必须是合法 UUID，否则后端 422。
+    expect(body.request_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+    expect(wrapper.text()).toContain('已保存观察')
+    expect(wrapper.emitted('saved')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('保存失败时展示服务端原因，不谎报成功', async () => {
+    vi.mocked(analyticsApi.runBacktest).mockResolvedValue(fixture as never)
+    vi.mocked(analyticsApi.saveObservation).mockRejectedValue(
+      new ApiError('历史日线不可用', 422, 'HISTORY_UNAVAILABLE', 'req-12'),
+    )
+
+    const wrapper = mount(BacktestPanel)
+    await wrapper.find('[data-testid="backtest-run"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="backtest-save"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('保存失败')
+    expect(wrapper.text()).toContain('历史日线不可用')
+    expect(wrapper.text()).not.toContain('已保存观察')
+    expect(wrapper.emitted('saved')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('改了参数但没重跑时，保存的仍是上次运行口径并明确提示', async () => {
+    vi.mocked(analyticsApi.runBacktest).mockResolvedValue(fixture as never)
+    vi.mocked(analyticsApi.saveObservation).mockResolvedValue({
+      ...fixture,
+      id: 'obs-2',
+      request_id: '00000000-0000-4000-8000-000000000002',
+      strategy: 'ma_cross',
+      label: '',
+      note: '',
+      created_at: '2026-12-04T06:40:00Z',
+    } as never)
+
+    const wrapper = mount(BacktestPanel)
+    await wrapper.find('[data-testid="backtest-run"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.find('[data-testid="backtest-fast"] input').setValue('10')
+    await flushPromises()
+    expect(wrapper.text()).toContain('参数已改动')
+
+    await wrapper.find('[data-testid="backtest-save"]').trigger('click')
+    await flushPromises()
+
+    // 表单已改成 10，但屏幕上的结果是 5 跑出来的，保存必须是 5。
+    expect(vi.mocked(analyticsApi.saveObservation).mock.calls[0][0].fast).toBe(5)
     wrapper.unmount()
   })
 })

@@ -1,4 +1,4 @@
-import { apiGet, apiPost, type RequestOptions } from '../../../shared/api/client'
+import { apiDelete, apiGet, apiPost, type RequestOptions } from '../../../shared/api/client'
 import type { components } from '../../../generated/api-schema'
 import type { ConsolidatedCurrency } from '../../portfolio/types/consolidated'
 
@@ -27,6 +27,9 @@ export type RiskContributionWindow = components['schemas']['RiskContributionWind
 export type StressTestResponse = components['schemas']['StressTestResponse']
 export type VarEstimate = components['schemas']['VarEstimate']
 export type StressScenarioImpact = components['schemas']['StressScenarioImpact']
+export type ObservationSaveRequest = components['schemas']['ObservationSaveRequest']
+export type StrategyObservation = components['schemas']['StrategyObservationDTO']
+export type ObservationListResponse = components['schemas']['ObservationListResponse']
 
 export const getAnalyticsOverview = (
   baseCurrency: ConsolidatedCurrency,
@@ -86,3 +89,27 @@ export const getStressTest = (
     `/analytics/stress-test?base_currency=${baseCurrency}&confidence=${confidence}&window=${window}`,
     { timeoutMs: 30_000, ...options },
   )
+
+// 观察台账：保存时会真跑一次回测，因此超时上限与回测一致。
+export const saveObservation = (body: ObservationSaveRequest, options?: RequestOptions) =>
+  apiPost<StrategyObservation>('/analytics/backtest/observations', body, {
+    timeoutMs: 30_000,
+    ...options,
+  })
+
+export const listObservations = (
+  params: { symbol?: string; limit?: number } = {},
+  options?: RequestOptions,
+) => {
+  const query = new URLSearchParams()
+  if (params.symbol?.trim()) query.set('symbol', params.symbol.trim())
+  if (params.limit) query.set('limit', String(params.limit))
+  const suffix = query.toString()
+  return apiGet<ObservationListResponse>(
+    `/analytics/backtest/observations${suffix ? `?${suffix}` : ''}`,
+    options,
+  )
+}
+
+export const deleteObservation = (id: string, options?: RequestOptions) =>
+  apiDelete(`/analytics/backtest/observations/${encodeURIComponent(id)}`, options)

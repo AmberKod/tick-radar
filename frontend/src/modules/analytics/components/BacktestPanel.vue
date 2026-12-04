@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { NButton, NIcon, NInput, NInputNumber } from 'naive-ui'
-import { Play, LineChart } from 'lucide-vue-next'
-import { runBacktest, type BacktestResponse } from '../api'
+import { Play, LineChart, BookmarkPlus } from 'lucide-vue-next'
+import { runBacktest, saveObservation, type BacktestResponse } from '../api'
 import { decimalLabel } from '../../portfolio/composables/format'
 import { ApiError, errorMessage } from '../../../shared/api/client'
 
 // 与后端默认值保持一致；请求契约要求显式传，避免前后端默认值悄悄漂移。
 const COST_DEFAULTS = { fee_rate: '0.0003', slippage_rate: '0.0005', initial_cash: '100000' }
+
+const emit = defineEmits<{ saved: [] }>()
 
 const symbol = ref('CN:600519')
 const limit = ref<number | null>(250)
@@ -16,6 +18,35 @@ const slow = ref<number | null>(20)
 const loading = ref(false)
 const error = ref('')
 const result = ref<BacktestResponse | null>(null)
+const label = ref('')
+const saving = ref(false)
+const saveError = ref('')
+const savedHint = ref('')
+// 保存的必须是「屏幕上这份结果」的口径，所以记下本次运行真正发出的参数，
+// 而不是保存时表单里的现值（否则改完参数没重跑，会把旧结果按新参数存进去）。
+const lastRun = ref<{ symbol: string; limit: number; fast: number; slow: number; adjustment: 'raw' | 'qfq' | 'hfq' } | null>(null)
+
+const paramsDrifted = computed(() => {
+  const run = lastRun.value
+  if (!run) return false
+  return (
+    run.symbol !== symbol.value.trim() ||
+    run.limit !== limit.value ||
+    run.fast !== fast.value ||
+    run.slow !== slow.value
+  )
+})
+
+// 幂等键：优先用 Web Crypto，缺失时退化为 RFC 4122 v4 形状的随机串（仅测试/旧环境）。
+function newRequestId(): string {
+  const webCrypto = globalThis.crypto
+  if (webCrypto && typeof webCrypto.randomUUID === 'function') return webCrypto.randomUUID()
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, char => {
+    const random = (Math.random() * 16) | 0
+    const value = char === 'x' ? random : (random & 0x3) | 0x8
+    return value.toString(16)
+  })
+}
 
 const paramsValid = computed(() => {
   const f = fast.value
@@ -51,6 +82,8 @@ const pnlClass = (value: number) => (value > 0 ? 'up-txt' : value < 0 ? 'down-tx
 async function run() {
   if (loading.value) return
   error.value = ''
+  savedHint.value = ''
+  saveError.value = ''
   const invalid = paramsValid.value
   if (invalid) {
     error.value = invalid
@@ -58,14 +91,22 @@ async function run() {
   }
   loading.value = true
   try {
-    result.value = await runBacktest({
+    const request = {
       symbol: symbol.value.trim(),
       limit: Number(limit.value),
-      adjustment: 'raw',
+      adjustment: 'raw' as const,
       fast: Number(fast.value),
       slow: Number(slow.value),
       ...COST_DEFAULTS,
-    })
+    }
+    result.value = await runBacktest(request)
+    lastRun.value = {
+      symbol: request.symbol,
+      limit: request.limit,
+      fast: request.fast,
+      slow: request.slow,
+      adjustment: request.adjustment,
+    }
   } catch (cause) {
     result.value = null
     // 回测的 422 是业务口径（样本不足/参数不合法），服务端 message 才是有用信息，
@@ -76,6 +117,37 @@ async function run() {
         : errorMessage(cause)
   } finally {
     loading.value = false
+  }
+}
+
+// 保存按「本次运行的口径」重跑一次再落库；表单现值即使被改乱也不影响已跑出的结果。
+async function save() {
+  const run = lastRun.value
+  if (!result.value || !run || saving.value) return
+  saving.value = true
+  saveError.value = ''
+  savedHint.value = ''
+  try {
+    const saved = await saveObservation({
+      request_id: newRequestId(),
+      symbol: run.symbol,
+      limit: run.limit,
+      adjustment: run.adjustment,
+      fast: run.fast,
+      slow: run.slow,
+      ...COST_DEFAULTS,
+      label: label.value.trim(),
+      note: '',
+    })
+    savedHint.value = `已保存观察：${saved.symbol} · ${saved.params.fast}/${saved.params.slow} 均线（${saved.from_date} → ${saved.to_date}）`
+    emit('saved')
+  } catch (cause) {
+    saveError.value =
+      cause instanceof ApiError
+        ? `${cause.message}（${cause.code}；请求 ID：${cause.requestId}）`
+        : errorMessage(cause)
+  } finally {
+    saving.value = false
   }
 }
 </script>
@@ -144,6 +216,25 @@ async function run() {
         <span>期末权益 {{ decimalLabel(result.metrics.final_equity) }}</span>
       </div>
 
+      <div class="bt-save">
+        <NInput
+          v-model:value="label"
+          size="small"
+          placeholder="观察名（可留空，默认用标的与均线窗口）"
+          maxlength="80"
+          data-testid="backtest-label"
+        />
+        <NButton size="small" :loading="saving" data-testid="backtest-save" @click="save">
+          <template #icon><NIcon :component="BookmarkPlus" /></template>
+          保存为观察
+        </NButton>
+      </div>
+      <p v-if="paramsDrifted" class="bt-hint">
+        参数已改动，但保存的仍是上一次运行的口径；要按新参数存档请先重新运行回测。
+      </p>
+      <p v-if="saveError" role="alert" class="an-error">保存失败：{{ saveError }}</p>
+      <p v-if="savedHint" class="bt-saved" data-testid="backtest-saved">{{ savedHint }}</p>
+
       <div v-if="equityPath" class="bt-chart">
         <svg :viewBox="`0 0 ${equityPath.width} ${equityPath.height}`" class="bt-svg" role="img" aria-label="回测净值曲线">
           <polyline
@@ -204,6 +295,9 @@ async function run() {
 .up-txt { color: var(--tr-up) !important; }
 .down-txt { color: var(--tr-down) !important; }
 .bt-facts { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--tr-text-secondary); }
+.bt-save { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.bt-save > :first-child { flex: 1 1 220px; min-width: 180px; }
+.bt-saved { font-size: 12px; color: var(--tr-ok, var(--tr-text-secondary)); }
 .bt-chart { display: grid; gap: 8px; }
 .bt-svg { width: 100%; height: auto; max-height: 170px; background: var(--tr-surface-soft); border: 1px solid var(--tr-border); border-radius: 10px; }
 .bt-chart-foot { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--tr-text-secondary); }
