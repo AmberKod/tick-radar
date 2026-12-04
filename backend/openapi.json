@@ -9857,7 +9857,10 @@
             "schema": {
               "anyOf": [
                 {
-                  "const": "ma_cross",
+                  "enum": [
+                    "ma_cross",
+                    "rsi_reversal"
+                  ],
                   "type": "string"
                 },
                 {
@@ -11987,6 +11990,14 @@
       },
       "BacktestParamsEcho": {
         "properties": {
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "ma_cross",
+              "rsi_reversal"
+            ],
+            "title": "Strategy"
+          },
           "fast": {
             "type": "integer",
             "title": "Fast"
@@ -11994,6 +12005,39 @@
           "slow": {
             "type": "integer",
             "title": "Slow"
+          },
+          "rsi_period": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rsi Period"
+          },
+          "oversold": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oversold"
+          },
+          "overbought": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overbought"
           },
           "fee_rate": {
             "type": "string",
@@ -12010,6 +12054,7 @@
         },
         "type": "object",
         "required": [
+          "strategy",
           "fast",
           "slow",
           "fee_rate",
@@ -12020,6 +12065,15 @@
       },
       "BacktestRequest": {
         "properties": {
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "ma_cross",
+              "rsi_reversal"
+            ],
+            "title": "Strategy",
+            "default": "ma_cross"
+          },
           "symbol": {
             "type": "string",
             "maxLength": 40,
@@ -12056,6 +12110,41 @@
             "minimum": 3.0,
             "title": "Slow",
             "default": 20
+          },
+          "rsi_period": {
+            "type": "integer",
+            "maximum": 120.0,
+            "minimum": 2.0,
+            "title": "Rsi Period",
+            "default": 14
+          },
+          "oversold": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 100.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Oversold",
+            "default": "30"
+          },
+          "overbought": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 100.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Overbought",
+            "default": "70"
           },
           "fee_rate": {
             "anyOf": [
@@ -12108,6 +12197,14 @@
       },
       "BacktestResponse": {
         "properties": {
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "ma_cross",
+              "rsi_reversal"
+            ],
+            "title": "Strategy"
+          },
           "symbol": {
             "type": "string",
             "title": "Symbol"
@@ -12201,6 +12298,7 @@
         },
         "type": "object",
         "required": [
+          "strategy",
           "symbol",
           "market",
           "currency",
@@ -16328,6 +16426,14 @@
       },
       "ObservationParamsEcho": {
         "properties": {
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "ma_cross",
+              "rsi_reversal"
+            ],
+            "title": "Strategy"
+          },
           "fast": {
             "type": "integer",
             "title": "Fast"
@@ -16336,18 +16442,38 @@
             "type": "integer",
             "title": "Slow"
           },
-          "limit": {
-            "type": "integer",
-            "title": "Limit"
-          },
-          "adjustment": {
-            "type": "string",
-            "enum": [
-              "raw",
-              "qfq",
-              "hfq"
+          "rsi_period": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Adjustment"
+            "title": "Rsi Period"
+          },
+          "oversold": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oversold"
+          },
+          "overbought": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overbought"
           },
           "fee_rate": {
             "type": "string",
@@ -16360,22 +16486,40 @@
           "initial_cash": {
             "type": "string",
             "title": "Initial Cash"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "adjustment": {
+            "type": "string",
+            "title": "Adjustment"
           }
         },
         "type": "object",
         "required": [
+          "strategy",
           "fast",
           "slow",
-          "limit",
-          "adjustment",
           "fee_rate",
           "slippage_rate",
-          "initial_cash"
+          "initial_cash",
+          "limit",
+          "adjustment"
         ],
         "title": "ObservationParamsEcho"
       },
       "ObservationSaveRequest": {
         "properties": {
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "ma_cross",
+              "rsi_reversal"
+            ],
+            "title": "Strategy",
+            "default": "ma_cross"
+          },
           "symbol": {
             "type": "string",
             "maxLength": 40,
@@ -16412,6 +16556,41 @@
             "minimum": 3.0,
             "title": "Slow",
             "default": 20
+          },
+          "rsi_period": {
+            "type": "integer",
+            "maximum": 120.0,
+            "minimum": 2.0,
+            "title": "Rsi Period",
+            "default": 14
+          },
+          "oversold": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 100.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Oversold",
+            "default": "30"
+          },
+          "overbought": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 100.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Overbought",
+            "default": "70"
           },
           "fee_rate": {
             "anyOf": [
@@ -21109,7 +21288,10 @@
           },
           "strategy": {
             "type": "string",
-            "const": "ma_cross",
+            "enum": [
+              "ma_cross",
+              "rsi_reversal"
+            ],
             "title": "Strategy"
           },
           "label": {

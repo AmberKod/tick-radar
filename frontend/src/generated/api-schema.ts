@@ -2216,10 +2216,21 @@ export interface components {
         };
         /** BacktestParamsEcho */
         BacktestParamsEcho: {
+            /**
+             * Strategy
+             * @enum {string}
+             */
+            strategy: "ma_cross" | "rsi_reversal";
             /** Fast */
             fast: number;
             /** Slow */
             slow: number;
+            /** Rsi Period */
+            rsi_period?: number | null;
+            /** Oversold */
+            oversold?: string | null;
+            /** Overbought */
+            overbought?: string | null;
             /** Fee Rate */
             fee_rate: string;
             /** Slippage Rate */
@@ -2229,6 +2240,12 @@ export interface components {
         };
         /** BacktestRequest */
         BacktestRequest: {
+            /**
+             * Strategy
+             * @default ma_cross
+             * @enum {string}
+             */
+            strategy: "ma_cross" | "rsi_reversal";
             /** Symbol */
             symbol: string;
             /**
@@ -2253,6 +2270,21 @@ export interface components {
              */
             slow: number;
             /**
+             * Rsi Period
+             * @default 14
+             */
+            rsi_period: number;
+            /**
+             * Oversold
+             * @default 30
+             */
+            oversold: number | string;
+            /**
+             * Overbought
+             * @default 70
+             */
+            overbought: number | string;
+            /**
              * Fee Rate
              * @default 0.0003
              */
@@ -2270,6 +2302,11 @@ export interface components {
         };
         /** BacktestResponse */
         BacktestResponse: {
+            /**
+             * Strategy
+             * @enum {string}
+             */
+            strategy: "ma_cross" | "rsi_reversal";
             /** Symbol */
             symbol: string;
             /**
@@ -3924,29 +3961,43 @@ export interface components {
         };
         /** ObservationParamsEcho */
         ObservationParamsEcho: {
+            /**
+             * Strategy
+             * @enum {string}
+             */
+            strategy: "ma_cross" | "rsi_reversal";
             /** Fast */
             fast: number;
             /** Slow */
             slow: number;
-            /** Limit */
-            limit: number;
-            /**
-             * Adjustment
-             * @enum {string}
-             */
-            adjustment: "raw" | "qfq" | "hfq";
+            /** Rsi Period */
+            rsi_period?: number | null;
+            /** Oversold */
+            oversold?: string | null;
+            /** Overbought */
+            overbought?: string | null;
             /** Fee Rate */
             fee_rate: string;
             /** Slippage Rate */
             slippage_rate: string;
             /** Initial Cash */
             initial_cash: string;
+            /** Limit */
+            limit: number;
+            /** Adjustment */
+            adjustment: string;
         };
         /**
          * ObservationSaveRequest
          * @description 跑一次回测并落库。`request_id` 用于幂等，重复提交不会产生第二条记录。
          */
         ObservationSaveRequest: {
+            /**
+             * Strategy
+             * @default ma_cross
+             * @enum {string}
+             */
+            strategy: "ma_cross" | "rsi_reversal";
             /** Symbol */
             symbol: string;
             /**
@@ -3970,6 +4021,21 @@ export interface components {
              * @default 20
              */
             slow: number;
+            /**
+             * Rsi Period
+             * @default 14
+             */
+            rsi_period: number;
+            /**
+             * Oversold
+             * @default 30
+             */
+            oversold: number | string;
+            /**
+             * Overbought
+             * @default 70
+             */
+            overbought: number | string;
             /**
              * Fee Rate
              * @default 0.0003
@@ -5912,9 +5978,9 @@ export interface components {
             currency: "CNY" | "HKD" | "USD";
             /**
              * Strategy
-             * @constant
+             * @enum {string}
              */
-            strategy: "ma_cross";
+            strategy: "ma_cross" | "rsi_reversal";
             /** Label */
             label: string;
             /** Note */
@@ -13513,7 +13579,7 @@ export interface operations {
         parameters: {
             query?: {
                 symbol?: string | null;
-                strategy?: "ma_cross" | null;
+                strategy?: ("ma_cross" | "rsi_reversal") | null;
                 limit?: number;
             };
             header?: never;
