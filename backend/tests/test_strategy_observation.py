@@ -242,6 +242,23 @@ async def test_history_failure_leaves_no_half_record(obs_db_url):
 
 
 @pytest.mark.asyncio
+async def test_unrecognized_symbol_is_422_not_500(obs_db_url):
+    class _BadSymbol(_FakeHistory):
+        async def get_history(self, symbol: str, *_, **__):
+            raise ValueError("无法识别的标的代码")
+
+    app = _app(obs_db_url, _BadSymbol())
+    async with _client(app) as client:
+        res = await client.post(
+            "/api/v1/analytics/backtest/observations", json=_payload(), headers=HEADERS
+        )
+        # 用户输错代码时必须看到「查不到」，而不是 500 服务器内部错误。
+        assert res.status_code == 422
+        assert res.json()["code"] == "BACKTEST_SYMBOL_INVALID"
+        assert "无法识别的标的代码" in res.json()["message"]
+
+
+@pytest.mark.asyncio
 async def test_endpoints_require_auth(obs_db_url):
     app = _app(obs_db_url, _FakeHistory())
     async with _client(app) as client:

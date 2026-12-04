@@ -197,6 +197,20 @@ async def test_service_rejects_non_positive_price_instead_of_dividing_by_zero():
     assert exc.value.code == "BACKTEST_BAR_INVALID"
 
 
+async def test_service_turns_unrecognized_symbol_into_422():
+    """取数层对未知代码只抛 ValueError，不能让它变成 500。"""
+
+    class _BadSymbol:
+        async def get_history(self, *_, **__):
+            raise ValueError("无法识别的标的代码")
+
+    with pytest.raises(AppError) as exc:
+        await backtest_service.run_backtest(_BadSymbol(), BacktestRequest(symbol="CN:999999"))
+    assert exc.value.status == 422
+    assert exc.value.code == "BACKTEST_SYMBOL_INVALID"
+    assert "无法识别的标的代码" in exc.value.message
+
+
 def test_backtest_endpoint_requires_auth_and_validates_params():
     app = create_app(Settings(api_token="test-token"))
     with TestClient(app) as client:

@@ -46,7 +46,14 @@ def _bars_of(data) -> list[engine.Bar]:
 
 
 async def run_backtest(history_service, request: BacktestRequest) -> BacktestResponse:
-    data = await history_service.get_history(request.symbol, request.limit, request.adjustment)
+    try:
+        data = await history_service.get_history(request.symbol, request.limit, request.adjustment)
+    except AppError:
+        raise
+    except ValueError as exc:
+        # 取数层对「无法识别的标的」只抛 ValueError，直接冒泡会变成 500，
+        # 用户看到「服务器内部错误」而不是「这个代码查不到」。
+        raise AppError(422, "BACKTEST_SYMBOL_INVALID", str(exc)) from exc
     bars = _bars_of(data)
     params = engine.Params(
         fast=request.fast,
