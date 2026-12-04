@@ -327,6 +327,16 @@ async def list_snapshot_payloads(
     return [_decode(row) for row in rows]
 
 
+async def find_by_request_id(
+    session: AsyncSession, request_id: str
+) -> ObservationSnapshot | None:
+    """按请求标识查已存在的快照；日终自动快照用它区分「新建」与「今天已经冻结过」。"""
+    row = await session.scalar(
+        select(ObservationSnapshotRow).where(ObservationSnapshotRow.request_id == request_id)
+    )
+    return None if row is None else _decode(row)
+
+
 async def get_snapshot(session: AsyncSession, id: str) -> ObservationSnapshot:
     row = await session.get(ObservationSnapshotRow, id)
     if row is None:

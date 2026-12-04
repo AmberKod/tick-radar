@@ -11,6 +11,13 @@ from fakeredis.aioredis import FakeRedis
 from cross_market.apps.worker.quote_collector import TASK_KEY, collect_once, quote_collector
 from cross_market.apps.worker.runtime import WorkerRuntime
 from cross_market.apps.worker.task_registry import registered_tasks
+
+# `main.run()` 里 `market_data.application.minute` 是惰性导入，而下面的用例会把
+# `httpx.AsyncClient` 换成替身——该模块的类体注解 `httpx.AsyncClient | None` 会因此炸掉。
+# 这里提前导入，让注解在打补丁之前求值，测试单独跑与整套跑结果一致。
+from cross_market.modules.market_data.application.minute import (  # noqa: F401
+    MinuteHistoryService,
+)
 from cross_market.shared.config import Settings
 
 
@@ -398,8 +405,9 @@ async def test_main_closes_all_resources_without_real_database(
     monkeypatch.setattr(main.signal, "signal", lambda *a: None)
 
     async def run(runtime):
-        # 未配置外部渠道凭据时，开启 CX 观察域与 WS 会额外注册 REST/WS 两个采集任务。
-        assert len(runtime.tasks) == (6 if market_enabled else 5)
+        # 未配置外部渠道凭据时：通知投递 + 日终快照 + 定时提醒恒在；
+        # 开启行情观察域时再多一个采集任务，开启 CX 观察域与 WS 会额外注册 REST/WS 两个采集任务。
+        assert len(runtime.tasks) == (7 if market_enabled else 6)
         assert runtime.tasks[-1].func.__name__ == "schedule_reminder"
         if failure:
             raise RuntimeError("password=secret-value")

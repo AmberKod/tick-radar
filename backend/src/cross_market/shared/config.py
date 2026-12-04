@@ -59,6 +59,12 @@ class Settings(BaseSettings):
     minute_bar_grace_seconds: int = Field(default=900, ge=0, le=3600)
     # 全市场均处于休市状态且已有缓存时的降频采集间隔（秒）；设为 0 关闭休市降频。
     quote_closed_refresh_interval_seconds: int = Field(default=300, ge=0, le=1800)
+    # 日终自动快照：每个交易日次日按北京时间整点冻结一次，供回撤/归因/风险旗标使用。
+    # 放在早上是因为三地收盘时间不同，次日早上各市场都已收盘、A 股尚未开盘。
+    daily_snapshot_enabled: bool = True
+    daily_snapshot_hour: int = Field(default=8, ge=0, le=23)
+    # 快照任务只在整点那一小时内真正冻结，其余时间每 10 分钟空转一次，开销可忽略。
+    daily_snapshot_scan_seconds: int = Field(default=600, ge=60, le=3600)
 
     @field_validator("finnhub_proxy_url", "alpaca_proxy_url")
     @classmethod

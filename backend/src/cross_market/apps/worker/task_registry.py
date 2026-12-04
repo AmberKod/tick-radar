@@ -12,6 +12,7 @@ from cross_market.apps.worker.exchange_ws_collector import exchange_ws_collector
 from cross_market.apps.worker.finnhub_ws_collector import finnhub_ws_collector
 from cross_market.apps.worker.quote_collector import quote_collector
 from cross_market.apps.worker.schedule_tasks import schedule_reminder
+from cross_market.apps.worker.snapshot_task import daily_snapshot
 
 
 def registered_tasks(
@@ -93,6 +94,20 @@ def registered_tasks(
             )
         )
     tasks.append(partial(notification_dispatcher, session_factory=session_factory))
+    # 日终自动快照：没有它，净值曲线 / 回撤 / 归因 / 风险旗标全部空转。
+    if (
+        getattr(settings, "daily_snapshot_enabled", True)
+        and quote_service is not None
+        and calendar is not None
+    ):
+        tasks.append(
+            partial(
+                daily_snapshot,
+                session_factory=session_factory,
+                quote_service=quote_service,
+                calendar=calendar,
+            )
+        )
     if calendar is not None and getattr(settings, "schedule_reminders_enabled", True):
         tasks.append(partial(schedule_reminder, session_factory=session_factory, calendar=calendar))
     # 仅在配置了外部渠道凭据时注册；未配置时系统只有站内通知。
