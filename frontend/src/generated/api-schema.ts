@@ -1505,6 +1505,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analytics/backtest/observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Backtest Observations
+         * @description 策略观察台账，按创建时间倒序。只读历史记录，不重跑回测。
+         */
+        get: operations["list_backtest_observations_api_v1_analytics_backtest_observations_get"];
+        put?: never;
+        /**
+         * Save Backtest Observation
+         * @description 跑一次回测并把结果冻结成观察记录；同一 `request_id` 重复提交返回已有记录。
+         */
+        post: operations["save_backtest_observation_api_v1_analytics_backtest_observations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analytics/backtest/observations/{observation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Backtest Observation */
+        delete: operations["delete_backtest_observation_api_v1_analytics_backtest_observations__observation_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analytics/tail-sessions": {
         parameters: {
             query?: never;
@@ -3874,6 +3915,92 @@ export interface components {
              */
             request_id: string;
         };
+        /** ObservationListResponse */
+        ObservationListResponse: {
+            /** Items */
+            items: components["schemas"]["StrategyObservationDTO"][];
+            /** Total */
+            total: number;
+        };
+        /** ObservationParamsEcho */
+        ObservationParamsEcho: {
+            /** Fast */
+            fast: number;
+            /** Slow */
+            slow: number;
+            /** Limit */
+            limit: number;
+            /**
+             * Adjustment
+             * @enum {string}
+             */
+            adjustment: "raw" | "qfq" | "hfq";
+            /** Fee Rate */
+            fee_rate: string;
+            /** Slippage Rate */
+            slippage_rate: string;
+            /** Initial Cash */
+            initial_cash: string;
+        };
+        /**
+         * ObservationSaveRequest
+         * @description 跑一次回测并落库。`request_id` 用于幂等，重复提交不会产生第二条记录。
+         */
+        ObservationSaveRequest: {
+            /** Symbol */
+            symbol: string;
+            /**
+             * Limit
+             * @default 250
+             */
+            limit: number;
+            /**
+             * Adjustment
+             * @default raw
+             * @enum {string}
+             */
+            adjustment: "raw" | "qfq" | "hfq";
+            /**
+             * Fast
+             * @default 5
+             */
+            fast: number;
+            /**
+             * Slow
+             * @default 20
+             */
+            slow: number;
+            /**
+             * Fee Rate
+             * @default 0.0003
+             */
+            fee_rate: number | string;
+            /**
+             * Slippage Rate
+             * @default 0.0005
+             */
+            slippage_rate: number | string;
+            /**
+             * Initial Cash
+             * @default 100000
+             */
+            initial_cash: number | string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Label
+             * @default
+             */
+            label: string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
         /** ObservationSnapshot */
         ObservationSnapshot: {
             /** Id */
@@ -5764,6 +5891,63 @@ export interface components {
             observation_only: true;
             /** Warnings */
             warnings?: string[];
+        };
+        /** StrategyObservationDTO */
+        StrategyObservationDTO: {
+            /** Id */
+            id: string;
+            /** Request Id */
+            request_id: string;
+            /** Symbol */
+            symbol: string;
+            /**
+             * Market
+             * @enum {string}
+             */
+            market: "CN" | "HK" | "US";
+            /**
+             * Currency
+             * @enum {string}
+             */
+            currency: "CNY" | "HKD" | "USD";
+            /**
+             * Strategy
+             * @constant
+             */
+            strategy: "ma_cross";
+            /** Label */
+            label: string;
+            /** Note */
+            note: string;
+            params: components["schemas"]["ObservationParamsEcho"];
+            metrics: components["schemas"]["BacktestMetrics"];
+            /** Data Source */
+            data_source: string;
+            /** Bars Used */
+            bars_used: number;
+            /**
+             * From Date
+             * Format: date
+             */
+            from_date: string;
+            /**
+             * To Date
+             * Format: date
+             */
+            to_date: string;
+            /** Open Position */
+            open_position: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Observation Only
+             * @default true
+             * @constant
+             */
+            observation_only: true;
         };
         /**
          * StressScenarioImpact
@@ -13277,6 +13461,209 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["BacktestResponse"];
                 };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_backtest_observations_api_v1_analytics_backtest_observations_get: {
+        parameters: {
+            query?: {
+                symbol?: string | null;
+                strategy?: "ma_cross" | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObservationListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    save_backtest_observation_api_v1_analytics_backtest_observations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObservationSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StrategyObservationDTO"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_backtest_observation_api_v1_analytics_backtest_observations__observation_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                observation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Unauthorized */
             401: {

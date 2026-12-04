@@ -9734,6 +9734,296 @@
         ]
       }
     },
+    "/api/v1/analytics/backtest/observations": {
+      "post": {
+        "tags": [
+          "analytics"
+        ],
+        "summary": "Save Backtest Observation",
+        "description": "跑一次回测并把结果冻结成观察记录；同一 `request_id` 重复提交返回已有记录。",
+        "operationId": "save_backtest_observation_api_v1_analytics_backtest_observations_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObservationSaveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StrategyObservationDTO"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "analytics"
+        ],
+        "summary": "List Backtest Observations",
+        "description": "策略观察台账，按创建时间倒序。只读历史记录，不重跑回测。",
+        "operationId": "list_backtest_observations_api_v1_analytics_backtest_observations_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "symbol",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Symbol"
+            }
+          },
+          {
+            "name": "strategy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "ma_cross",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Strategy"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObservationListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/analytics/backtest/observations/{observation_id}": {
+      "delete": {
+        "tags": [
+          "analytics"
+        ],
+        "summary": "Delete Backtest Observation",
+        "operationId": "delete_backtest_observation_api_v1_analytics_backtest_observations__observation_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "observation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Observation Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/analytics/tail-sessions": {
       "get": {
         "tags": [
@@ -16015,6 +16305,182 @@
         ],
         "title": "NotificationTestRequest"
       },
+      "ObservationListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StrategyObservationDTO"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "ObservationListResponse"
+      },
+      "ObservationParamsEcho": {
+        "properties": {
+          "fast": {
+            "type": "integer",
+            "title": "Fast"
+          },
+          "slow": {
+            "type": "integer",
+            "title": "Slow"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "adjustment": {
+            "type": "string",
+            "enum": [
+              "raw",
+              "qfq",
+              "hfq"
+            ],
+            "title": "Adjustment"
+          },
+          "fee_rate": {
+            "type": "string",
+            "title": "Fee Rate"
+          },
+          "slippage_rate": {
+            "type": "string",
+            "title": "Slippage Rate"
+          },
+          "initial_cash": {
+            "type": "string",
+            "title": "Initial Cash"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fast",
+          "slow",
+          "limit",
+          "adjustment",
+          "fee_rate",
+          "slippage_rate",
+          "initial_cash"
+        ],
+        "title": "ObservationParamsEcho"
+      },
+      "ObservationSaveRequest": {
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 3,
+            "title": "Symbol"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 640.0,
+            "minimum": 60.0,
+            "title": "Limit",
+            "default": 250
+          },
+          "adjustment": {
+            "type": "string",
+            "enum": [
+              "raw",
+              "qfq",
+              "hfq"
+            ],
+            "title": "Adjustment",
+            "default": "raw"
+          },
+          "fast": {
+            "type": "integer",
+            "maximum": 60.0,
+            "minimum": 2.0,
+            "title": "Fast",
+            "default": 5
+          },
+          "slow": {
+            "type": "integer",
+            "maximum": 250.0,
+            "minimum": 3.0,
+            "title": "Slow",
+            "default": 20
+          },
+          "fee_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 0.01,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Fee Rate",
+            "default": "0.0003"
+          },
+          "slippage_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 0.02,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Slippage Rate",
+            "default": "0.0005"
+          },
+          "initial_cash": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Initial Cash",
+            "default": "100000"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "Label",
+            "default": ""
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbol",
+          "request_id"
+        ],
+        "title": "ObservationSaveRequest",
+        "description": "跑一次回测并落库。`request_id` 用于幂等，重复提交不会产生第二条记录。"
+      },
       "ObservationSnapshot": {
         "properties": {
           "id": {
@@ -20608,6 +21074,112 @@
           "checked_at"
         ],
         "title": "SparklineResponse"
+      },
+      "StrategyObservationDTO": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "market": {
+            "type": "string",
+            "enum": [
+              "CN",
+              "HK",
+              "US"
+            ],
+            "title": "Market"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "CNY",
+              "HKD",
+              "USD"
+            ],
+            "title": "Currency"
+          },
+          "strategy": {
+            "type": "string",
+            "const": "ma_cross",
+            "title": "Strategy"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          },
+          "params": {
+            "$ref": "#/components/schemas/ObservationParamsEcho"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/BacktestMetrics"
+          },
+          "data_source": {
+            "type": "string",
+            "title": "Data Source"
+          },
+          "bars_used": {
+            "type": "integer",
+            "title": "Bars Used"
+          },
+          "from_date": {
+            "type": "string",
+            "format": "date",
+            "title": "From Date"
+          },
+          "to_date": {
+            "type": "string",
+            "format": "date",
+            "title": "To Date"
+          },
+          "open_position": {
+            "type": "boolean",
+            "title": "Open Position"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "observation_only": {
+            "type": "boolean",
+            "const": true,
+            "title": "Observation Only",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "request_id",
+          "symbol",
+          "market",
+          "currency",
+          "strategy",
+          "label",
+          "note",
+          "params",
+          "metrics",
+          "data_source",
+          "bars_used",
+          "from_date",
+          "to_date",
+          "open_position",
+          "created_at"
+        ],
+        "title": "StrategyObservationDTO"
       },
       "StressScenarioImpact": {
         "properties": {
