@@ -1,12 +1,13 @@
 from datetime import UTC, datetime
-from uuid import uuid4
 
 from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint
 from sqlalchemy.dialects.mysql import DATETIME
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
+from cross_market.shared.clock import utcnow
 from cross_market.shared.database import Base
+from cross_market.shared.identifiers import new_id
 
 
 class UTCDateTime(TypeDecorator):
@@ -29,14 +30,6 @@ class UTCDateTime(TypeDecorator):
         if value is None:
             return None
         return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
-
-
-def utcnow():
-    return datetime.now(UTC)
-
-
-def new_id():
-    return str(uuid4())
 
 
 class NotificationOutbox(Base):

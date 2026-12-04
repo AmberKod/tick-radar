@@ -3,8 +3,10 @@ from datetime import date, datetime
 from sqlalchemy import JSON, Boolean, Date, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from cross_market.modules.alerts.infrastructure.models import TIMESTAMP, new_id, utcnow
+from cross_market.modules.alerts.infrastructure.models import TIMESTAMP
+from cross_market.shared.clock import utcnow
 from cross_market.shared.database import Base
+from cross_market.shared.identifiers import new_id
 
 
 class AlertSchedule(Base):

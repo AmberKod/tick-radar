@@ -1,21 +1,14 @@
-from datetime import UTC, date, datetime
-from uuid import uuid4
+from datetime import date, datetime
 
 from sqlalchemy import JSON, Date, DateTime, Integer, String, UniqueConstraint
 from sqlalchemy.dialects.mysql import DATETIME
 from sqlalchemy.orm import Mapped, mapped_column
 
+from cross_market.shared.clock import utcnow
 from cross_market.shared.database import Base
+from cross_market.shared.identifiers import new_id
 
 TIMESTAMP = DateTime(timezone=True).with_variant(DATETIME(fsp=6), "mysql")
-
-
-def new_id():
-    return str(uuid4())
-
-
-def utcnow():
-    return datetime.now(UTC)
 
 
 class TailSession(Base):
