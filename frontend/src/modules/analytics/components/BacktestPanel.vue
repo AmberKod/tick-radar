@@ -221,7 +221,7 @@ async function save() {
     <header class="an-card-head">
       <div>
         <h2>历史回测（多策略）</h2>
-        <p class="an-sub">{{ STRATEGY_HINTS[strategy] }} 已计滑点与手续费；只做多、整数股全仓。费率 0.03% · 滑点 0.05% · 初始资金 10 万</p>
+        <p class="an-sub">{{ STRATEGY_HINTS[strategy] }} 已计滑点与手续费；只做多、全仓。A 股按 100 股整手与涨跌停（开盘价判定）成交，港股/美股按 1 股。费率 0.03% · 滑点 0.05% · 初始资金 10 万</p>
       </div>
       <span class="tr-pill neutral">观察研究 · 不构成建议</span>
     </header>

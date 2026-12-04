@@ -94,10 +94,11 @@ async def run_grid(history_service, request: BacktestGridRequest) -> BacktestGri
         )
 
     in_bars = bars[:split_index]
+    rules = engine.rules_for_symbol(request.symbol)
     evaluated: list[tuple[engine.Params, engine.Result]] = []
     for params in accepted:
         try:
-            evaluated.append((params, engine.run(in_bars, params)))
+            evaluated.append((params, engine.run(in_bars, params, rules=rules)))
         except ValueError as exc:
             # 样本内段装不下某组参数（例如慢线比样本还长）→ 记为剔除，不中断整个网格。
             rejected.append(grid.Rejected(params, str(exc)))
@@ -118,7 +119,9 @@ async def run_grid(history_service, request: BacktestGridRequest) -> BacktestGri
     candidates: list[GridCandidate] = []
     for rank, (params, in_result) in enumerate(top, start=1):
         try:
-            out_result = engine.run(bars, params, trade_start_index=split_index)
+            out_result = engine.run(
+                bars, params, trade_start_index=split_index, rules=rules
+            )
         except ValueError as exc:  # 理论上不可达：样本外段比样本内更长
             raise AppError(
                 422, "BACKTEST_GRID_OUT_SAMPLE_FAILED", f"样本外回测失败：{exc}"
@@ -148,7 +151,14 @@ async def run_grid(history_service, request: BacktestGridRequest) -> BacktestGri
         "不存在用样本外结果反挑参数。",
         "样本外资金从切点重新起算，不继承样本内盈亏；切点前后各持一份独立仓位，"
         "不模拟跨段连续持仓。",
-        "只做多、整数股全仓成交，未模拟整手、涨跌停、停牌与分红，实际成交可能显著偏离。",
+        "只做多、全仓进出，不做空、不加杠杆；网格内所有参数用同一套成交约束。",
+        *backtest_service.rule_warnings(
+            request.symbol,
+            base,
+            lot_unaffordable=sum(item[1].lot_unaffordable for item in evaluated),
+            blocked_entries=sum(item[1].blocked_entries for item in evaluated),
+            blocked_exits=sum(item[1].blocked_exits for item in evaluated),
+        ),
         "历史日线来自公开行情接口，展示与缓存授权尚未核实，结果仅供本地研究。",
         "网格寻优不落库；需要留档请把选定参数另存为策略观察记录。",
         "网格寻优不构成投资建议，历史表现不代表未来收益。",

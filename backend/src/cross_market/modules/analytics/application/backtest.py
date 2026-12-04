@@ -20,7 +20,7 @@ from cross_market.modules.analytics.application.backtest_schemas import (
     BacktestTradeDTO,
 )
 from cross_market.modules.analytics.domain import backtest as engine
-from cross_market.modules.analytics.domain.formatting import fmt_money, fmt_pct
+from cross_market.modules.analytics.domain.formatting import fmt_amount_2, fmt_money, fmt_pct
 from cross_market.shared.exceptions import AppError
 
 LOOKAHEAD_GUARD = "信号取自第 t 根收盘，成交在第 t+1 根开盘，且已计入滑点与手续费"
@@ -81,6 +81,46 @@ def metrics_dto(result: engine.Result) -> BacktestMetrics:
     )
 
 
+def rule_warnings(
+    symbol: str,
+    params: engine.Params,
+    *,
+    lot_unaffordable: int = 0,
+    blocked_entries: int = 0,
+    blocked_exits: int = 0,
+) -> list[str]:
+    """把成交约束的结果翻译成用户能读懂的说明。
+
+    整手与涨跌停会让「信号触发了但没成交」，如果只回一个 0 笔成交，用户会以为是策略没信号。
+    这里按发生原因分开解释；三个计数都是引擎真实累计，不是估计。
+    """
+    rules = engine.rules_for_symbol(symbol)
+    if rules.lot_size == 1 and rules.price_limit_pct is None:
+        return [
+            "港股每手股数由发行人设定、美股支持碎股，本模型统一按 1 股成交，未模拟每手与碎股限制。"
+        ]
+    limit_pct = fmt_pct(rules.price_limit_pct * 100)
+    messages = [
+        f"已按 A 股规则成交：买入按 {rules.lot_size} 股整手，"
+        f"涨跌停按前收盘 ±{limit_pct}% 判定（开盘即在涨/跌停价视为买不进/卖不出）。"
+    ]
+    if lot_unaffordable:
+        messages.append(
+            f"初始资金 {fmt_amount_2(params.initial_cash)} 有 {lot_unaffordable} 次不足以买入一手"
+            f"（{rules.lot_size} 股），这些买入信号未成交；如需覆盖高价股请提高初始资金。"
+        )
+    if blocked_entries:
+        messages.append(
+            f"有 {blocked_entries} 次买入信号因开盘即涨停未能成交，已按保守口径处理。"
+        )
+    if blocked_exits:
+        messages.append(f"有 {blocked_exits} 次卖出信号因开盘即跌停未能成交，持仓被顺延。")
+    messages.append(
+        "ST 股涨跌停为 ±5%，本模型按所属板块比例判定，对 ST 股偏松；停牌与分红未模拟。"
+    )
+    return messages
+
+
 async def run_backtest(history_service, request: BacktestRequest) -> BacktestResponse:
     data, bars = await load_bars(
         history_service, request.symbol, request.limit, request.adjustment
@@ -97,14 +137,21 @@ async def run_backtest(history_service, request: BacktestRequest) -> BacktestRes
         initial_cash=request.initial_cash,
     )
     try:
-        result = engine.run(bars, params)
+        result = engine.run(bars, params, rules=engine.rules_for_symbol(request.symbol))
     except ValueError as exc:
         raise AppError(422, "BACKTEST_PARAMS_INVALID", str(exc)) from exc
 
     warnings = [
         f"策略为「{STRATEGY_LABELS[request.strategy]}」，不同策略的收益不可直接相加或平均。",
         f"复权口径为「{ADJUSTMENT_LABELS[request.adjustment]}」，不同口径的回测结果不可直接比较。",
-        "只做多、整数股全仓成交，未模拟整手、涨跌停、停牌与分红，实际成交可能显著偏离。",
+        "只做多、全仓进出，不做空、不加杠杆、不融资。",
+        *rule_warnings(
+            request.symbol,
+            params,
+            lot_unaffordable=result.lot_unaffordable,
+            blocked_entries=result.blocked_entries,
+            blocked_exits=result.blocked_exits,
+        ),
         "历史日线来自公开行情接口，展示与缓存授权尚未核实，结果仅供本地研究。",
         "回测不构成投资建议，历史表现不代表未来收益。",
     ]
