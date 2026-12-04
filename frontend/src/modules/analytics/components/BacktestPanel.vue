@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { NButton, NIcon, NInput, NInputNumber } from 'naive-ui'
+import { NButton, NIcon, NInput, NInputNumber, NSelect } from 'naive-ui'
 import { Play, LineChart, BookmarkPlus } from 'lucide-vue-next'
 import { runBacktest, saveObservation, type BacktestResponse } from '../api'
 import { decimalLabel } from '../../portfolio/composables/format'
@@ -9,12 +9,28 @@ import { ApiError, errorMessage } from '../../../shared/api/client'
 // 与后端默认值保持一致；请求契约要求显式传，避免前后端默认值悄悄漂移。
 const COST_DEFAULTS = { fee_rate: '0.0003', slippage_rate: '0.0005', initial_cash: '100000' }
 
+type StrategyKey = 'ma_cross' | 'rsi_reversal'
+
+const STRATEGY_OPTIONS: { label: string; value: StrategyKey }[] = [
+  { label: '快慢均线交叉', value: 'ma_cross' },
+  { label: 'RSI 超卖反转', value: 'rsi_reversal' },
+]
+
+const STRATEGY_HINTS: Record<StrategyKey, string> = {
+  ma_cross: '快线在慢线上方持有、跌破清仓；信号取 t 收盘、成交在 t+1 开盘。',
+  rsi_reversal: 'RSI 跌破超卖后买入、升破超买后卖出；区间内维持原状态，不反复抖动。',
+}
+
 const emit = defineEmits<{ saved: [] }>()
 
+const strategy = ref<StrategyKey>('ma_cross')
 const symbol = ref('CN:600519')
 const limit = ref<number | null>(250)
 const fast = ref<number | null>(5)
 const slow = ref<number | null>(20)
+const rsiPeriod = ref<number | null>(14)
+const oversold = ref<number | null>(30)
+const overbought = ref<number | null>(70)
 const loading = ref(false)
 const error = ref('')
 const result = ref<BacktestResponse | null>(null)
@@ -22,18 +38,35 @@ const label = ref('')
 const saving = ref(false)
 const saveError = ref('')
 const savedHint = ref('')
+
+type RunSnapshot = {
+  strategy: StrategyKey
+  symbol: string
+  limit: number
+  fast: number
+  slow: number
+  rsi_period: number
+  oversold: number
+  overbought: number
+  adjustment: 'raw' | 'qfq' | 'hfq'
+}
+
 // 保存的必须是「屏幕上这份结果」的口径，所以记下本次运行真正发出的参数，
 // 而不是保存时表单里的现值（否则改完参数没重跑，会把旧结果按新参数存进去）。
-const lastRun = ref<{ symbol: string; limit: number; fast: number; slow: number; adjustment: 'raw' | 'qfq' | 'hfq' } | null>(null)
+const lastRun = ref<RunSnapshot | null>(null)
 
 const paramsDrifted = computed(() => {
   const run = lastRun.value
   if (!run) return false
   return (
+    run.strategy !== strategy.value ||
     run.symbol !== symbol.value.trim() ||
     run.limit !== limit.value ||
     run.fast !== fast.value ||
-    run.slow !== slow.value
+    run.slow !== slow.value ||
+    run.rsi_period !== rsiPeriod.value ||
+    run.oversold !== oversold.value ||
+    run.overbought !== overbought.value
   )
 })
 
@@ -49,15 +82,28 @@ function newRequestId(): string {
 }
 
 const paramsValid = computed(() => {
-  const f = fast.value
-  const s = slow.value
   const l = limit.value
-  if (f == null || s == null || l == null) return '窗口与样本上限必须填写'
-  if (!Number.isInteger(f) || !Number.isInteger(s) || !Number.isInteger(l)) return '窗口与样本上限必须是整数'
-  if (f < 2 || s < 3) return '快线至少 2 根、慢线至少 3 根'
-  if (f >= s) return '快线窗口必须小于慢线窗口'
-  if (s + 2 > l) return '样本上限必须大于慢线窗口 + 2'
+  if (l == null || !Number.isInteger(l)) return '样本上限必须填写整数'
   if (l < 60 || l > 640) return '样本上限需在 60–640 之间'
+  if (strategy.value === 'ma_cross') {
+    const f = fast.value
+    const s = slow.value
+    if (f == null || s == null) return '均线窗口必须填写'
+    if (!Number.isInteger(f) || !Number.isInteger(s)) return '均线窗口必须是整数'
+    if (f < 2 || s < 3) return '快线至少 2 根、慢线至少 3 根'
+    if (f >= s) return '快线窗口必须小于慢线窗口'
+    if (s + 2 > l) return '样本上限必须大于慢线窗口 + 2'
+    return ''
+  }
+  const period = rsiPeriod.value
+  const low = oversold.value
+  const high = overbought.value
+  if (period == null || low == null || high == null) return 'RSI 周期与阈值必须填写'
+  if (!Number.isInteger(period)) return 'RSI 周期必须是整数'
+  if (period < 2 || period > 120) return 'RSI 周期需在 2–120 之间'
+  if (low <= 0 || high >= 100) return 'RSI 阈值需在 0–100 之间'
+  if (low >= high) return '超卖阈值必须小于超买阈值'
+  if (period + 2 > l) return '样本上限必须大于 RSI 周期 + 2'
   return ''
 })
 
@@ -78,6 +124,8 @@ const equityPath = computed(() => {
 const recentTrades = computed(() => (result.value?.trades || []).slice(-8).reverse())
 
 const pnlClass = (value: number) => (value > 0 ? 'up-txt' : value < 0 ? 'down-txt' : '')
+const strategyLabel = (key: StrategyKey) =>
+  STRATEGY_OPTIONS.find(option => option.value === key)?.label ?? key
 
 async function run() {
   if (loading.value) return
@@ -92,19 +140,27 @@ async function run() {
   loading.value = true
   try {
     const request = {
+      strategy: strategy.value,
       symbol: symbol.value.trim(),
       limit: Number(limit.value),
       adjustment: 'raw' as const,
       fast: Number(fast.value),
       slow: Number(slow.value),
+      rsi_period: Number(rsiPeriod.value),
+      oversold: String(oversold.value),
+      overbought: String(overbought.value),
       ...COST_DEFAULTS,
     }
     result.value = await runBacktest(request)
     lastRun.value = {
+      strategy: request.strategy,
       symbol: request.symbol,
       limit: request.limit,
       fast: request.fast,
       slow: request.slow,
+      rsi_period: request.rsi_period,
+      oversold: Number(oversold.value),
+      overbought: Number(overbought.value),
       adjustment: request.adjustment,
     }
   } catch (cause) {
@@ -130,16 +186,24 @@ async function save() {
   try {
     const saved = await saveObservation({
       request_id: newRequestId(),
+      strategy: run.strategy,
       symbol: run.symbol,
       limit: run.limit,
       adjustment: run.adjustment,
       fast: run.fast,
       slow: run.slow,
+      rsi_period: run.rsi_period,
+      oversold: String(run.oversold),
+      overbought: String(run.overbought),
       ...COST_DEFAULTS,
       label: label.value.trim(),
       note: '',
     })
-    savedHint.value = `已保存观察：${saved.symbol} · ${saved.params.fast}/${saved.params.slow} 均线（${saved.from_date} → ${saved.to_date}）`
+    const descriptor =
+      saved.strategy === 'rsi_reversal'
+        ? `RSI(${saved.params.rsi_period}) ${saved.params.oversold}/${saved.params.overbought}`
+        : `${saved.params.fast}/${saved.params.slow} 均线`
+    savedHint.value = `已保存观察：${saved.symbol} · ${descriptor}（${saved.from_date} → ${saved.to_date}）`
     emit('saved')
   } catch (cause) {
     saveError.value =
@@ -156,13 +220,22 @@ async function save() {
   <section class="panel business-panel bt-card" data-testid="backtest-panel">
     <header class="an-card-head">
       <div>
-        <h2>历史回测（快慢均线）</h2>
-        <p class="an-sub">信号取自第 t 根收盘、成交在第 t+1 根开盘，已计滑点与手续费；只做多、整数股全仓。费率 0.03% · 滑点 0.05% · 初始资金 10 万</p>
+        <h2>历史回测（多策略）</h2>
+        <p class="an-sub">{{ STRATEGY_HINTS[strategy] }} 已计滑点与手续费；只做多、整数股全仓。费率 0.03% · 滑点 0.05% · 初始资金 10 万</p>
       </div>
       <span class="tr-pill neutral">观察研究 · 不构成建议</span>
     </header>
 
     <div class="bt-form">
+      <label class="bt-field">
+        <span>策略</span>
+        <NSelect
+          v-model:value="strategy"
+          size="small"
+          :options="STRATEGY_OPTIONS"
+          data-testid="backtest-strategy"
+        />
+      </label>
       <label class="bt-field">
         <span>标的</span>
         <NInput v-model:value="symbol" placeholder="CN:600519" data-testid="backtest-symbol" />
@@ -171,14 +244,30 @@ async function save() {
         <span>样本上限</span>
         <NInputNumber v-model:value="limit" :min="60" :max="640" :step="10" data-testid="backtest-limit" />
       </label>
-      <label class="bt-field narrow">
-        <span>快线</span>
-        <NInputNumber v-model:value="fast" :min="2" :max="60" data-testid="backtest-fast" />
-      </label>
-      <label class="bt-field narrow">
-        <span>慢线</span>
-        <NInputNumber v-model:value="slow" :min="3" :max="250" data-testid="backtest-slow" />
-      </label>
+      <template v-if="strategy === 'ma_cross'">
+        <label class="bt-field narrow">
+          <span>快线</span>
+          <NInputNumber v-model:value="fast" :min="2" :max="60" data-testid="backtest-fast" />
+        </label>
+        <label class="bt-field narrow">
+          <span>慢线</span>
+          <NInputNumber v-model:value="slow" :min="3" :max="250" data-testid="backtest-slow" />
+        </label>
+      </template>
+      <template v-else>
+        <label class="bt-field narrow">
+          <span>RSI 周期</span>
+          <NInputNumber v-model:value="rsiPeriod" :min="2" :max="120" data-testid="backtest-rsi-period" />
+        </label>
+        <label class="bt-field narrow">
+          <span>超卖</span>
+          <NInputNumber v-model:value="oversold" :min="1" :max="99" data-testid="backtest-oversold" />
+        </label>
+        <label class="bt-field narrow">
+          <span>超买</span>
+          <NInputNumber v-model:value="overbought" :min="1" :max="99" data-testid="backtest-overbought" />
+        </label>
+      </template>
       <NButton type="primary" size="small" :loading="loading" data-testid="backtest-run" @click="run">
         <template #icon><NIcon :component="Play" /></template>
         运行回测
@@ -209,7 +298,7 @@ async function save() {
       </div>
 
       <div class="bt-facts tr-num">
-        <span>{{ result.symbol }} · {{ result.adjustment }} · {{ result.bars_used }} 根（{{ result.from_date }} → {{ result.to_date }}）</span>
+        <span>{{ result.symbol }} · {{ strategyLabel(result.strategy) }} · {{ result.adjustment }} · {{ result.bars_used }} 根（{{ result.from_date }} → {{ result.to_date }}）</span>
         <span>交易 {{ result.metrics.trade_count }} 次</span>
         <span>胜率 {{ result.metrics.win_rate_pct == null ? '—' : `${result.metrics.win_rate_pct}%` }}</span>
         <span>持仓占比 {{ result.metrics.exposure_pct }}%</span>

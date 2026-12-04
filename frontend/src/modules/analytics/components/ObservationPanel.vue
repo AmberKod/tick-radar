@@ -28,8 +28,22 @@ const pnlClass = (raw: string | null | undefined) => {
 
 const fmtTime = (raw: string) => raw.replace('T', ' ').slice(0, 16)
 
+const STRATEGY_LABELS: Record<string, string> = {
+  ma_cross: '均线交叉',
+  rsi_reversal: 'RSI 反转',
+}
+
+const strategyLabel = (item: StrategyObservation) =>
+  STRATEGY_LABELS[item.strategy] ?? item.strategy
+
+// 不同策略的生效参数不同：均线看快慢线，RSI 看周期与阈值。
+const describeParams = (item: StrategyObservation) =>
+  item.strategy === 'rsi_reversal'
+    ? `RSI(${item.params.rsi_period}) ${item.params.oversold}/${item.params.overbought}`
+    : `${item.params.fast}/${item.params.slow} 均线`
+
 const describe = (item: StrategyObservation) =>
-  item.label.trim() || `${item.symbol} · ${item.params.fast}/${item.params.slow} 均线`
+  item.label.trim() || `${item.symbol} · ${describeParams(item)}`
 
 async function load() {
   if (loading.value) return
@@ -129,10 +143,10 @@ watch(() => props.refreshKey, load)
             <td class="tr-num">{{ fmtTime(item.created_at) }}</td>
             <td>
               <strong>{{ item.symbol }}</strong>
-              <small>{{ describe(item) }}</small>
+              <small>{{ strategyLabel(item) }} · {{ describe(item) }}</small>
             </td>
             <td class="tr-num">
-              {{ item.params.fast }}/{{ item.params.slow }}
+              {{ describeParams(item) }}
               <small>{{ item.params.limit }} 根 · {{ item.params.adjustment }}</small>
             </td>
             <td class="tr-num">

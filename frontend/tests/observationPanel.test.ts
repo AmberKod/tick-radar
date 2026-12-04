@@ -125,4 +125,35 @@ describe('策略观察台账面板', () => {
     expect(wrapper.find('table').exists()).toBe(false)
     wrapper.unmount()
   })
+
+  it('不同策略的记录按各自参数展示，能并排对照', async () => {
+    vi.mocked(analyticsApi.listObservations).mockResolvedValue({
+      items: [
+        row({ id: 'obs-rsi', strategy: 'rsi_reversal', label: 'RSI 观察', params: {
+          strategy: 'rsi_reversal',
+          fast: 5,
+          slow: 20,
+          rsi_period: 14,
+          oversold: '30.00',
+          overbought: '70.00',
+          limit: 250,
+          adjustment: 'raw',
+          fee_rate: '0.0003',
+          slippage_rate: '0.0005',
+          initial_cash: '100000.00000000',
+        } }) as never,
+        row() as never,
+      ],
+      total: 2,
+    })
+    const wrapper = mount(ObservationPanel)
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('RSI 反转')
+    expect(text).toContain('RSI(14) 30.00/70.00')
+    expect(text).toContain('均线交叉')
+    expect(text).toContain('5/20 均线')
+    wrapper.unmount()
+  })
 })

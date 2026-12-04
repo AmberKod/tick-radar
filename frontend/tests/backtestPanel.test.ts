@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { NSelect } from 'naive-ui'
 import BacktestPanel from '../src/modules/analytics/components/BacktestPanel.vue'
 import * as analyticsApi from '../src/modules/analytics/api'
 import { ApiError } from '../src/shared/api/client'
@@ -193,6 +194,58 @@ describe('历史回测面板', () => {
 
     // 表单已改成 10，但屏幕上的结果是 5 跑出来的，保存必须是 5。
     expect(vi.mocked(analyticsApi.saveObservation).mock.calls[0][0].fast).toBe(5)
+    wrapper.unmount()
+  })
+
+  it('切到 RSI 策略后表单换成 RSI 参数，并按其发起回测', async () => {
+    vi.mocked(analyticsApi.runBacktest).mockResolvedValue({
+      ...fixture,
+      strategy: 'rsi_reversal',
+      params: {
+        ...fixture.params,
+        strategy: 'rsi_reversal',
+        rsi_period: 14,
+        oversold: '30.00',
+        overbought: '70.00',
+      },
+    } as never)
+
+    const wrapper = mount(BacktestPanel)
+    // 均线参数在 RSI 下不应出现，避免用户以为它们还生效。
+    expect(wrapper.find('[data-testid="backtest-fast"]').exists()).toBe(true)
+
+    // 直接驱动 v-model，避免依赖下拉层的 DOM 结构（naive-ui 走 teleport）。
+    wrapper.findComponent(NSelect).vm.$emit('update:value', 'rsi_reversal')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="backtest-fast"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="backtest-rsi-period"]').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="backtest-run"]').trigger('click')
+    await flushPromises()
+
+    const body = vi.mocked(analyticsApi.runBacktest).mock.calls.at(-1)?.[0]
+    expect(body?.strategy).toBe('rsi_reversal')
+    expect(body?.rsi_period).toBe(14)
+    expect(body?.oversold).toBe('30')
+    expect(body?.overbought).toBe('70')
+    expect(wrapper.text()).toContain('RSI 超卖反转')
+    wrapper.unmount()
+  })
+
+  it('RSI 阈值填反时本地拦截，不发请求', async () => {
+    const wrapper = mount(BacktestPanel)
+    wrapper.findComponent(NSelect).vm.$emit('update:value', 'rsi_reversal')
+    await flushPromises()
+
+    await wrapper.find('[data-testid="backtest-oversold"] input').setValue('80')
+    await wrapper.find('[data-testid="backtest-overbought"] input').setValue('20')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('超卖阈值必须小于超买阈值')
+    await wrapper.find('[data-testid="backtest-run"]').trigger('click')
+    await flushPromises()
+    expect(analyticsApi.runBacktest).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 })
