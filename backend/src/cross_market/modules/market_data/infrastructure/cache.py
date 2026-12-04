@@ -2,6 +2,9 @@ from uuid import uuid4
 
 LEASE_SECONDS = 15
 QUOTE_CHANNEL = "market:quote.updated"
+# 主源与备用源共用同一个每分钟预算桶（按 Redis 日历分钟分桶，不可跨分钟借额度）。
+# 额度测算模型直接引用这个常量，避免模型与实现各写一个 30 而对不上。
+BATCH_BUDGET_PER_MINUTE = 30
 
 PUBLISH = """
 if redis.call('get', KEYS[1]) ~= ARGV[1] then return 0 end
@@ -86,7 +89,11 @@ class RedisQuoteCache:
         return owner if acquired else None
 
     async def take_budget(self) -> bool:
-        return bool(await self.redis.eval(BUDGET, 1, "market:upstream:budget", 30, 1))
+        return bool(
+            await self.redis.eval(
+                BUDGET, 1, "market:upstream:budget", BATCH_BUDGET_PER_MINUTE, 1
+            )
+        )
 
     async def take_finnhub_budget(self, cost: int = 1, limit: int = 50) -> bool:
         if cost <= 0:
