@@ -12,12 +12,11 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from datetime import UTC, datetime
 from time import monotonic
 
-from cross_market.apps.worker.quote_collector import WRITE_STATUS
+from cross_market.apps.worker.status import task_key, write_status
 from cross_market.modules.exchange_quotes.domain.quotes import parse_cx_symbol
 from cross_market.modules.exchange_quotes.infrastructure.bitget_ws import (
     bitget_subscribe_payload,
@@ -26,7 +25,8 @@ from cross_market.modules.exchange_quotes.infrastructure.bitget_ws import (
     extract_bitget_ticker_records,
 )
 
-TASK_KEY = "health:worker:task:exchange_ws_collector"
+TASK_NAME = "exchange_ws_collector"
+TASK_KEY = task_key(TASK_NAME)
 TARGET_SYNC_SECONDS = 30.0
 PING_INTERVAL_SECONDS = 25.0
 STALE_SILENCE_SECONDS = 45.0
@@ -43,28 +43,17 @@ async def _write_status(
     detail: str,
     started_monotonic: float,
 ) -> None:
-    checked_at = datetime.now(UTC).isoformat()
-    payload = {
-        "task_name": "exchange_ws_collector",
-        "state": state,
-        "last_success_at": checked_at if state == "success" else None,
-        "checked_at": checked_at,
-        "error_count": error_count,
-        "symbol_count": symbol_count,
-        "duration_ms": round((monotonic() - started_monotonic) * 1000),
-        "last_error": detail if state in {"error", "partial"} else None,
-        "detail": detail,
-    }
-    written = await runtime.redis.eval(
-        WRITE_STATUS,
-        2,
-        runtime.settings.worker_lock_key,
-        TASK_KEY,
-        runtime.owner,
-        json.dumps(payload),
-        180,
-    )
-    if not written:
+    """本任务的固定 task_name 包装；payload 与 Lua 脚本在 apps.worker.status。"""
+    if not await write_status(
+        runtime,
+        task_name=TASK_NAME,
+        state=state,
+        symbol_count=symbol_count,
+        error_count=error_count,
+        detail=detail,
+        started_monotonic=started_monotonic,
+        ttl_seconds=180,
+    ):
         raise RuntimeError("任务所有权已失效")
 
 

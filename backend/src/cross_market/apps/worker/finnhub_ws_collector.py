@@ -11,12 +11,11 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from datetime import UTC, datetime
 from time import monotonic
 
-from cross_market.apps.worker.quote_collector import WRITE_STATUS
+from cross_market.apps.worker.status import task_key, write_status
 from cross_market.modules.market_data.domain.quotes import finnhub_symbol_key
 from cross_market.modules.market_data.infrastructure.finnhub_ws import (
     MAX_WS_SYMBOLS,
@@ -26,7 +25,8 @@ from cross_market.modules.market_data.infrastructure.finnhub_ws import (
     unsubscribe_payload,
 )
 
-TASK_KEY = "health:worker:task:finnhub_ws_collector"
+TASK_NAME = "finnhub_ws_collector"
+TASK_KEY = task_key(TASK_NAME)
 TARGET_SYNC_SECONDS = 30.0
 # 单标的写入 Redis/SSE 最小节流间隔，避免高流动性美股逐笔轰炸 Redis 与前端重绘。
 MIN_PUBLISH_INTERVAL_SECONDS = 0.5
@@ -42,28 +42,17 @@ async def _write_status(
     detail: str,
     started_monotonic: float,
 ) -> None:
-    checked_at = datetime.now(UTC).isoformat()
-    payload = {
-        "task_name": "finnhub_ws_collector",
-        "state": state,
-        "last_success_at": checked_at if state == "success" else None,
-        "checked_at": checked_at,
-        "error_count": error_count,
-        "symbol_count": symbol_count,
-        "duration_ms": round((monotonic() - started_monotonic) * 1000),
-        "last_error": detail if state in {"error", "partial"} else None,
-        "detail": detail,
-    }
-    written = await runtime.redis.eval(
-        WRITE_STATUS,
-        2,
-        runtime.settings.worker_lock_key,
-        TASK_KEY,
-        runtime.owner,
-        json.dumps(payload),
-        180,
-    )
-    if not written:
+    """本任务的固定 task_name 包装；payload 与 Lua 脚本在 apps.worker.status。"""
+    if not await write_status(
+        runtime,
+        task_name=TASK_NAME,
+        state=state,
+        symbol_count=symbol_count,
+        error_count=error_count,
+        detail=detail,
+        started_monotonic=started_monotonic,
+        ttl_seconds=180,
+    ):
         raise RuntimeError("任务所有权已失效")
 
 

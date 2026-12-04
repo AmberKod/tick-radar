@@ -8,19 +8,18 @@
 """
 
 import asyncio
-import json
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
-from math import isfinite
 from time import monotonic
 
 from sqlalchemy import select
 
-from cross_market.apps.worker.quote_collector import WRITE_STATUS
+from cross_market.apps.worker.status import round_received, task_key, write_status
 from cross_market.modules.alerts.infrastructure.models import AlertRule
 from cross_market.modules.securities.infrastructure.models import Security
 
-TASK_KEY = "health:worker:task:exchange_quote_collector"
+TASK_NAME = "exchange_quote_collector"
+TASK_KEY = task_key(TASK_NAME)
 
 
 def valid_exchange_quote(quote) -> bool:
@@ -31,14 +30,6 @@ def valid_exchange_quote(quote) -> bool:
         return price.is_finite() and price > 0
     except (InvalidOperation, ValueError, TypeError):
         return False
-
-
-def round_received(quote, started_at, finished_at) -> bool:
-    received_at = getattr(quote, "received_at", None)
-    if not isinstance(received_at, datetime) or received_at.utcoffset() is None:
-        return False
-    age = (finished_at - received_at).total_seconds()
-    return isfinite(age) and received_at >= started_at and age >= -5
 
 
 async def list_exchange_targets(session, limit: int = 20) -> list[str]:
@@ -128,28 +119,16 @@ async def exchange_quote_collector(
         except Exception:
             # 异常可能包含代理或连接细节，诊断只记录稳定错误码。
             state, count, errors, code = "error", 0, 1, "CX_COLLECTION_FAILED"
-        checked_at = datetime.now(UTC).isoformat()
-        payload = {
-            "task_name": "exchange_quote_collector",
-            "state": state,
-            "last_success_at": checked_at if state == "success" else None,
-            "checked_at": checked_at,
-            "error_count": errors,
-            "symbol_count": count,
-            "duration_ms": round((monotonic() - started) * 1000),
-            "last_error": code if state in {"error", "partial"} else None,
-            "detail": code,
-        }
-        written = await runtime.redis.eval(
-            WRITE_STATUS,
-            2,
-            settings.worker_lock_key,
-            TASK_KEY,
-            runtime.owner,
-            json.dumps(payload),
-            max(interval * 4, 180),
-        )
-        if not written:
+        if not await write_status(
+            runtime,
+            task_name=TASK_NAME,
+            state=state,
+            symbol_count=count,
+            error_count=errors,
+            detail=code,
+            started_monotonic=started,
+            ttl_seconds=max(interval * 4, 180),
+        ):
             raise RuntimeError("任务所有权已失效")
         try:
             await asyncio.wait_for(runtime.stop_event.wait(), interval)

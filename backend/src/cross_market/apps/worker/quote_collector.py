@@ -1,24 +1,12 @@
 import asyncio
-import json
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
-from math import isfinite
 from time import monotonic
 
-TASK_KEY = "health:worker:task:quote_collector"
-WRITE_STATUS = """
-if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
-local payload = cjson.decode(ARGV[2])
-if payload.state ~= 'success' then
-    local previous = redis.call('GET', KEYS[2])
-    if previous then
-        local ok, decoded = pcall(cjson.decode, previous)
-        if ok then payload.last_success_at = decoded.last_success_at or cjson.null end
-    end
-end
-redis.call('SET', KEYS[2], cjson.encode(payload), 'EX', ARGV[3])
-return 1
-"""
+from cross_market.apps.worker.status import round_received, task_key, write_status
+
+TASK_NAME = "quote_collector"
+TASK_KEY = task_key(TASK_NAME)
 
 
 def valid_quote(quote) -> bool:
@@ -29,14 +17,6 @@ def valid_quote(quote) -> bool:
         return price.is_finite() and price > 0
     except (InvalidOperation, ValueError, TypeError):
         return False
-
-
-def round_received(quote, started_at, finished_at) -> bool:
-    received_at = getattr(quote, "received_at", None)
-    if not isinstance(received_at, datetime) or received_at.utcoffset() is None:
-        return False
-    age = (finished_at - received_at).total_seconds()
-    return isfinite(age) and received_at >= started_at and age >= -5
 
 
 async def collect_once(
@@ -129,28 +109,16 @@ async def quote_collector(runtime, *, session_factory, list_targets, quote_servi
             and all_markets_closed(quote_service, collected_symbols, datetime.now(UTC))
         ):
             sleep_seconds = closed_interval
-        checked_at = datetime.now(UTC).isoformat()
-        payload = {
-            "task_name": "quote_collector",
-            "state": state,
-            "last_success_at": checked_at if state == "success" else None,
-            "checked_at": checked_at,
-            "error_count": errors,
-            "symbol_count": count,
-            "duration_ms": round((monotonic() - started) * 1000),
-            "last_error": code if state in {"error", "partial"} else None,
-            "detail": code,
-        }
-        written = await runtime.redis.eval(
-            WRITE_STATUS,
-            2,
-            settings.worker_lock_key,
-            TASK_KEY,
-            runtime.owner,
-            json.dumps(payload),
-            max(sleep_seconds * 2, interval * 4, 120),
-        )
-        if not written:
+        if not await write_status(
+            runtime,
+            task_name=TASK_NAME,
+            state=state,
+            symbol_count=count,
+            error_count=errors,
+            detail=code,
+            started_monotonic=started,
+            ttl_seconds=max(sleep_seconds * 2, interval * 4, 120),
+        ):
             raise RuntimeError("任务所有权已失效")
         try:
             await asyncio.wait_for(runtime.stop_event.wait(), sleep_seconds)

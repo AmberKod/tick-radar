@@ -1,9 +1,8 @@
 import asyncio
-import json
 from datetime import UTC, datetime
 from time import monotonic
 
-from cross_market.apps.worker.quote_collector import WRITE_STATUS
+from cross_market.apps.worker.status import write_status
 
 
 class OwnerLost(RuntimeError):
@@ -158,26 +157,15 @@ async def run_periodic(runtime, *, name, interval, callback):
             state, count, errors, code = "error", 0, 1, "TASK_TIMEOUT"
         except Exception:
             state, count, errors, code = "error", 0, 1, "TASK_FAILED"
-        checked_at = datetime.now(UTC).isoformat()
-        payload = {
-            "task_name": name,
-            "state": state,
-            "last_success_at": checked_at if state == "success" else None,
-            "checked_at": checked_at,
-            "error_count": errors,
-            "symbol_count": count,
-            "duration_ms": round((monotonic() - started) * 1000),
-            "last_error": code if state in {"error", "partial"} else None,
-            "detail": code,
-        }
-        if not await runtime.redis.eval(
-            WRITE_STATUS,
-            2,
-            runtime.settings.worker_lock_key,
-            f"health:worker:task:{name}",
-            runtime.owner,
-            json.dumps(payload),
-            max(interval * 4, 120),
+        if not await write_status(
+            runtime,
+            task_name=name,
+            state=state,
+            symbol_count=count,
+            error_count=errors,
+            detail=code,
+            started_monotonic=started,
+            ttl_seconds=max(interval * 4, 120),
         ):
             raise OwnerLost("任务所有权已失效")
         try:
