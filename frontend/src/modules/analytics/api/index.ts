@@ -17,6 +17,12 @@ export type BacktestResponse = components['schemas']['BacktestResponse']
 export type BacktestMetrics = components['schemas']['BacktestMetrics']
 export type BacktestTrade = components['schemas']['BacktestTradeDTO']
 export type BacktestEquityPoint = components['schemas']['BacktestEquityPoint']
+export type BacktestGridRequest = components['schemas']['BacktestGridRequest']
+export type BacktestGridResponse = components['schemas']['BacktestGridResponse']
+export type GridCandidate = components['schemas']['GridCandidate']
+export type GridSplit = components['schemas']['GridSplit']
+export type GridSummary = components['schemas']['GridSummary']
+export type GridBenchmark = components['schemas']['GridBenchmark']
 export type AttributionResponse = components['schemas']['AttributionResponse']
 export type AttributionContribution = components['schemas']['AttributionContribution']
 export type AttributionBreakdown = components['schemas']['AttributionBreakdown']
@@ -54,6 +60,13 @@ export const getPortfolioRisk = (
 // 回测会触发一次历史日线取数，超时上限比普通读接口放宽。
 export const runBacktest = (body: BacktestRequest, options?: RequestOptions) =>
   apiPost<BacktestResponse>('/analytics/backtest', body, { timeoutMs: 30_000, ...options })
+
+// 网格寻优只取一次历史日线，但要跑上百组参数（样本内 + 样本外两段），超时上限再放宽。
+export const runBacktestGrid = (body: BacktestGridRequest, options?: RequestOptions) =>
+  apiPost<BacktestGridResponse>('/analytics/backtest/grid', body, {
+    timeoutMs: 60_000,
+    ...options,
+  })
 
 // 归因只读冻结快照，不发外部请求。
 export const getAttribution = (
