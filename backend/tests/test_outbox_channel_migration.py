@@ -11,7 +11,7 @@ from alembic.migration import MigrationContext
 from migration_filters import later_alert_object
 from sqlalchemy import create_engine, text
 
-from cross_market.shared.database import Base
+from cross_market.shared.database import SCHEMA_REVISION, Base
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -92,7 +92,7 @@ def test_upgrade_keeps_legacy_rows_and_allows_multi_channel(tmp_path):
     # 二次升级是幂等的，不破坏已有数据。
     command.upgrade(config, "head")
     with engine.begin() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0018"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == SCHEMA_REVISION
         assert connection.scalar(text("SELECT count(*) FROM t_alert_outbox")) == 3
     engine.dispose()
 
@@ -145,5 +145,5 @@ def test_empty_database_upgrade_and_downgrade_roundtrip(tmp_path):
         assert ("event_id",) in unique_indexes(connection)
     command.upgrade(config, "head")
     with engine.begin() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0018"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == SCHEMA_REVISION
     engine.dispose()

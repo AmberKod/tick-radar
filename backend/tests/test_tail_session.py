@@ -29,6 +29,7 @@ from cross_market.modules.analytics.application.tail_service import (
     save_session,
 )
 from cross_market.modules.market_data.application.schemas import QuoteDTO
+from cross_market.shared.database import SCHEMA_REVISION
 from cross_market.shared.exceptions import AppError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,7 +58,7 @@ def test_migration_0018_creates_table_and_guards_downgrade(tmp_path):
     command.upgrade(config, "head")
     engine = create_engine(f"sqlite:///{path}")
     with engine.begin() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0018"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == SCHEMA_REVISION
         columns = {row[1] for row in connection.execute(text("PRAGMA table_info(t_tail_session)"))}
         assert {"trade_date", "stage", "payload", "version"} <= columns
         connection.execute(

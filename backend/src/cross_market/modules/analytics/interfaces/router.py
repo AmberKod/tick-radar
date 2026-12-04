@@ -2,11 +2,12 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 
 from cross_market.modules.analytics.application import (
     attribution,
     backtest,
+    observation,
     risk,
     risk_contribution,
     risk_stress,
@@ -17,6 +18,11 @@ from cross_market.modules.analytics.application.attribution_schemas import Attri
 from cross_market.modules.analytics.application.backtest_schemas import (
     BacktestRequest,
     BacktestResponse,
+)
+from cross_market.modules.analytics.application.observation_schemas import (
+    ObservationListResponse,
+    ObservationSaveRequest,
+    StrategyObservationDTO,
 )
 from cross_market.modules.analytics.application.risk_contribution_schemas import (
     RiskContributionResponse,
@@ -132,6 +138,33 @@ async def portfolio_attribution(
 async def run_backtest(request: Request, body: BacktestRequest):
     """历史日线回测（快慢均线）。信号取自 t 收盘、成交在 t+1 开盘，无未来函数。"""
     return await backtest.run_backtest(request.app.state.history_service, body)
+
+
+@router.post("/backtest/observations", response_model=StrategyObservationDTO)
+async def save_backtest_observation(
+    request: Request, body: ObservationSaveRequest, session: Session
+):
+    """跑一次回测并把结果冻结成观察记录；同一 `request_id` 重复提交返回已有记录。"""
+    return await observation.save_observation(session, request.app.state.history_service, body)
+
+
+@router.get("/backtest/observations", response_model=ObservationListResponse)
+async def list_backtest_observations(
+    session: Session,
+    symbol: Annotated[str | None, Query(max_length=40)] = None,
+    strategy: Annotated[Literal["ma_cross"] | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+):
+    """策略观察台账，按创建时间倒序。只读历史记录，不重跑回测。"""
+    return await observation.list_observations(
+        session, symbol=symbol, strategy=strategy, limit=limit
+    )
+
+
+@router.delete("/backtest/observations/{observation_id}", status_code=204)
+async def delete_backtest_observation(observation_id: str, session: Session):
+    await observation.delete_observation(session, observation_id)
+    return Response(status_code=204)
 
 
 @router.get("/tail-sessions", response_model=TailSessionListResponse)

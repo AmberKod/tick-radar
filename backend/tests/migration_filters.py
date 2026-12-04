@@ -7,10 +7,10 @@ def later_alert_object(obj, name, kind):
     include_object 回调返回 True 表示「排除该差异」。
     """
     table = getattr(getattr(obj, "table", None), "name", None)
-    # 0018 新增的尾盘工作流表在旧版本结构比对中整体忽略。
-    if kind == "table" and name == "t_tail_session":
+    # 0018 新增的尾盘工作流表、0019 新增的策略观察台账表，在旧版本结构比对中整体忽略。
+    if kind == "table" and name in {"t_tail_session", "t_strategy_observation"}:
         return True
-    if table == "t_tail_session":
+    if table in {"t_tail_session", "t_strategy_observation"}:
         return True
     if kind == "column":
         if (table, name) in {

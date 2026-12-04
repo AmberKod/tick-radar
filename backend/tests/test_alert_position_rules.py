@@ -28,12 +28,16 @@ from cross_market.modules.alerts.infrastructure.models import (
     AlertRule,
     AlertRuleState,
 )
+
+# 该用例断言「最新迁移后的结构与模型完全一致」，必须把所有模型模块都导入，
+# 否则 Base.metadata 里缺表会被误判成数据库多出来的表。
+from cross_market.modules.analytics.infrastructure import observation_models  # noqa: F401
 from cross_market.modules.market_data.application.schemas import QuoteDTO, QuotesResponse
 from cross_market.modules.notifications.infrastructure.models import NotificationOutbox
 from cross_market.modules.portfolio.application.accounts import delete_account
 from cross_market.modules.portfolio.infrastructure.models import Account, PositionProjection
 from cross_market.modules.securities.infrastructure.models import Security
-from cross_market.shared.database import Base
+from cross_market.shared.database import SCHEMA_REVISION, Base
 from cross_market.shared.exceptions import AppError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -331,7 +335,7 @@ def test_downgrade_refuses_to_drop_position_rule_facts(tmp_path):
     command.upgrade(config, "head")
     engine = create_engine(f"sqlite:///{path}")
     with engine.begin() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0018"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == SCHEMA_REVISION
         # 最新迁移后的真实结构必须与模型完全一致。
         assert (
             compare_metadata(
