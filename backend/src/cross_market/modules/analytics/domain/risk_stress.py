@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal, localcontext
+from decimal import ROUND_FLOOR, Decimal, localcontext
 from typing import Literal
 
 from cross_market.modules.analytics.domain.risk_contribution import (
@@ -27,17 +27,6 @@ from cross_market.modules.analytics.domain.risk_contribution import (
     mean,
     simple_returns,
 )
-
-PCT_Q = Decimal("0.01")
-MONEY_Q = Decimal("0.01")
-
-
-def fmt_pct(value: Decimal) -> str:
-    return format(value.quantize(PCT_Q, rounding=ROUND_HALF_UP), "f")
-
-
-def fmt_money(value: Decimal) -> str:
-    return format(value.quantize(MONEY_Q, rounding=ROUND_HALF_UP), "f")
 
 
 @dataclass(frozen=True, slots=True)

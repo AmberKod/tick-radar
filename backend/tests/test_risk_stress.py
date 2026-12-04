@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from cross_market.apps.api.main import create_app
 from cross_market.modules.analytics.domain import risk_stress as engine
+from cross_market.modules.analytics.domain.formatting import fmt_amount_2, fmt_pct
 from cross_market.modules.market_data.application.schemas import QuoteDTO, QuotesResponse
 from cross_market.modules.portfolio.application import accounts, ledger
 from cross_market.modules.portfolio.application.schemas import (
@@ -73,9 +74,9 @@ def test_flat_loss_series_gives_exact_quantile_and_tail_days():
     closes = _flat_returns(40, "-0.01")
     result = engine.compute({"A": _series("A", closes)}, {"A": Decimal("1000")})
     assert result.samples == 40
-    assert engine.fmt_pct(result.var_return_pct) == "-1.00"
-    assert engine.fmt_pct(result.cvar_return_pct) == "-1.00"
-    assert engine.fmt_pct(result.worst_return_pct) == "-1.00"
+    assert fmt_pct(result.var_return_pct) == "-1.00"
+    assert fmt_pct(result.cvar_return_pct) == "-1.00"
+    assert fmt_pct(result.worst_return_pct) == "-1.00"
     # 95% 置信度：floor(0.05 × 40) = 2 → 覆盖 3 个尾部交易日
     assert result.tail_days == 3
     # 全序列收益完全相同，「最差日」不唯一，只要求落在样本区间内
@@ -85,7 +86,7 @@ def test_flat_loss_series_gives_exact_quantile_and_tail_days():
 def test_worst_day_points_at_the_single_crash():
     closes = _two_phase(5, "0.001", 1, "-0.08") + _flat_returns(34, "0.002")[1:]
     result = engine.compute({"A": _series("A", closes)}, {"A": Decimal("1000")})
-    assert engine.fmt_pct(result.worst_return_pct) == "-8.00"
+    assert fmt_pct(result.worst_return_pct) == "-8.00"
     assert result.worst_date == START + timedelta(days=6)
 
 
@@ -97,7 +98,7 @@ def test_ninety_nine_confidence_uses_single_tail_day():
         confidence_pct=Decimal("99"),
     )
     assert result.tail_days == 1
-    assert engine.fmt_pct(result.var_return_pct) == "-1.00"
+    assert fmt_pct(result.var_return_pct) == "-1.00"
 
 
 def test_var_is_not_worse_than_cvar_and_monotonic_in_confidence():
@@ -112,8 +113,8 @@ def test_var_is_not_worse_than_cvar_and_monotonic_in_confidence():
     assert at_95.worst_return_pct <= at_95.cvar_return_pct
     assert at_99.var_return_pct <= at_95.var_return_pct
     # 前 10 天每天 -2%，尾部必然落在 -2%
-    assert engine.fmt_pct(at_95.var_return_pct) == "-2.00"
-    assert engine.fmt_pct(at_95.cvar_return_pct) == "-2.00"
+    assert fmt_pct(at_95.var_return_pct) == "-2.00"
+    assert fmt_pct(at_95.cvar_return_pct) == "-2.00"
 
 
 def test_scenario_impacts_are_linear_arithmetic():
@@ -124,11 +125,11 @@ def test_scenario_impacts_are_linear_arithmetic():
     )
     by_key = {item.key: item for item in result.scenarios}
 
-    assert engine.fmt_money(by_key["market_down_10"].amount) == "-40.00"
-    assert engine.fmt_pct(by_key["market_down_10"].pct_of_market_value) == "-10.00"
+    assert fmt_amount_2(by_key["market_down_10"].amount) == "-40.00"
+    assert fmt_pct(by_key["market_down_10"].pct_of_market_value) == "-10.00"
     # 第一大持仓（A，300/400 = 75%）单独跌 20% → -60，占持仓市值 -15%
-    assert engine.fmt_money(by_key["top_holding_down_20"].amount) == "-60.00"
-    assert engine.fmt_pct(by_key["top_holding_down_20"].pct_of_market_value) == "-15.00"
+    assert fmt_amount_2(by_key["top_holding_down_20"].amount) == "-60.00"
+    assert fmt_pct(by_key["top_holding_down_20"].pct_of_market_value) == "-15.00"
 
 
 def test_rejects_bad_confidence_and_insufficient_samples():

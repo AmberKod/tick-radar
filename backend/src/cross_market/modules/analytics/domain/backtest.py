@@ -25,20 +25,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal, localcontext
+from decimal import Decimal, localcontext
 
 TRADING_DAYS_PER_YEAR = 252
-PCT_Q = Decimal("0.01")
-MONEY_Q = Decimal("0.00000001")
 SHARE_Q = Decimal("0.000001")
-
-
-def fmt_pct(value: Decimal) -> str:
-    return format(value.quantize(PCT_Q, rounding=ROUND_HALF_UP), "f")
-
-
-def fmt_money(value: Decimal) -> str:
-    return format(value.quantize(MONEY_Q, rounding=ROUND_HALF_UP), "f")
 
 
 @dataclass(frozen=True, slots=True)

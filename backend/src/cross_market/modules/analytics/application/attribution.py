@@ -31,7 +31,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from decimal import ROUND_HALF_UP, Decimal, localcontext
+from decimal import Decimal, localcontext
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -42,26 +42,15 @@ from cross_market.modules.analytics.application.attribution_schemas import (
     AttributionResponse,
     AttributionWindow,
 )
-from cross_market.modules.analytics.application.calculations import (
-    MONEY_Q,
-    PCT_Q,
-    market_of,
-)
+from cross_market.modules.analytics.application.calculations import market_of
 from cross_market.modules.analytics.application.schemas import Currency
+from cross_market.modules.analytics.domain.formatting import fmt_money, fmt_pct
 from cross_market.modules.portfolio.application import snapshots
 from cross_market.modules.portfolio.application.snapshot_schemas import ObservationSnapshot
 from cross_market.shared.exceptions import AppError
 
 ZERO = Decimal(0)
 IDENTITY_TOLERANCE = Decimal("0.00000002")
-
-
-def fmt_money(value: Decimal) -> str:
-    return format(value.quantize(MONEY_Q, rounding=ROUND_HALF_UP), "f")
-
-
-def fmt_pct(value: Decimal) -> str:
-    return format(value.quantize(PCT_Q, rounding=ROUND_HALF_UP), "f")
 
 
 def _dec(value: str | None) -> Decimal | None:

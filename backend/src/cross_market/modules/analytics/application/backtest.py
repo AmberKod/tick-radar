@@ -20,6 +20,7 @@ from cross_market.modules.analytics.application.backtest_schemas import (
     BacktestTradeDTO,
 )
 from cross_market.modules.analytics.domain import backtest as engine
+from cross_market.modules.analytics.domain.formatting import fmt_money, fmt_pct
 from cross_market.shared.exceptions import AppError
 
 LOOKAHEAD_GUARD = "信号取自第 t 根收盘，成交在第 t+1 根开盘，且已计入滑点与手续费"
@@ -65,18 +66,18 @@ async def load_bars(
 def metrics_dto(result: engine.Result) -> BacktestMetrics:
     """把引擎结果转成契约；`None` 原样透出，不用 0 冒充「算不出来」。"""
     return BacktestMetrics(
-        total_return_pct=engine.fmt_pct(result.total_return_pct),
+        total_return_pct=fmt_pct(result.total_return_pct),
         annualized_return_pct=(
             None
             if result.annualized_return_pct is None
-            else engine.fmt_pct(result.annualized_return_pct * 100)
+            else fmt_pct(result.annualized_return_pct * 100)
         ),
-        max_drawdown_pct=engine.fmt_pct(result.max_drawdown_pct),
-        sharpe=None if result.sharpe is None else engine.fmt_pct(result.sharpe),
-        win_rate_pct=(None if result.win_rate_pct is None else engine.fmt_pct(result.win_rate_pct)),
-        exposure_pct=engine.fmt_pct(result.exposure_pct),
+        max_drawdown_pct=fmt_pct(result.max_drawdown_pct),
+        sharpe=None if result.sharpe is None else fmt_pct(result.sharpe),
+        win_rate_pct=(None if result.win_rate_pct is None else fmt_pct(result.win_rate_pct)),
+        exposure_pct=fmt_pct(result.exposure_pct),
         trade_count=len(result.trades),
-        final_equity=engine.fmt_money(result.final_equity),
+        final_equity=fmt_money(result.final_equity),
     )
 
 
@@ -132,14 +133,14 @@ async def run_backtest(history_service, request: BacktestRequest) -> BacktestRes
             slow=params.slow,
             rsi_period=params.rsi_period if request.strategy == "rsi_reversal" else None,
             oversold=(
-                engine.fmt_pct(params.oversold) if request.strategy == "rsi_reversal" else None
+                fmt_pct(params.oversold) if request.strategy == "rsi_reversal" else None
             ),
             overbought=(
-                engine.fmt_pct(params.overbought) if request.strategy == "rsi_reversal" else None
+                fmt_pct(params.overbought) if request.strategy == "rsi_reversal" else None
             ),
             fee_rate=str(params.fee_rate),
             slippage_rate=str(params.slippage_rate),
-            initial_cash=engine.fmt_money(params.initial_cash),
+            initial_cash=fmt_money(params.initial_cash),
         ),
         metrics=metrics_dto(result),
         open_position=result.open_position,
@@ -147,15 +148,15 @@ async def run_backtest(history_service, request: BacktestRequest) -> BacktestRes
             BacktestTradeDTO(
                 entry_date=trade.entry_date,
                 exit_date=trade.exit_date,
-                entry_price=engine.fmt_money(trade.entry_price),
-                exit_price=engine.fmt_money(trade.exit_price),
-                return_pct=engine.fmt_pct(trade.return_pct),
+                entry_price=fmt_money(trade.entry_price),
+                exit_price=fmt_money(trade.exit_price),
+                return_pct=fmt_pct(trade.return_pct),
                 holding_bars=trade.holding_bars,
             )
             for trade in result.trades
         ],
         equity=[
-            BacktestEquityPoint(date=point_date, equity=engine.fmt_money(value))
+            BacktestEquityPoint(date=point_date, equity=fmt_money(value))
             for point_date, value in result.equity
         ],
         lookahead_guard=LOOKAHEAD_GUARD,

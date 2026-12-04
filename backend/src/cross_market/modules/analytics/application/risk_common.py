@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from cross_market.modules.analytics.application.schemas import Currency
 from cross_market.modules.analytics.domain import risk_contribution as engine
+from cross_market.modules.analytics.domain.formatting import fmt_pct
 from cross_market.modules.portfolio.application import consolidated
 
 ADJUSTMENT_LABELS = {"raw": "不复权", "qfq": "前复权", "hfq": "后复权"}
@@ -83,7 +84,7 @@ def weight_pct(value: Decimal | None, total: Decimal) -> str | None:
         return None
     with localcontext() as ctx:
         ctx.prec = 50
-        return engine.fmt_pct(value / total * Decimal(100))
+        return fmt_pct(value / total * Decimal(100))
 
 
 def short_error(exc: Exception) -> str:

@@ -18,6 +18,7 @@ from cross_market.modules.analytics.application.risk_stress_schemas import (
 )
 from cross_market.modules.analytics.application.schemas import Currency
 from cross_market.modules.analytics.domain import risk_stress as engine
+from cross_market.modules.analytics.domain.formatting import fmt_amount_2, fmt_pct
 
 ALWAYS_WARNINGS = (
     "历史模拟法：用当前权重回溯样本期日收益，假设样本期内权重不变，未做再平衡，"
@@ -46,7 +47,7 @@ def _empty(
             samples=0,
             min_required_samples=engine.MIN_SAMPLES,
         ),
-        confidence_pct=engine.fmt_pct(confidence_pct),
+        confidence_pct=fmt_pct(confidence_pct),
         coverage_weight_pct=inputs.coverage_pct,
         warnings=warnings or [],
     )
@@ -130,17 +131,17 @@ async def get_stress_test(
             to_date=result.to_date,
             min_required_samples=engine.MIN_SAMPLES,
         ),
-        confidence_pct=engine.fmt_pct(result.confidence_pct),
-        market_value=engine.fmt_money(market_value),
+        confidence_pct=fmt_pct(result.confidence_pct),
+        market_value=fmt_amount_2(market_value),
         coverage_weight_pct=inputs.coverage_pct,
         var=VarEstimate(
-            confidence_pct=engine.fmt_pct(result.confidence_pct),
-            var_return_pct=engine.fmt_pct(result.var_return_pct),
-            var_loss_amount=engine.fmt_money(var_loss),
-            cvar_return_pct=engine.fmt_pct(result.cvar_return_pct),
-            cvar_loss_amount=engine.fmt_money(cvar_loss),
+            confidence_pct=fmt_pct(result.confidence_pct),
+            var_return_pct=fmt_pct(result.var_return_pct),
+            var_loss_amount=fmt_amount_2(var_loss),
+            cvar_return_pct=fmt_pct(result.cvar_return_pct),
+            cvar_loss_amount=fmt_amount_2(cvar_loss),
             tail_days=result.tail_days,
-            worst_return_pct=engine.fmt_pct(result.worst_return_pct),
+            worst_return_pct=fmt_pct(result.worst_return_pct),
             worst_date=result.worst_date,
         ),
         scenarios=[
@@ -148,9 +149,9 @@ async def get_stress_test(
                 key=item.key,
                 label=item.label,
                 description=item.description,
-                shock_pct=engine.fmt_pct(item.shock_pct),
-                impact_amount=engine.fmt_money(item.amount),
-                impact_pct_of_market_value=engine.fmt_pct(item.pct_of_market_value),
+                shock_pct=fmt_pct(item.shock_pct),
+                impact_amount=fmt_amount_2(item.amount),
+                impact_pct_of_market_value=fmt_pct(item.pct_of_market_value),
             )
             for item in result.scenarios
         ],

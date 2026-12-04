@@ -20,24 +20,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal, localcontext
+from decimal import Decimal, localcontext
 
 TRADING_DAYS_PER_YEAR = 252
-PCT_Q = Decimal("0.01")
-RATIO_Q = Decimal("0.0001")
 MIN_SAMPLES = 30
 
 with localcontext() as _ctx:
     _ctx.prec = 50
     SQRT_TRADING_DAYS = Decimal(TRADING_DAYS_PER_YEAR).sqrt()
-
-
-def fmt_pct(value: Decimal) -> str:
-    return format(value.quantize(PCT_Q, rounding=ROUND_HALF_UP), "f")
-
-
-def fmt_ratio(value: Decimal) -> str:
-    return format(value.quantize(RATIO_Q, rounding=ROUND_HALF_UP), "f")
 
 
 @dataclass(frozen=True, slots=True)

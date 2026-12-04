@@ -26,6 +26,7 @@ from cross_market.modules.analytics.application.risk_contribution_schemas import
 )
 from cross_market.modules.analytics.application.schemas import Currency
 from cross_market.modules.analytics.domain import risk_contribution as engine
+from cross_market.modules.analytics.domain.formatting import fmt_pct, fmt_ratio
 
 ALWAYS_WARNINGS = (
     "收益率为各自原币口径，汇率波动风险未计入；跨币种持仓的协方差会因此偏低。",
@@ -179,12 +180,12 @@ async def get_risk_contribution(
             row(
                 by_symbol[holding.symbol],
                 included=True,
-                annualized_volatility_pct=engine.fmt_pct(holding.annualized_sigma_pct),
-                beta=None if holding.beta is None else engine.fmt_ratio(holding.beta),
+                annualized_volatility_pct=fmt_pct(holding.annualized_sigma_pct),
+                beta=None if holding.beta is None else fmt_ratio(holding.beta),
                 risk_contribution_pct=(
                     None
                     if holding.contribution_pct is None
-                    else engine.fmt_pct(holding.contribution_pct)
+                    else fmt_pct(holding.contribution_pct)
                 ),
                 samples=result.samples,
                 data_source=meta[holding.symbol][0],
@@ -212,12 +213,12 @@ async def get_risk_contribution(
             min_required_samples=engine.MIN_SAMPLES,
         ),
         portfolio=RiskContributionPortfolio(
-            annualized_volatility_pct=engine.fmt_pct(result.annualized_sigma_pct),
-            weighted_average_volatility_pct=engine.fmt_pct(result.weighted_average_sigma_pct),
+            annualized_volatility_pct=fmt_pct(result.annualized_sigma_pct),
+            weighted_average_volatility_pct=fmt_pct(result.weighted_average_sigma_pct),
             diversification_ratio=(
                 None
                 if result.diversification_ratio is None
-                else engine.fmt_ratio(result.diversification_ratio)
+                else fmt_ratio(result.diversification_ratio)
             ),
             coverage_weight_pct=coverage_pct,
             holdings_total=len(holdings),

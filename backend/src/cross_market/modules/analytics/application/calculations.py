@@ -11,9 +11,8 @@ from cross_market.modules.analytics.application.schemas import (
     PositionConcentrationItem,
     ReturnBreakdown,
 )
+from cross_market.modules.analytics.domain.formatting import MONEY_Q, fmt_money, fmt_pct
 
-MONEY_Q = Decimal("0.00000001")
-PCT_Q = Decimal("0.01")
 CONCENTRATION_THRESHOLD_PCT = Decimal("35.00")
 
 MARKET_LABELS = {
@@ -27,14 +26,6 @@ CURRENCY_LABELS = {
     "HKD": "港元 (HKD)",
     "USD": "美元 (USD)",
 }
-
-
-def fmt_money(value: Decimal) -> str:
-    return format(value.quantize(MONEY_Q, rounding=ROUND_HALF_UP), "f")
-
-
-def fmt_pct(value: Decimal) -> str:
-    return format(value.quantize(PCT_Q, rounding=ROUND_HALF_UP), "f")
 
 
 def market_of(symbol: str) -> str:

@@ -25,6 +25,7 @@ from cross_market.modules.analytics.application.backtest_grid_schemas import (
 )
 from cross_market.modules.analytics.domain import backtest as engine
 from cross_market.modules.analytics.domain import backtest_grid as grid
+from cross_market.modules.analytics.domain.formatting import fmt_pct
 from cross_market.shared.exceptions import AppError
 
 LOOKAHEAD_GUARD = backtest_service.LOOKAHEAD_GUARD
@@ -40,8 +41,8 @@ def _params_dto(params: engine.Params) -> GridParams:
     return GridParams(
         strategy=params.strategy,
         rsi_period=params.rsi_period,
-        oversold=engine.fmt_pct(params.oversold),
-        overbought=engine.fmt_pct(params.overbought),
+        oversold=fmt_pct(params.oversold),
+        overbought=fmt_pct(params.overbought),
     )
 
 
@@ -128,10 +129,10 @@ async def run_grid(history_service, request: BacktestGridRequest) -> BacktestGri
                 params=_params_dto(params),
                 in_sample=backtest_service.metrics_dto(in_result),
                 out_sample=backtest_service.metrics_dto(out_result),
-                return_decay_pct=engine.fmt_pct(
+                return_decay_pct=fmt_pct(
                     in_result.total_return_pct - out_result.total_return_pct
                 ),
-                out_sample_excess_pct=engine.fmt_pct(out_result.total_return_pct - benchmark_out),
+                out_sample_excess_pct=fmt_pct(out_result.total_return_pct - benchmark_out),
             )
         )
 
@@ -174,7 +175,7 @@ async def run_grid(history_service, request: BacktestGridRequest) -> BacktestGri
         from_date=bars[0].date,
         to_date=bars[-1].date,
         split=GridSplit(
-            ratio_pct=engine.fmt_pct(request.split_ratio * 100),
+            ratio_pct=fmt_pct(request.split_ratio * 100),
             in_sample_bars=split_index,
             out_sample_bars=out_bars,
             in_sample_from=bars[0].date,
@@ -191,8 +192,8 @@ async def run_grid(history_service, request: BacktestGridRequest) -> BacktestGri
             top_n=request.top_n,
         ),
         benchmark=GridBenchmark(
-            in_sample_return_pct=engine.fmt_pct(benchmark_in),
-            out_sample_return_pct=engine.fmt_pct(benchmark_out),
+            in_sample_return_pct=fmt_pct(benchmark_in),
+            out_sample_return_pct=fmt_pct(benchmark_out),
             note=BENCHMARK_NOTE,
         ),
         best=best,

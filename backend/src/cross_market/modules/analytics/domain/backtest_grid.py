@@ -22,6 +22,7 @@ from decimal import Decimal
 from typing import Literal
 
 from cross_market.modules.analytics.domain import backtest as engine
+from cross_market.modules.analytics.domain.formatting import fmt_pct
 
 RankBy = Literal["total_return", "sharpe", "calmar"]
 
@@ -146,23 +147,23 @@ def out_sample_verdict(
     if out_sample_return < 0:
         return (
             "negative",
-            f"样本内选出的最优参数在样本外为 {engine.fmt_pct(out_sample_return)}%（亏损），"
+            f"样本内选出的最优参数在样本外为 {fmt_pct(out_sample_return)}%（亏损），"
             "说明样本内排名没有延续，存在过拟合风险。",
         )
     if out_sample_return < benchmark_return:
         return (
             "weaker",
-            f"样本外收益 {engine.fmt_pct(out_sample_return)}% 低于同期买入持有 "
-            f"{engine.fmt_pct(benchmark_return)}%，择时未创造超额收益。",
+            f"样本外收益 {fmt_pct(out_sample_return)}% 低于同期买入持有 "
+            f"{fmt_pct(benchmark_return)}%，择时未创造超额收益。",
         )
     if out_sample_return < in_sample_return:
         return (
             "positive",
-            f"样本外收益 {engine.fmt_pct(out_sample_return)}% 为正且跑赢买入持有基准，"
-            f"但低于样本内 {engine.fmt_pct(in_sample_return)}%，衰减属正常范围，仍需更长样本确认。",
+            f"样本外收益 {fmt_pct(out_sample_return)}% 为正且跑赢买入持有基准，"
+            f"但低于样本内 {fmt_pct(in_sample_return)}%，衰减属正常范围，仍需更长样本确认。",
         )
     return (
         "positive",
-        f"样本外收益 {engine.fmt_pct(out_sample_return)}% 高于样本内 "
-        f"{engine.fmt_pct(in_sample_return)}%，单次切分不足以证明稳健，建议换切点复验。",
+        f"样本外收益 {fmt_pct(out_sample_return)}% 高于样本内 "
+        f"{fmt_pct(in_sample_return)}%，单次切分不足以证明稳健，建议换切点复验。",
     )
