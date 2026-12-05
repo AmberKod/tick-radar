@@ -43,7 +43,12 @@ def source_time_age(
 ) -> float | None:
     if timestamp is None:
         return None
-    if market not in {"CN", "HK"} and timezone_basis != "UTC_EXPLICIT":
+    # 非沪深港市场必须明确是 UTC 时间才能算龄；`SOURCE_DECLARED_DELAY` 是「接收时刻
+    # 减去源端已声明的固定延迟」得到的来源时间，与 UTC_EXPLICIT 同样可比较。
+    if market not in {"CN", "HK"} and timezone_basis not in {
+        "UTC_EXPLICIT",
+        "SOURCE_DECLARED_DELAY",
+    }:
         return None
     if (
         timestamp.tzinfo is None

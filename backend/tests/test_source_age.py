@@ -58,6 +58,17 @@ def test_source_age_uses_timezone_offsets_across_dst():
     assert source_time_age("CN", before, after) == 3600
 
 
+def test_declared_delay_basis_is_accepted_for_non_cn_hk_markets():
+    """美股原本只认 UTC_EXPLICIT；声明延迟得到的来源时间同样可比较，否则 15 分钟
+    延迟的报价会因为「算不出龄」而看起来和实时价一样新。"""
+    stamp = NOW - timedelta(seconds=900)
+    assert source_time_age("US", stamp, NOW, timezone_basis="SOURCE_DECLARED_DELAY") == 900
+    assert source_time_status(900) == "STALE"
+    # 其他未核验基准仍然算不出龄，不能被顺手放宽。
+    assert source_time_age("US", stamp, NOW, timezone_basis="MARKET_INFERRED") is None
+    assert source_time_age("US", stamp, NOW, timezone_basis="UNAVAILABLE") is None
+
+
 def present(quote, state="REGULAR_SESSION", checked_at=NOW):
     class Calendar:
         def get_status(self, exchange, checked):

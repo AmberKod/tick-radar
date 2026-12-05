@@ -40,6 +40,9 @@ x-backend: &backend
     # hq.sinajs.cn 的 TLS 握手（HTTP 返回 Application Control Violation），新浪与东方
     # 财富都不可达，而通达信可达。换到别的网络若通达信不通，把它改回 sina 即可。
     TR_QUOTE_FALLBACK_SOURCE: ${TR_QUOTE_FALLBACK_SOURCE:-tdx}
+    # 通达信美股固定延迟（秒）。实测 900（交易所对免费行情的 15 分钟规则），折算后
+    # 报价 age≈900 秒自动落 STALE，告警与归因不会把 15 分钟前的价格当实时价。
+    TR_TDX_US_DELAY_SECONDS: ${TR_TDX_US_DELAY_SECONDS:-900}
     # Finnhub 美股实时行情（仅 US:* 优先走 Finnhub REST + WS，留空自动回退腾讯→新浪）。
     TR_FINNHUB_API_KEY: ${TR_FINNHUB_API_KEY:-}
     TR_FINNHUB_WS_ENABLED: ${TR_FINNHUB_WS_ENABLED:-true}

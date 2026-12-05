@@ -281,6 +281,66 @@ async def test_service_keeps_sina_as_default_fallback():
     assert service.fallback_source.name == "sina_public"
 
 
+# --- 美股 15 分钟延迟：实测值必须参与时效判定 ---------------------------------
+
+
+def test_declared_delay_is_reported_only_where_it_was_measured():
+    """美股有实测值（900 秒）；A 股/港股未在开盘时段测过，返回 None 而不是 0。"""
+    source = TdxQuoteSource()
+    assert source.declared_delay_seconds("US") == 900
+    assert source.declared_delay_seconds("CN") is None
+    assert source.declared_delay_seconds("HK") is None
+    # 确认该源已改为实时行情时才允许关掉折算。
+    assert TdxQuoteSource(us_delay_seconds=0).declared_delay_seconds("US") is None
+
+
+async def test_us_fallback_shifts_source_time_by_the_measured_delay():
+    """降级到通达信后，美股来源时间必须是「接收时刻 − 900」，否则 15 分钟前的价格
+    会被当成实时价——接收时刻就是当前时刻，看起来和实时价一样新。"""
+    def handler(request):
+        if TENCENT_HOST in str(request.url):
+            return httpx.Response(503)
+        raise AssertionError("配置成通达信时不应再请求新浪")
+
+    fake = FakeClient(
+        [{"code": "AAPL", "name": "苹果", "close": 347.0, "pre_close": 346.0}]
+    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        service = tdx_service(client)
+        service.fallback_source = source_with(fake)
+        quote = (await service.get_quotes(["US:AAPL"])).quotes[0]
+    assert quote.source == "tdx" and quote.fallback_used is True
+    assert quote.provider_symbol == "74:AAPL"
+    assert quote.timestamp_timezone_basis == "SOURCE_DECLARED_DELAY"
+    assert quote.source_age_seconds == pytest.approx(900, abs=5)
+    assert quote.source_time_status == "STALE"
+    # 告警只接受 quality_status=UNKNOWN；15 分钟旧价必须是 STALE，否则会驱动告警。
+    # 美股推断不出交易所、market_state 恒为 UNKNOWN，所以这里不能靠市场状态判定。
+    assert quote.quality_status == "STALE"
+    # 说明必须点名「15 分钟延迟」，不能只说「时效未核验」——后者听起来像可能是实时的。
+    assert any("15 分钟延迟" in warning for warning in quote.warnings)
+
+
+async def test_cn_fallback_keeps_the_delay_undeclared():
+    """A 股延迟未实测，就不能顺手折算成「0 延迟」或伪造一个来源时间。"""
+    def handler(request):
+        if TENCENT_HOST in str(request.url):
+            return httpx.Response(503)
+        raise AssertionError("配置成通达信时不应再请求新浪")
+
+    fake = FakeClient(
+        [{"code": "600519", "name": "贵州茅台", "close": 12.345, "pre_close": 10.001}]
+    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        service = tdx_service(client)
+        service.fallback_source = source_with(fake)
+        quote = (await service.get_quotes(["CN:600519"])).quotes[0]
+    assert quote.timestamp_timezone_basis == "UNAVAILABLE"
+    assert quote.market_timestamp is None
+    assert quote.source_time_status == "UNKNOWN"
+    assert any("尚未实测" in warning for warning in quote.warnings)
+
+
 async def test_stale_quote_drops_the_tdx_fallback_warning():
     """呈现时按本轮标记重建降级说明，不能每呈现一次就多挂一句。"""
     service = tdx_service(httpx.AsyncClient())

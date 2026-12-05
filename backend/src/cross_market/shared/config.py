@@ -45,6 +45,13 @@ class Settings(BaseSettings):
     # 与东方财富都不可用，而通达信可达，因此部署侧显式改成 tdx。默认值保持 sina 是为了
     # 不让已有部署在无提示的情况下换源。
     quote_fallback_source: str = Field(default="sina", pattern=r"^(sina|tdx)$")
+    # 通达信美股报价的固定延迟（秒），实测值而非估计值：2026-12-05 用 20 秒采样把
+    # 通达信价格与腾讯历史价按不同滞后对齐，lag=900 时偏差中位 0.31bps、逐标的 0.00bps，
+    # 而 780/980 秒分别为 6.19/5.50bps——极小值很尖锐，且 900 秒正是交易所对免费行情
+    # 的 15 分钟延迟规则。该源不带源端时间戳，若不声明这个延迟，接收时刻就是当前时刻，
+    # 报价会被当成实时价；声明后 age≈900 秒自动落入 STALE，告警与归因不会误用。
+    # 设为 0 表示不做延迟折算，仅在确认该源已改为实时行情时使用。
+    tdx_us_delay_seconds: int = Field(default=900, ge=0, le=3600)
     # Finnhub 美股实时行情（仅覆盖 US:* 标的；留空时不启用，保持腾讯→新浪链路不变）。
     finnhub_api_key: SecretStr = SecretStr("")
     finnhub_ws_enabled: bool = True

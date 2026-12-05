@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from time import monotonic
 
 from cross_market.modules.market_calendar.application.schemas import Exchange
@@ -58,8 +58,34 @@ def _build_fallback_source(settings, client):
         return SinaSource(client)
     if name == "tdx":
         hosts = getattr(settings, "tdx_ex_hosts", "")
-        return TdxQuoteSource([part.strip() for part in hosts.split(",") if part.strip()])
+        return TdxQuoteSource(
+            [part.strip() for part in hosts.split(",") if part.strip()],
+            us_delay_seconds=getattr(settings, "tdx_us_delay_seconds", 900),
+        )
     raise ValueError(f"未知的备用源配置：{name}")
+
+
+def _apply_declared_delay(source, symbol: str, fields: dict, received_at: datetime) -> dict:
+    """把源端**已知**的固定延迟折算成来源时间，交给既有时效阈值判定。
+
+    通达信不带源端时间戳，美股又固定延迟 15 分钟。若不折算，`market_timestamp` 是
+    None、`source_time_age` 返回 None、`source_time_status` 记 UNKNOWN，报价看起来
+    和实时价一样新——这正是「不知道」被读成「零延迟」的典型路径。折算后 age≈900 秒
+    自动超过 180 秒阈值，落 STALE，告警与归因就不会拿它当实时价用。
+
+    只对**声明了延迟**的源生效；未声明的市场保持原样（None = 不知道，不是 0）。
+    """
+    declared = getattr(source, "declared_delay_seconds", None)
+    if declared is None:
+        return fields
+    delay = declared(symbol.partition(":")[0])
+    if not delay:
+        return fields
+    return {
+        **fields,
+        "market_timestamp": received_at - timedelta(seconds=delay),
+        "timestamp_timezone_basis": "SOURCE_DECLARED_DELAY",
+    }
 
 
 class QuoteService:
@@ -123,12 +149,19 @@ class QuoteService:
                     "主源未返回可用报价，已降级到新浪公开候选源；授权与实时时效仍未核验"
                 )
             elif quote.source == "tdx":
-                # 通达信报价没有源端时间戳，这一条必须说清楚，否则「降级成功」会被
-                # 读成「时效已验证」。
-                quote.warnings.append(
-                    "主源未返回可用报价，已降级到通达信源；该源不提供源端时间戳，"
-                    "时效只能按接收时间判断，授权仍未核验"
-                )
+                # 通达信不带源端时间戳，这一条必须说清楚，否则「降级成功」会被读成
+                # 「时效已验证」。美股已实测为 15 分钟延迟行情，必须点名，不能只说
+                # 「时效未核验」——那句话听起来像「可能是实时的」。
+                if quote.timestamp_timezone_basis == "SOURCE_DECLARED_DELAY":
+                    quote.warnings.append(
+                        "主源未返回可用报价，已降级到通达信源；该源美股报价为免费行情的 "
+                        "15 分钟延迟（实测 900 秒），已按延迟折算时效，不可用于实时告警"
+                    )
+                else:
+                    quote.warnings.append(
+                        "主源未返回可用报价，已降级到通达信源；该源不提供源端时间戳，"
+                        "A股/港股延迟尚未实测（需在开盘时段复核），授权仍未核验"
+                    )
             elif quote.source == "tencent_public" and quote.market == "US":
                 quote.warnings.append(
                     "Finnhub 美股主源暂不可用，已降级到腾讯公开源；授权与实时时效仍未核验"
@@ -175,6 +208,12 @@ class QuoteService:
             if quote.quality_status in {"INVALID", "UNAVAILABLE"}:
                 pass
             elif quote.error or quote.cache_age_seconds > 180:
+                quote.quality_status = "STALE"
+            elif quote.timestamp_timezone_basis == "SOURCE_DECLARED_DELAY":
+                # 源端已声明固定延迟（美股 15 分钟）：这不是「可能过期」，而是「按定义
+                # 过期」。不能等 market_state == REGULAR_SESSION 才降级——美股标的推断
+                # 不出交易所，market_state 恒为 UNKNOWN，等下去就永远不降级，而告警
+                # 恰好只接受 quality_status == UNKNOWN，等于让 15 分钟前的价格驱动告警。
                 quote.quality_status = "STALE"
             elif (
                 quote.market_state == "REGULAR_SESSION"
@@ -241,6 +280,7 @@ class QuoteService:
             fields = source.parse(symbol, records[key])
         except ValueError:
             return None
+        fields = _apply_declared_delay(source, symbol, fields, received_at)
         return source.name, fields, received_at, key
 
     @staticmethod
