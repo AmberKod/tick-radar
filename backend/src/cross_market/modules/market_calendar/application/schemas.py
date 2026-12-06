@@ -24,6 +24,11 @@ class Market(StrEnum):
 class CalendarState(StrEnum):
     REGULAR_SESSION = "REGULAR_SESSION"
     LUNCH_BREAK = "LUNCH_BREAK"
+    # 盘前/盘后只能由交易所时段探针给出：交易日历只建模常规时段，扩展时段一律落在
+    # OUTSIDE_REGULAR_SESSION 里，无法区分是盘前、盘后还是夜盘。这两种状态因此
+    # 带着 VENDOR_SESSION_PROBE 的依据，不和日历推出的状态混为一谈。
+    PRE_MARKET = "PRE_MARKET"
+    AFTER_HOURS = "AFTER_HOURS"
     OUTSIDE_REGULAR_SESSION = "OUTSIDE_REGULAR_SESSION"
     CLOSED = "CLOSED"
     UNKNOWN = "UNKNOWN"
@@ -33,7 +38,28 @@ class CalendarBasis(StrEnum):
     EXCHANGE_CALENDARS_REGULAR = "EXCHANGE_CALENDARS_REGULAR"
     CN_2026_REVIEWED_SHARED = "CN_2026_REVIEWED_SHARED"
     MANUAL_CLOSED = "MANUAL_CLOSED"
+    # 由数据供应商的时段接口给出，不是本地日历推算；探针不可用时不得退化成常规时段。
+    VENDOR_SESSION_PROBE = "VENDOR_SESSION_PROBE"
     UNAVAILABLE = "UNAVAILABLE"
+
+
+class SessionSnapshot(BaseModel):
+    """交易所级时段快照。
+
+    刻意不带 `exchange` 字段：供应商的时段接口是按交易所集团（US）给的，拆到
+    NYSE/NASDAQ/AMEX 只能靠猜。这里如实表达「美股全体普通股的时段」，而不是假装
+    知道某只票挂在哪个交易所。
+    """
+
+    market: Market
+    state: CalendarState
+    basis: CalendarBasis
+    reason: str
+    checked_at: AwareDatetime
+    expires_at: AwareDatetime
+    is_open: bool | None = None
+    raw_session: str | None = None
+    provider: str
 
 
 class MarketCalendarStatus(BaseModel):

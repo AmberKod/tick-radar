@@ -2525,7 +2525,7 @@ export interface components {
          * CalendarBasis
          * @enum {string}
          */
-        CalendarBasis: "EXCHANGE_CALENDARS_REGULAR" | "CN_2026_REVIEWED_SHARED" | "MANUAL_CLOSED" | "UNAVAILABLE";
+        CalendarBasis: "EXCHANGE_CALENDARS_REGULAR" | "CN_2026_REVIEWED_SHARED" | "MANUAL_CLOSED" | "VENDOR_SESSION_PROBE" | "UNAVAILABLE";
         /** CalendarSessionResponse */
         CalendarSessionResponse: {
             exchange: components["schemas"]["Exchange"];
@@ -2588,7 +2588,7 @@ export interface components {
          * CalendarState
          * @enum {string}
          */
-        CalendarState: "REGULAR_SESSION" | "LUNCH_BREAK" | "OUTSIDE_REGULAR_SESSION" | "CLOSED" | "UNKNOWN";
+        CalendarState: "REGULAR_SESSION" | "LUNCH_BREAK" | "PRE_MARKET" | "AFTER_HOURS" | "OUTSIDE_REGULAR_SESSION" | "CLOSED" | "UNKNOWN";
         /** CapabilitiesResponse */
         CapabilitiesResponse: {
             /**
@@ -5343,7 +5343,7 @@ export interface components {
              * @default UNKNOWN
              * @enum {string}
              */
-            market_state: "REGULAR_SESSION" | "LUNCH_BREAK" | "OUTSIDE_REGULAR_SESSION" | "CLOSED" | "UNKNOWN";
+            market_state: "REGULAR_SESSION" | "LUNCH_BREAK" | "PRE_MARKET" | "AFTER_HOURS" | "OUTSIDE_REGULAR_SESSION" | "CLOSED" | "UNKNOWN";
             /**
              * Market State Reason
              * @default 交易日历尚未接入

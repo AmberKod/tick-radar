@@ -2,6 +2,7 @@ import asyncio
 import logging
 import signal
 from contextlib import AsyncExitStack
+from functools import partial
 
 import httpx
 from redis.asyncio import Redis
@@ -12,6 +13,10 @@ from cross_market.apps.worker.runtime import WorkerRuntime
 from cross_market.apps.worker.task_registry import registered_tasks
 from cross_market.modules.exchange_quotes.application.service import ExchangeQuoteService
 from cross_market.modules.market_calendar.application.service import CalendarService
+from cross_market.modules.market_calendar.application.us_session import UsSessionService
+from cross_market.modules.market_calendar.infrastructure.finnhub_session import (
+    fetch_us_market_status,
+)
 from cross_market.shared.config import Settings
 from cross_market.shared.database import create_engine
 from cross_market.shared.logging import configure_logging
@@ -115,6 +120,16 @@ async def run() -> int:
                 proxy=exchange_proxy or None,
             )
         )
+        # 美股时段探针：只在 Finnhub 可用时启用；不可用时日历照旧，状态回到 UNKNOWN。
+        us_session = UsSessionService(
+            partial(
+                fetch_us_market_status,
+                finnhub_client,
+                settings.finnhub_api_key.get_secret_value(),
+            )
+            if finnhub_client is not None
+            else None
+        )
         history_service = HistoryService(client, settings)
         indicator_service = IndicatorService(history_service)
         minute_history_service = MinuteHistoryService(
@@ -135,6 +150,7 @@ async def run() -> int:
                 settings=settings,
                 calendar=calendar,
                 finnhub_client=finnhub_client,
+                us_session=us_session,
             ),
             exchange_list_targets=list_exchange_targets,
             exchange_quote_service=ExchangeQuoteService(

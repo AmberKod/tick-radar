@@ -61,6 +61,8 @@ const marketCards = computed(() => {
   const label = (state?: string) => ({
     REGULAR_SESSION: '交易中',
     LUNCH_BREAK: '午休',
+    PRE_MARKET: '盘前',
+    AFTER_HOURS: '盘后',
     OUTSIDE_REGULAR_SESSION: '常规外',
     MARKET_CLOSED: '休市',
     UNKNOWN: '未知',

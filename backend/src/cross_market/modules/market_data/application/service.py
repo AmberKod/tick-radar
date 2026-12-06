@@ -3,7 +3,11 @@ import logging
 from datetime import UTC, datetime, timedelta
 from time import monotonic
 
-from cross_market.modules.market_calendar.application.schemas import Exchange
+from cross_market.modules.market_calendar.application.schemas import (
+    CalendarState,
+    Exchange,
+    SessionSnapshot,
+)
 from cross_market.modules.market_calendar.application.service import CalendarService
 from cross_market.modules.market_data.application.capabilities import build_capabilities
 from cross_market.modules.market_data.application.capabilities_schemas import (
@@ -98,6 +102,7 @@ class QuoteService:
         *,
         finnhub_client=None,
         circuit_breaker: SourceCircuitBreaker | None = None,
+        us_session=None,
     ):
         # 沪深/港股主源为腾讯；备用源按配置取新浪或通达信（两者实现同一份源契约，
         # 但可达性随网络出口而变，见 settings.quote_fallback_source 的说明）。
@@ -111,6 +116,9 @@ class QuoteService:
         )
         self.circuit_breaker = circuit_breaker or SourceCircuitBreaker()
         self.calendar = calendar
+        # 美股交易所身份推不出来，日历给不出状态；由交易所时段探针补位。
+        # 未配置时为 None，行为与接入前完全一致（UNKNOWN）。
+        self.us_session = us_session
         self.cache = RedisQuoteCache(redis)
         self.settings = settings
         self._lock = asyncio.Lock()
@@ -137,7 +145,21 @@ class QuoteService:
             raise ValueError("缓存证券标识不匹配")
         return quote
 
-    def present(self, quote: QuoteDTO, checked_at: datetime) -> QuoteDTO:
+    async def _us_session_snapshot(self) -> SessionSnapshot | None:
+        """取一次美股时段快照；探针异常绝不能影响报价本身。"""
+        if self.us_session is None:
+            return None
+        try:
+            return await self.us_session.status()
+        except Exception:  # noqa: BLE001 - 时段标签是附加信息，失败退回 UNKNOWN 即可
+            return None
+
+    def present(
+        self,
+        quote: QuoteDTO,
+        checked_at: datetime,
+        us_session: SessionSnapshot | None = None,
+    ) -> QuoteDTO:
         quote = quote.model_copy(deep=True)
         # 降级说明按本轮标记动态生成，避免旧价降级为 STALE 后仍带着误导性的 warning。
         # 先清掉上一轮留下的同类说明：缓存里的 DTO 可能已经带过一条，直接 append 会
@@ -193,6 +215,14 @@ class QuoteService:
                 quote.market_status = "UNKNOWN"
         else:
             quote.market_status = "UNKNOWN"
+        if quote.market_state == "UNKNOWN" and us_session is not None and quote.market == "US":
+            # 只有日历什么都没给出时才用探针补位：日历能判的市场不该被供应商时段覆盖。
+            # 依据如实标成 VENDOR_SESSION_PROBE，与本地日历推算的状态区分开。
+            quote.market_state = us_session.state.value
+            quote.market_state_reason = us_session.reason
+            quote.market_state_basis = us_session.basis.value
+            if us_session.state == CalendarState.CLOSED:
+                quote.market_status = "MARKET_CLOSED"
         if quote.source_time_status != "UNKNOWN":
             quote.warnings.append("供应商来源时间语义未核验，不等同于网络延迟或实时报价授权")
             if quote.timestamp_timezone_basis == "MARKET_INFERRED":
@@ -237,6 +267,8 @@ class QuoteService:
             )
         async with asyncio.timeout(3):
             payloads = await self.cache.read_many(symbols)
+        # 时段快照一轮只取一次：它是交易所级的，与标的数量无关。
+        us_session = await self._us_session_snapshot()
         result = []
         for symbol, payload in zip(symbols, payloads, strict=True):
             try:
@@ -253,7 +285,7 @@ class QuoteService:
             ):
                 quote = None
             quote = quote or self.empty(symbol, "CACHE_PENDING", "等待后台采集报价")
-            result.append(self.present(quote, checked_at))
+            result.append(self.present(quote, checked_at, us_session))
         return QuotesResponse(quotes=result, checked_at=checked_at)
 
     def _due(self, quote: QuoteDTO | None, refresh: bool) -> bool:
@@ -619,12 +651,13 @@ class QuoteService:
             finally:
                 self._lock.release()
         checked_at = datetime.now(UTC)
+        us_session = await self._us_session_snapshot()
         result = []
         for symbol in symbols:
             quote = quotes[symbol]
             if quote is None:
                 quote = self.empty(symbol, "REFRESH_THROTTLED", "刷新正在进行，请稍后重试")
-            quote = self.present(quote, checked_at)
+            quote = self.present(quote, checked_at, us_session)
             if cache_failed:
                 quote.warnings.append("缓存不可用，本次查询使用进程内降级缓存")
             result.append(quote)
@@ -666,9 +699,20 @@ class QuoteService:
         )
         now = received_at or datetime.now(UTC)
         base = old.model_copy(deep=True) if old is not None else self.empty(symbol, "", "")
+        # WS 逐笔在盘前/盘后同样会推送，时段标签必须跟着更新：否则一笔盘前成交
+        # 会顶着上一轮的「常规交易」标签进缓存，被当成盘中价。
+        us_session = await self._us_session_snapshot()
+        state_fields = {}
+        if us_session is not None:
+            state_fields = {
+                "market_state": us_session.state.value,
+                "market_state_reason": us_session.reason,
+                "market_state_basis": us_session.basis.value,
+            }
         quote = base.model_copy(
             update={
                 **fields,
+                **state_fields,
                 "source": "finnhub_ws",
                 "provider_symbol": ticker,
                 "fallback_used": False,

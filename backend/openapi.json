@@ -12740,6 +12740,7 @@
           "EXCHANGE_CALENDARS_REGULAR",
           "CN_2026_REVIEWED_SHARED",
           "MANUAL_CLOSED",
+          "VENDOR_SESSION_PROBE",
           "UNAVAILABLE"
         ],
         "title": "CalendarBasis"
@@ -12911,6 +12912,8 @@
         "enum": [
           "REGULAR_SESSION",
           "LUNCH_BREAK",
+          "PRE_MARKET",
+          "AFTER_HOURS",
           "OUTSIDE_REGULAR_SESSION",
           "CLOSED",
           "UNKNOWN"
@@ -19761,6 +19764,8 @@
             "enum": [
               "REGULAR_SESSION",
               "LUNCH_BREAK",
+              "PRE_MARKET",
+              "AFTER_HOURS",
               "OUTSIDE_REGULAR_SESSION",
               "CLOSED",
               "UNKNOWN"

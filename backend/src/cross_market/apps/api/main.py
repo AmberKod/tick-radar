@@ -1,4 +1,5 @@
 from contextlib import AsyncExitStack, asynccontextmanager
+from functools import partial
 
 import httpx
 from fastapi import FastAPI
@@ -15,6 +16,10 @@ from cross_market.modules.exchange_quotes.application.service import ExchangeQuo
 from cross_market.modules.indicators.application.minute import MinuteIndicatorService
 from cross_market.modules.indicators.application.service import IndicatorService
 from cross_market.modules.market_calendar.application.service import CalendarService
+from cross_market.modules.market_calendar.application.us_session import UsSessionService
+from cross_market.modules.market_calendar.infrastructure.finnhub_session import (
+    fetch_us_market_status,
+)
 from cross_market.modules.market_data.application.history import HistoryService
 from cross_market.modules.market_data.application.minute import MinuteHistoryService
 from cross_market.modules.market_data.application.service import QuoteService
@@ -89,12 +94,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                             proxy=finnhub_proxy or None,
                         )
                     )
+                # 美股时段探针：只在 Finnhub 可用时启用；不可用时日历照旧，状态回到 UNKNOWN。
+                us_session = UsSessionService(
+                    partial(
+                        fetch_us_market_status,
+                        finnhub_client,
+                        settings.finnhub_api_key.get_secret_value(),
+                    )
+                    if finnhub_client is not None
+                    else None
+                )
                 app.state.quote_service = QuoteService(
                     client,
                     redis,
                     settings,
                     calendar=calendar,
                     finnhub_client=finnhub_client,
+                    us_session=us_session,
                 )
                 app.state.quote_stream = QuoteStreamService(
                     app.state.quote_service, RedisQuoteEvents(redis)

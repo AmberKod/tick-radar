@@ -41,6 +41,8 @@ class QuoteDTO(BaseModel):
     market_state: Literal[
         "REGULAR_SESSION",
         "LUNCH_BREAK",
+        "PRE_MARKET",
+        "AFTER_HOURS",
         "OUTSIDE_REGULAR_SESSION",
         "CLOSED",
         "UNKNOWN",
