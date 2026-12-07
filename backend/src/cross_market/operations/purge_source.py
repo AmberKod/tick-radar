@@ -10,15 +10,19 @@ Finnhub 条款要求「All data must be deleted should your subscription to that
 - 只操作清单内的表，清单外的表结构性不可能被碰到；
 - 每条清单项都写明「用哪个表达式识别来源」，识别不出来的表不进清单，只报数不删；
 - 默认只统计（dry-run），`--apply` 才真的执行；
-- Redis 一律 SCAN + DEL，**禁止 FLUSHDB**——那会连 `lock:worker` 与健康状态一起清掉，
-  等于为了合规制造一次故障。
+- Redis 只清 `market:quote:*` 行情快照键，SCAN + DEL；保留 `market:refresh:*` 租约与
+  `market:upstream:*` 预算计数，避免并发采集绕过互斥或供应商限流被重置；绝不 FLUSHDB。
+- 删除后逐表复核；只要仍有一条匹配记录就抛错、以非零状态退出，不返回成功。
 
 已知边界（写在这里而不是留给使用者猜）：
-- Redis 键名不带来源（`market:quote:<symbol>`），所以按源清除时只能按前缀整体清。
-  这些键 TTL 3600 秒，几秒内会被重新采集填回，代价可忽略。
-- `t_asset_observation_snapshot` / `t_tail_session` / `t_indicator_profile_revision`
-  存的是价格派生结果但**不带来源标识**，无法按源区分。要清它们必须整体删除用户历史，
-  故只在 `--inventory` 里报数，需显式 `--purge-derived` 才会动手，且默认不删。
+- Redis 行情键名不带来源（`market:quote:<symbol>`），所以按源清除时只能整体清理行情快照前缀。
+  租约与调用预算不是行情数据，不清；缓存 TTL 3600 秒，后台可能马上重新采集填回。
+- `t_asset_observation_snapshot` / `t_tail_session` 无来源标识，默认只报数；
+  显式 `--purge-derived` 才会整体删除这两张表，不能把该选项视为完整合规清除。
+- 预警投递箱、站内通知、规则状态等仍可能持有价格派生值，本工具尚未清理它们；
+  投递箱被投递记录和站内通知通过外键引用，不能整表盲删。
+- 本工具不停止 API、worker 或独立采样器。订阅终止时应先停止目标源采集，
+  否则刚删掉的行情可能立刻被重新写入；磁盘采样证据及备份也需单独评估。
 - `t_security.source` 是证券**主数据**来源（如 `TENCENT_LOOKUP`），不是行情序列；
   删掉它会破坏自选与持仓的外键，故只报数、永不删除。
 """
@@ -37,8 +41,10 @@ from dataclasses import dataclass
 # 语句里的源名来自参数，若不限制字符集，`--source "x' OR 1=1 --"` 就是一条全表删除。
 SOURCE_PATTERN = re.compile(r"[a-z][a-z0-9_]{0,63}")
 
-# 行情缓存前缀。键名不含来源，故只能整体清；三者都是短 TTL 或瞬时计数。
-REDIS_PATTERNS = ("market:quote:*", "market:refresh:*", "market:upstream:*")
+# 行情快照键没有来源字段，按源清除时只能清整个行情快照前缀。
+# 不清 market:refresh:*（短租约，清它会让并发采集绕过互斥）或 market:upstream:*
+# （调用预算/限流计数，不是行情数据，清它会破坏同分钟预算）。
+REDIS_PATTERNS = ("market:quote:*",)
 
 # 只删「名字恰好等于源名，或以 `源名_` 开头」的记录。
 # 用 REGEXP 而不是 LIKE：`_` 在 LIKE 里是单字符通配符，`finnhub_%` 会误伤 `finnhubX...`，
@@ -56,10 +62,15 @@ class DbTarget:
     # 叶子表：没有别的表通过外键引用它，整表删除不会撞约束。
     # 非叶子表即使带价格也不许整体删——删它会把引用方一起弄成孤儿行。
     leaf: bool = False
+    # 通知副本通过 event_id/outbox_id 回溯事件来源，不要求额外的来源列。
+    scope: str = ""
 
 
 # 允许清单。加表必须同时说清「怎么认出来源」，认不出的表不许进这里。
 DB_TARGETS: tuple[DbTarget, ...] = (
+    DbTarget("t_alert_delivery", "目标源事件的全部渠道投递记录", "", scope="delivery"),
+    DbTarget("t_notification_inbox", "目标源事件的站内通知副本", "", scope="inbox"),
+    DbTarget("t_alert_outbox", "目标源事件的全部渠道投递箱", "", scope="outbox"),
     DbTarget(
         "t_strategy_observation",
         "策略观察台账（回测结论，带 data_source 列）",
@@ -76,7 +87,6 @@ DB_TARGETS: tuple[DbTarget, ...] = (
 ADVISORY_TARGETS: tuple[DbTarget, ...] = (
     DbTarget("t_asset_observation_snapshot", "组合估值快照（含价格，无来源列）", "", leaf=True),
     DbTarget("t_tail_session", "A 股尾盘工作流（含价格，无来源列）", "", leaf=True),
-    DbTarget("t_alert_outbox", "预警投递载荷（含触发值，被 t_alert_log 引用，不可整表删）", ""),
     DbTarget("t_security", "证券主数据（source 为主数据来源，非行情）", "source"),
 )
 
@@ -106,22 +116,51 @@ def validate_source(source: str) -> str:
 
 def source_match(expression: str, source: str) -> str:
     """精确匹配 + 族名匹配（`finnhub` 命中 `finnhub` 与 `finnhub_rest`）。"""
+    source = validate_source(source)
     family = _FAMILY.format(source=source)
     return f"({expression} = '{source}' OR {expression} REGEXP '{family}')"
 
 
+def target_where(target: DbTarget, source: str) -> str:
+    if not target.scope:
+        return source_match(target.expression, source)
+    event_source = source_match("JSON_UNQUOTE(JSON_EXTRACT(quote, '$.source'))", source)
+    events = f"SELECT id FROM t_alert_log WHERE {event_source}"
+    outboxes = f"SELECT id FROM t_alert_outbox WHERE event_id IN ({events})"
+    if target.scope == "delivery":
+        return f"outbox_id IN ({outboxes})"
+    if target.scope == "inbox":
+        return f"(event_id IN ({events}) OR outbox_id IN ({outboxes}))"
+    if target.scope == "outbox":
+        return f"event_id IN ({events})"
+    raise PurgeError("未知的通知关联范围")
+
+
 def count_sql(target: DbTarget, source: str) -> str:
-    return (
-        f"SELECT COUNT(*) FROM {target.table} "
-        f"WHERE {source_match(target.expression, source)}"
-    )
+    return f"SELECT COUNT(*) FROM {target.table} WHERE {target_where(target, source)}"
 
 
 def delete_sql(target: DbTarget, source: str) -> str:
-    return (
-        f"DELETE FROM {target.table} "
-        f"WHERE {source_match(target.expression, source)}"
-    )
+    return f"DELETE FROM {target.table} WHERE {target_where(target, source)}"
+
+
+def transaction_sql(steps: list[tuple[str, str]]) -> str:
+    """单连接单事务：每步删除后先断言计数为零，再删除其父级。
+
+    MySQL 8.4 的 CHECK 约束充当失败断言；mysql 不带 --force，SQL 错误会退出，
+    断开连接回滚未提交事务。临时表只存在于本次会话，不改业务表结构。
+    必须先停止采集与投递；本工具不承担与运行中 worker 并发写入的协调。
+    """
+    statements = [
+        "CREATE TEMPORARY TABLE purge_assert_zero "
+        "(remaining BIGINT NOT NULL CHECK (remaining = 0))",
+        "START TRANSACTION",
+    ]
+    for deletion, verification in steps:
+        statements.extend([deletion, f"INSERT INTO purge_assert_zero {verification}"])
+    statements.extend(["COMMIT", "DROP TABLE purge_assert_zero"])
+    return ";\n".join(statements) + ";"
+
 
 
 def total_sql(target: DbTarget) -> str:
@@ -177,6 +216,10 @@ class DockerRunner:
         script = 'MYSQL_PWD=$MYSQL_PASSWORD exec mysql -u$MYSQL_USER -D "$MYSQL_DATABASE" -N -B'
         output = self._run(["exec", "-i", self._mysql, "sh", "-c", script], stdin=statement)
         return [line.split("\t") for line in output.splitlines() if line]
+
+    def transaction(self, steps: list[tuple[str, str]]) -> None:
+        # 一次 docker exec 只建立一条 mysql 连接；不能逐条 self.sql()，否则事务形同虚设。
+        self.sql(transaction_sql(steps))
 
     def redis_eval(self, script: str, pattern: str) -> int:
         if self._redis is None:
@@ -249,6 +292,22 @@ def plan(runner, source: str, *, purge_derived: bool = False) -> dict:
         "db": db,
         "derived": derived,
         "redis_patterns": list(REDIS_PATTERNS),
+        "unlinked_notifications": {
+            "t_alert_outbox": _count(
+                runner,
+                "SELECT COUNT(*) FROM t_alert_outbox WHERE NOT EXISTS "
+                "(SELECT 1 FROM t_alert_log WHERE t_alert_log.id = t_alert_outbox.event_id)",
+            ),
+            "t_notification_inbox": _count(
+                runner,
+                "SELECT COUNT(*) FROM t_notification_inbox WHERE NOT EXISTS "
+                "(SELECT 1 FROM t_alert_log "
+                "WHERE t_alert_log.id = t_notification_inbox.event_id) AND NOT EXISTS "
+                "(SELECT 1 FROM t_alert_outbox JOIN t_alert_log "
+                "ON t_alert_log.id = t_alert_outbox.event_id "
+                "WHERE t_alert_outbox.id = t_notification_inbox.outbox_id)",
+            ),
+        },
         "applied": False,
     }
 
@@ -256,18 +315,35 @@ def plan(runner, source: str, *, purge_derived: bool = False) -> dict:
 def apply(runner, source: str, *, purge_derived: bool = False) -> dict:
     """执行阶段：先删库再清缓存，最后复核为 0。"""
     result = plan(runner, source, purge_derived=purge_derived)
-    for item in result["db"]:
-        if item["rows"]:
-            runner.sql(item["sql"])
-    for item in result["derived"]:
-        runner.sql(f"DELETE FROM {item['table']}")
-    result["redis_removed"] = {
-        pattern: runner.redis_eval(REDIS_SCRIPT, pattern) for pattern in REDIS_PATTERNS
-    }
+    unlinked = {table: count for table, count in result["unlinked_notifications"].items() if count}
+    if unlinked:
+        raise PurgeError(f"发现无法按源归属的孤立通知记录，拒绝清理：{unlinked}")
+    # 按外键顺序清理通知子表，再清源事件。即使预览是 0 行也执行带 WHERE 的删除，
+    # 避免把旧的预览计数当作执行阶段的事实。每步在事务内复核，再删其父级。
+    steps = [(delete_sql(target, source), count_sql(target, source)) for target in DB_TARGETS]
+    steps.extend(
+        (f"DELETE FROM {item['table']}", f"SELECT COUNT(*) FROM {item['table']}")
+        for item in result["derived"]
+    )
+    runner.transaction(steps)
+    try:
+        result["redis_removed"] = {
+            pattern: runner.redis_eval(REDIS_SCRIPT, pattern) for pattern in REDIS_PATTERNS
+        }
+    except PurgeError:
+        message = "数据库事务已提交，但 Redis 清理失败；整体清理未完成，可停采后重试"
+        raise PurgeError(message) from None
     # 复核：删完必须为 0。不为 0 说明条件写错或有并发写入，不能报「已完成」。
     result["remaining"] = {
         target.table: _count(runner, count_sql(target, source)) for target in DB_TARGETS
     }
+    for item in result["derived"]:
+        result["remaining"][item["table"]] = _count(
+            runner, f"SELECT COUNT(*) FROM {item['table']}"
+        )
+    failed = {table: count for table, count in result["remaining"].items() if count}
+    if failed:
+        raise PurgeError(f"清除后仍有匹配记录：{failed}")
     result["applied"] = True
     return result
 
@@ -287,6 +363,8 @@ def _print_human(result: dict) -> None:
     print(f"源 = {result['source']}，{mode}")
     for item in result["db"]:
         print(f"  {item['table']:<32} {item['rows']:>8} 行  {item['label']}")
+    for table, count in result["unlinked_notifications"].items():
+        print(f"  {table + ' 未关联':<32} {count:>8} 行  有孤立通知时拒绝执行")
     for item in result["derived"]:
         print(f"  {item['table']:<32} {item['rows']:>8} 行  （派生数据，整体删除）")
     if result["applied"]:
