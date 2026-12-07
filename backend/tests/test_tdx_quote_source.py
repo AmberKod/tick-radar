@@ -5,12 +5,14 @@
 
 from datetime import UTC, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 
 import fakeredis.aioredis
 import httpx
 import pandas as pd
 import pytest
 
+from cross_market.modules.alerts.application.evaluation import sample_for
 from cross_market.modules.market_data.application.ports import ProviderFailure
 from cross_market.modules.market_data.application.service import QuoteService
 from cross_market.modules.market_data.domain.quotes import (
@@ -381,9 +383,44 @@ async def test_hk_fallback_is_stale_because_hk_has_no_realtime_path():
     assert quote.timestamp_timezone_basis == "SOURCE_DECLARED_DELAY"
     assert quote.source_age_seconds == pytest.approx(900, abs=5)
     assert quote.source_time_status == "STALE"
+    # 这一条才是预警门禁真正读取的字段：source_time_status 只是「源端有多旧」，
+    # 决定能不能驱动预警的是 quality_status。只断言前者会漏掉「标注已成立、门禁没生效」
+    # 这种最危险的偏差。
+    assert quote.quality_status == "STALE"
     assert any("15 分钟延迟" in warning for warning in quote.warnings)
     # 必须点明只能看、不能当实时用，不能只说「时效未核验」。
     assert any("延迟行情监视" in warning for warning in quote.warnings)
+
+
+async def test_hk_downgraded_quote_can_never_drive_an_alert():
+    """港股「只作延迟监视、不接实时预警」的完整闭环，离线跑通、无需盘中注入故障。
+
+    链路：腾讯失败 → 通达信降级 → 声明延迟折算来源时间 → 质量降 STALE →
+    `sample_for` 拒绝。任何一环松动，15 分钟前的港股价格都会重新变成可驱动预警。
+    """
+    def handler(request):
+        if TENCENT_HOST in str(request.url):
+            return httpx.Response(503)
+        raise AssertionError("配置成通达信时不应再请求新浪")
+
+    fake = FakeClient(
+        [{"code": "00700", "name": "腾讯控股", "close": 340.2, "pre_close": 334.4}]
+    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        service = tdx_service(client)
+        service.fallback_source = source_with(fake)
+        quote = (await service.get_quotes(["HK:00700"])).quotes[0]
+    assert quote.quality_status == "STALE"
+    security = SimpleNamespace(
+        status="ACTIVE", symbol="HK:00700", market="HK", currency="HKD", exchange="HKEX"
+    )
+    # 三条规则类型都要被拦：价格穿越、日涨跌幅、持仓盈亏共用同一道门禁。
+    for rule_type in ("PRICE_CROSS_UP", "DAY_CHANGE_ABOVE", "POSITION_PNL_ABOVE"):
+        sample, reason = sample_for(
+            quote, security, rule_type, datetime.now(UTC), (Decimal("100"), Decimal("30000"))
+        )
+        assert sample is None, rule_type
+        assert "过期" in reason
 
 
 async def test_stale_quote_drops_the_tdx_fallback_warning():
