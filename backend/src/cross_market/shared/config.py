@@ -52,6 +52,15 @@ class Settings(BaseSettings):
     # 报价会被当成实时价；声明后 age≈900 秒自动落入 STALE，告警与归因不会误用。
     # 设为 0 表示不做延迟折算，仅在确认该源已改为实时行情时使用。
     tdx_us_delay_seconds: int = Field(default=900, ge=0, le=3600)
+    # 通达信港股报价的固定延迟（秒），2026-12-07 开盘时段用滞后对齐扫描实测：三个标的
+    # 的最佳滞后都是 0 秒，而腾讯自身源龄 P50 为 906.75 秒，故通达信港股 ≈ 907 秒，
+    # 与腾讯同慢——中国香港在现有免费源里没有实时路径，只能作延迟行情监视。
+    # 若不声明，降级到通达信后港股会被当成实时价，这正是 No-Go 最怕的情形。
+    tdx_hk_delay_seconds: int = Field(default=900, ge=0, le=3600)
+    # 通达信沪深报价的固定延迟（秒），同日实测：最佳滞后 0 秒、中位偏差 0.0 bps、价格
+    # 变动 184–259 次，相对腾讯 4.59 秒的源龄，绝对源龄约 4.6 秒，即沪深是实时的。
+    # 按 5 秒声明，折算后仍远低于 180 秒阈值。设为 0 表示不声明（age 记 UNKNOWN）。
+    tdx_cn_delay_seconds: int = Field(default=5, ge=0, le=3600)
     # Finnhub 美股实时行情（仅覆盖 US:* 标的；留空时不启用，保持腾讯→新浪链路不变）。
     finnhub_api_key: SecretStr = SecretStr("")
     finnhub_ws_enabled: bool = True

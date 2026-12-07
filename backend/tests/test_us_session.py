@@ -51,10 +51,13 @@ def test_known_session_values_map(raw, expected):
 
 
 def test_unknown_session_value_is_not_treated_as_regular():
-    """供应商给出没见过的值时，宁可 UNKNOWN，也不能当成常规时段。"""
-    state, reason, raw = interpret({"session": "overnight", "isOpen": True})
+    """供应商给出没见过的值时，宁可 UNKNOWN，也不能当成常规时段。
+
+    注意别拿 `overnight` 当例子——2026-12-07 实测确认它是真值，已单独建模。
+    """
+    state, reason, raw = interpret({"session": "trading-halt", "isOpen": True})
     assert state is CalendarState.UNKNOWN
-    assert raw == "overnight"
+    assert raw == "trading-halt"
     assert "未识别" in reason
 
 
@@ -277,3 +280,29 @@ def test_closed_probe_marks_market_closed():
     presented = quote_service().present(quote("US", "US:AAPL"), NOW, snapshot(CalendarState.CLOSED))
     assert presented.market_state == "CLOSED"
     assert presented.market_status == "MARKET_CLOSED"
+
+
+def test_overnight_session_is_reported_but_not_tradeable():
+    """供应商在收盘后到次日盘前返回 `overnight`：标签是真的，数据是假的。
+
+    实测 2026-12-07：`isOpen=false` 且 `/quote` 的 `t` 仍停在上一交易日收盘。
+    所以状态要如实显示夜盘，但可交易性必须按休市处理，并说明当前价是收盘价——
+    只给一个「夜盘」标签配一条陈旧价，比显示 UNKNOWN 更误导。
+    """
+    presented = quote_service().present(
+        quote("US", "US:AAPL"), NOW, snapshot(CalendarState.OVERNIGHT_SESSION)
+    )
+    assert presented.market_state == "OVERNIGHT_SESSION"
+    assert presented.market_status == "MARKET_CLOSED"
+    assert any("夜盘时段" in warning for warning in presented.warnings)
+    assert any("上一交易日收盘价" in warning for warning in presented.warnings)
+
+
+def test_overnight_is_recognised_by_the_interpreted_provider_value():
+    """`overnight` 是实测见过的值，不该再落进「未识别」。"""
+    from cross_market.modules.market_calendar.application.us_session import interpret
+
+    state, reason, raw = interpret({"exchange": "US", "isOpen": False, "session": "overnight"})
+    assert state is CalendarState.OVERNIGHT_SESSION
+    assert raw == "overnight"
+    assert "overnight" in reason

@@ -43,6 +43,13 @@ x-backend: &backend
     # 通达信美股固定延迟（秒）。实测 900（交易所对免费行情的 15 分钟规则），折算后
     # 报价 age≈900 秒自动落 STALE，告警与归因不会把 15 分钟前的价格当实时价。
     TR_TDX_US_DELAY_SECONDS: ${TR_TDX_US_DELAY_SECONDS:-900}
+    # 通达信港股延迟（秒）。2026-12-07 开盘实测约 907 秒，与腾讯同慢——中国香港在现有
+    # 免费源里没有实时路径，只能作延迟行情监视。声明后降级报价 age≈900 秒落 STALE，
+    # 不会被当成实时价。
+    TR_TDX_HK_DELAY_SECONDS: ${TR_TDX_HK_DELAY_SECONDS:-900}
+    # 通达信沪深延迟（秒）。同日实测约 4.6 秒（最佳滞后 0、中位偏差 0.0 bps），是实时的。
+    # 按 5 秒声明，折算后远低于 180 秒阈值，正常判为 RECENT。
+    TR_TDX_CN_DELAY_SECONDS: ${TR_TDX_CN_DELAY_SECONDS:-5}
     # Finnhub 美股实时行情（仅 US:* 优先走 Finnhub REST + WS，留空自动回退腾讯→新浪）。
     TR_FINNHUB_API_KEY: ${TR_FINNHUB_API_KEY:-}
     TR_FINNHUB_WS_ENABLED: ${TR_FINNHUB_WS_ENABLED:-true}

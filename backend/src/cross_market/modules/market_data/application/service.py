@@ -65,6 +65,8 @@ def _build_fallback_source(settings, client):
         return TdxQuoteSource(
             [part.strip() for part in hosts.split(",") if part.strip()],
             us_delay_seconds=getattr(settings, "tdx_us_delay_seconds", 900),
+            hk_delay_seconds=getattr(settings, "tdx_hk_delay_seconds", 900),
+            cn_delay_seconds=getattr(settings, "tdx_cn_delay_seconds", 5),
         )
     raise ValueError(f"未知的备用源配置：{name}")
 
@@ -72,10 +74,11 @@ def _build_fallback_source(settings, client):
 def _apply_declared_delay(source, symbol: str, fields: dict, received_at: datetime) -> dict:
     """把源端**已知**的固定延迟折算成来源时间，交给既有时效阈值判定。
 
-    通达信不带源端时间戳，美股又固定延迟 15 分钟。若不折算，`market_timestamp` 是
-    None、`source_time_age` 返回 None、`source_time_status` 记 UNKNOWN，报价看起来
-    和实时价一样新——这正是「不知道」被读成「零延迟」的典型路径。折算后 age≈900 秒
-    自动超过 180 秒阈值，落 STALE，告警与归因就不会拿它当实时价用。
+    通达信不带源端时间戳，而它的延迟是分市场的：美股与港股各约 15 分钟，沪深约 5 秒。
+    若不折算，`market_timestamp` 是 None、`source_time_age` 返回 None、
+    `source_time_status` 记 UNKNOWN，报价看起来和实时价一样新——这正是「不知道」被读成
+    「零延迟」的典型路径。折算后美股/港股 age≈900 秒自动超过 180 秒阈值，落 STALE，
+    告警与归因就不会拿它当实时价用；沪深折算后约 5 秒，正常判为新鲜。
 
     只对**声明了延迟**的源生效；未声明的市场保持原样（None = 不知道，不是 0）。
     """
@@ -90,6 +93,17 @@ def _apply_declared_delay(source, symbol: str, fields: dict, received_at: dateti
         "market_timestamp": received_at - timedelta(seconds=delay),
         "timestamp_timezone_basis": "SOURCE_DECLARED_DELAY",
     }
+
+
+# 通达信降级说明的文案表。三个市场的延迟都是 2026-12-07 开盘时段实测值（见
+# tdx_quote.declared_delay_seconds）：美股与港股约 15 分钟，沪深约 5 秒。
+# 必须分开写，因为「15 分钟延迟」与「5 秒」对用户意味着完全不同的用法——
+# 前者只能看，后者能实时用；用同一句话覆盖两者，等于把可用的和不可用的混为一谈。
+_TDX_DELAY_NOTE = {
+    "US": ("美股报价为免费行情的 15 分钟延迟（实测 900 秒）", "不可用于实时告警"),
+    "HK": ("港股报价为约 15 分钟延迟（实测约 907 秒，与腾讯同慢）", "只能作延迟行情监视"),
+    "CN": ("沪深报价的实测链路延迟约 5 秒", "可作实时使用，但授权仍未核验"),
+}
 
 
 class QuoteService:
@@ -172,17 +186,22 @@ class QuoteService:
                 )
             elif quote.source == "tdx":
                 # 通达信不带源端时间戳，这一条必须说清楚，否则「降级成功」会被读成
-                # 「时效已验证」。美股已实测为 15 分钟延迟行情，必须点名，不能只说
-                # 「时效未核验」——那句话听起来像「可能是实时的」。
+                # 「时效已验证」。三个市场的延迟都是 2026-12-07 的实测值，必须点名
+                # 具体市场与秒数——只说「时效未核验」听起来像「可能是实时的」。
+                # 文案按市场分开写，因为 15 分钟和 5 秒对用户意味着完全不同的用法：
+                # 前者只能看，后者能实时用。
                 if quote.timestamp_timezone_basis == "SOURCE_DECLARED_DELAY":
+                    note, usage = _TDX_DELAY_NOTE.get(
+                        quote.market, ("延迟已按实测值折算", "授权仍未核验")
+                    )
                     quote.warnings.append(
-                        "主源未返回可用报价，已降级到通达信源；该源美股报价为免费行情的 "
-                        "15 分钟延迟（实测 900 秒），已按延迟折算时效，不可用于实时告警"
+                        f"主源未返回可用报价，已降级到通达信源；该源{note}，"
+                        f"已按延迟折算时效，{usage}"
                     )
                 else:
                     quote.warnings.append(
                         "主源未返回可用报价，已降级到通达信源；该源不提供源端时间戳，"
-                        "A股/港股延迟尚未实测（需在开盘时段复核），授权仍未核验"
+                        "时效只能按接收时间判断，授权仍未核验"
                     )
             elif quote.source == "tencent_public" and quote.market == "US":
                 quote.warnings.append(
@@ -221,8 +240,16 @@ class QuoteService:
             quote.market_state = us_session.state.value
             quote.market_state_reason = us_session.reason
             quote.market_state_basis = us_session.basis.value
-            if us_session.state == CalendarState.CLOSED:
+            if us_session.state in {CalendarState.CLOSED, CalendarState.OVERNIGHT_SESSION}:
+                # 夜盘与休市对「这条报价能不能用」是同一件事：供应商的 isOpen=false，
+                # 报价的源端时间仍停在上一交易日收盘。若只改状态不改可交易性，界面会
+                # 出现一个「夜盘」标签配一条陈旧价，反而比 UNKNOWN 更误导。
                 quote.market_status = "MARKET_CLOSED"
+            if us_session.state == CalendarState.OVERNIGHT_SESSION:
+                quote.warnings.append(
+                    "供应商报告处于夜盘时段，但该时段不提供报价（isOpen=false），"
+                    "当前价为上一交易日收盘价，不可用于实时判断"
+                )
         if quote.source_time_status != "UNKNOWN":
             quote.warnings.append("供应商来源时间语义未核验，不等同于网络延迟或实时报价授权")
             if quote.timestamp_timezone_basis == "MARKET_INFERRED":

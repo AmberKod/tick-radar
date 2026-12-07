@@ -63,6 +63,7 @@ const marketCards = computed(() => {
     LUNCH_BREAK: '午休',
     PRE_MARKET: '盘前',
     AFTER_HOURS: '盘后',
+    OVERNIGHT_SESSION: '夜盘',
     OUTSIDE_REGULAR_SESSION: '常规外',
     MARKET_CLOSED: '休市',
     UNKNOWN: '未知',

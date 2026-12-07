@@ -43,6 +43,7 @@ class QuoteDTO(BaseModel):
         "LUNCH_BREAK",
         "PRE_MARKET",
         "AFTER_HOURS",
+        "OVERNIGHT_SESSION",
         "OUTSIDE_REGULAR_SESSION",
         "CLOSED",
         "UNKNOWN",

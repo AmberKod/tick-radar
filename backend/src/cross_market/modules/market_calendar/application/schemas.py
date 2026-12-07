@@ -29,6 +29,11 @@ class CalendarState(StrEnum):
     # 带着 VENDOR_SESSION_PROBE 的依据，不和日历推出的状态混为一谈。
     PRE_MARKET = "PRE_MARKET"
     AFTER_HOURS = "AFTER_HOURS"
+    # 夜盘：2026-12-07 实测 Finnhub 会返回 `session="overnight"`，同时 `isOpen=false`
+    # 且 `/quote` 的 `t` 仍停在上一交易日收盘——**时段标签存在，行情数据不存在**。
+    # 单独建模而不是并进 CLOSED，是因为「现在处于夜盘窗口」和「今天不是交易日」是两件
+    # 事；但它的可交易性与休市相同，服务层同样按不可用处理。
+    OVERNIGHT_SESSION = "OVERNIGHT_SESSION"
     OUTSIDE_REGULAR_SESSION = "OUTSIDE_REGULAR_SESSION"
     CLOSED = "CLOSED"
     UNKNOWN = "UNKNOWN"

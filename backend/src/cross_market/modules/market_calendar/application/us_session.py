@@ -34,6 +34,10 @@ SESSION_STATES = {
     "premarket": CalendarState.PRE_MARKET,
     "post-market": CalendarState.AFTER_HOURS,
     "postmarket": CalendarState.AFTER_HOURS,
+    # 2026-12-07 实测值：供应商在美股收盘后到次日盘前之间返回 `overnight`，同时
+    # `isOpen=false`、`/quote` 的 `t` 停在上一交易日收盘。时段标签是真的，行情数据
+    # 是假的，所以单独给它一个状态，而不是就近塞进 CLOSED 或 AFTER_HOURS。
+    "overnight": CalendarState.OVERNIGHT_SESSION,
 }
 
 

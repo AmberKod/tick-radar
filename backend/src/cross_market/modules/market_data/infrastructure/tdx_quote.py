@@ -15,11 +15,14 @@ TLS 握手被直接丢弃、HTTP 返回 `Application Control Violation` 拦截�
 - **不带源端时间戳**：报价字段里没有时间列。`parse_tdx_quote` 因此把
   `source_time_raw` / `market_timestamp` 记为 None、时区基准记 `UNAVAILABLE`，
   绝不拿接收时刻冒充来源时刻。
-- **美股固定延迟 900 秒**（实测，非估计）：交易所对免费行情的 15 分钟规则。该源不带
-  时间戳，若只按缓存接收时间判新鲜度，接收时刻就是当前时刻，15 分钟前的价格会被当成
-  实时价。因此 `declared_delay_seconds("US")` 返回 900，由服务层把来源时间折算为
-  「接收时刻 − 900」，交给既有 180 秒阈值判定——报价自动落 `STALE`，告警与归因不会
-  误用。A 股/港股延迟**未实测**，返回 None 而不是 0。
+- **延迟按市场分别声明**（2026-12-07 开盘时段实测，见 `tdx_lag_scan.py` 与进度表
+  V2.74）：美股 900 秒、港股 900 秒、沪深 5 秒。该源不带时间戳，若只按缓存接收时间判
+  新鲜度，接收时刻就是当前时刻，15 分钟前的价格会被当成实时价。因此
+  `declared_delay_seconds` 按市场返回实测值，由服务层把来源时间折算为
+  「接收时刻 − 延迟」，交给既有 180 秒阈值判定——美股与港股自动落 `STALE`，告警与
+  归因不会误用；沪深折算后约 5 秒，正常判为新鲜。
+  **未实测的市场返回 None 而不是 0**：None 是「不知道」，0 是「确认无延迟」，两者
+  在时效判定上是相反的含义。
 - **float32**：协议返回单精度浮点（205.02 会取成 205.02000427246094），统一量化到
   0.0001 再定点输出，禁止 `normalize()` 直接输出科学计数法。
 - **代码映射**：CN 按代码首位分沪(1)/深(0)；北交所未验证，`tdx_symbol_key` 直接返回
@@ -78,14 +81,20 @@ class TdxQuoteSource:
         *,
         timeout: float = 10.0,
         us_delay_seconds: int | None = 900,
+        hk_delay_seconds: int | None = 900,
+        cn_delay_seconds: int | None = 5,
     ):
         # ex_hosts 只用于港美（7727）；CN 走标准市场 7709，主机列表来自协议自带配置。
         # 两个端口的主机不能混用——拿 7727 的地址去连 7709 会直接握手失败。
         self.ex_hosts = ex_hosts or []
         self.timeout = timeout
-        # 美股固定延迟：实测 900 秒（见 Settings.tdx_us_delay_seconds 的注释）。
+        # 三个市场的延迟都是 2026-12-07 开盘时段实测值（滞后对齐扫描，各约 300 轮）：
+        # 美股 900 秒是交易所对免费行情的 15 分钟规则；港股同样约 907 秒，与腾讯同慢，
+        # 说明中国香港在现有免费源里没有实时路径；沪深约 4.6 秒，按 5 秒声明。
         # None / 0 表示不声明，此时报价不会带来源时间，age 也就无从计算。
         self.us_delay_seconds = us_delay_seconds
+        self.hk_delay_seconds = hk_delay_seconds
+        self.cn_delay_seconds = cn_delay_seconds
         self._clients: dict[str, object] = {}
         self._lock = threading.Lock()
 
@@ -98,12 +107,22 @@ class TdxQuoteSource:
     def declared_delay_seconds(self, market: str) -> int | None:
         """源端已知的固定延迟；未实测的市场返回 None，不猜 0。
 
-        只有美股是实测值（900 秒，交易所对免费行情的 15 分钟规则）。A 股与港股的
-        延迟**尚未在开盘时段实测**，返回 None 表示「不知道」，而不是「没有延迟」。
+        2026-12-07 开盘时段用滞后对齐扫描实测（各约 300 轮、网格 ±1200 秒步长 20 秒）：
+        - 美股 900 秒：交易所对免费行情的 15 分钟规则。
+        - 港股约 907 秒：与腾讯同慢，中国香港在现有免费源里没有实时路径，只能作延迟
+          行情监视。声明 900 让它自动落 STALE，避免被当成实时价。
+        - 沪深约 4.6 秒：相对腾讯自身 4.59 秒的源龄，对齐滞后为 0 且中位偏差 0.0 bps，
+          即通达信沪深是实时的。按 5 秒声明，折算后仍远低于 180 秒阈值。
+
+        返回 None 表示「不知道」，与 0（确认无延迟）是相反的含义——不要为了「看起来
+        新鲜」而把未实测的市场声明成 0。
         """
-        if market == "US" and self.us_delay_seconds:
-            return self.us_delay_seconds
-        return None
+        declared = {
+            "US": self.us_delay_seconds,
+            "HK": self.hk_delay_seconds,
+            "CN": self.cn_delay_seconds,
+        }
+        return declared.get(market) or None
 
     def _connect(self, kind: str):
         """按市场类别建连并缓存；失败不缓存，下一次调用重试。"""

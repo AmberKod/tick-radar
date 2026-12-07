@@ -263,10 +263,11 @@ async def test_service_uses_tdx_as_configured_fallback():
     assert quote.price == "12.345" and quote.error is None
     # provider_symbol 必须是供应商代码，不能拿统一 symbol 冒充。
     assert quote.provider_symbol == "1:600519"
-    # 没有源端时间戳就必须说出来，不能让「降级成功」被读成「时效已验证」。
-    assert any("不提供源端时间戳" in warning for warning in quote.warnings)
-    assert quote.timestamp_timezone_basis == "UNAVAILABLE"
-    assert quote.source_time_status == "UNKNOWN"
+    # 沪深延迟已实测（约 4.6 秒），说明里要点名这个秒数，不能让「降级成功」
+    # 被读成「时效已验证」，也不能让它停在「不知道」。
+    assert any("5 秒" in warning for warning in quote.warnings)
+    assert quote.timestamp_timezone_basis == "SOURCE_DECLARED_DELAY"
+    assert quote.source_time_status == "RECENT"
 
 
 async def test_service_rejects_unknown_fallback_source():
@@ -284,14 +285,25 @@ async def test_service_keeps_sina_as_default_fallback():
 # --- 美股 15 分钟延迟：实测值必须参与时效判定 ---------------------------------
 
 
-def test_declared_delay_is_reported_only_where_it_was_measured():
-    """美股有实测值（900 秒）；A 股/港股未在开盘时段测过，返回 None 而不是 0。"""
+def test_declared_delay_reports_the_measured_value_per_market():
+    """三个市场的延迟都是 2026-12-07 开盘时段实测值，不再有「未测」的市场。
+
+    港股是最要紧的一条：它与腾讯同为约 907 秒，若返回 None，降级到通达信后港股会被
+    当成实时价——那正是 No-Go 最怕的情形。
+    """
     source = TdxQuoteSource()
     assert source.declared_delay_seconds("US") == 900
-    assert source.declared_delay_seconds("CN") is None
-    assert source.declared_delay_seconds("HK") is None
+    assert source.declared_delay_seconds("HK") == 900
+    assert source.declared_delay_seconds("CN") == 5
     # 确认该源已改为实时行情时才允许关掉折算。
     assert TdxQuoteSource(us_delay_seconds=0).declared_delay_seconds("US") is None
+    assert TdxQuoteSource(hk_delay_seconds=0).declared_delay_seconds("HK") is None
+
+
+def test_unmeasured_market_still_returns_none():
+    """None 是「不知道」，0 是「确认无延迟」，两者在时效判定上含义相反。"""
+    source = TdxQuoteSource()
+    assert source.declared_delay_seconds("CX") is None
 
 
 async def test_us_fallback_shifts_source_time_by_the_measured_delay():
@@ -321,8 +333,12 @@ async def test_us_fallback_shifts_source_time_by_the_measured_delay():
     assert any("15 分钟延迟" in warning for warning in quote.warnings)
 
 
-async def test_cn_fallback_keeps_the_delay_undeclared():
-    """A 股延迟未实测，就不能顺手折算成「0 延迟」或伪造一个来源时间。"""
+async def test_cn_fallback_declares_the_measured_five_seconds():
+    """沪深实测约 4.6 秒，按 5 秒声明。
+
+    既不声明也不折算，age 会停在 UNKNOWN——那是把「实时」降级成「不知道」，
+    同样不能用；声明 5 秒才如实反映它是可实时使用的。
+    """
     def handler(request):
         if TENCENT_HOST in str(request.url):
             return httpx.Response(503)
@@ -335,10 +351,39 @@ async def test_cn_fallback_keeps_the_delay_undeclared():
         service = tdx_service(client)
         service.fallback_source = source_with(fake)
         quote = (await service.get_quotes(["CN:600519"])).quotes[0]
-    assert quote.timestamp_timezone_basis == "UNAVAILABLE"
-    assert quote.market_timestamp is None
-    assert quote.source_time_status == "UNKNOWN"
-    assert any("尚未实测" in warning for warning in quote.warnings)
+    assert quote.timestamp_timezone_basis == "SOURCE_DECLARED_DELAY"
+    assert quote.source_age_seconds == pytest.approx(5, abs=5)
+    assert quote.source_time_status == "RECENT"
+    assert any("5 秒" in warning for warning in quote.warnings)
+    # 5 秒是能实时用的，说明里不该出现「不可用于实时告警」这种反向结论。
+    assert not any("不可用于实时告警" in warning for warning in quote.warnings)
+
+
+async def test_hk_fallback_is_stale_because_hk_has_no_realtime_path():
+    """港股实测约 907 秒、与腾讯同慢：降级到通达信必须落 STALE。
+
+    这是「中国香港只能作延迟行情监视」这条结论在代码里的落点。若不声明延迟，
+    接收时刻就是当前时刻，15 分钟前的价格会被当成实时价——正是 No-Go 最怕的情形。
+    """
+    def handler(request):
+        if TENCENT_HOST in str(request.url):
+            return httpx.Response(503)
+        raise AssertionError("配置成通达信时不应再请求新浪")
+
+    fake = FakeClient(
+        [{"code": "00700", "name": "腾讯控股", "close": 340.2, "pre_close": 334.4}]
+    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        service = tdx_service(client)
+        service.fallback_source = source_with(fake)
+        quote = (await service.get_quotes(["HK:00700"])).quotes[0]
+    assert quote.source == "tdx" and quote.fallback_used is True
+    assert quote.timestamp_timezone_basis == "SOURCE_DECLARED_DELAY"
+    assert quote.source_age_seconds == pytest.approx(900, abs=5)
+    assert quote.source_time_status == "STALE"
+    assert any("15 分钟延迟" in warning for warning in quote.warnings)
+    # 必须点明只能看、不能当实时用，不能只说「时效未核验」。
+    assert any("延迟行情监视" in warning for warning in quote.warnings)
 
 
 async def test_stale_quote_drops_the_tdx_fallback_warning():

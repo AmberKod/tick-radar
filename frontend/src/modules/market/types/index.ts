@@ -22,6 +22,7 @@ export const marketStateLabels: Record<MarketState, string> = {
   LUNCH_BREAK: '午间休市',
   PRE_MARKET: '盘前',
   AFTER_HOURS: '盘后',
+  OVERNIGHT_SESSION: '夜盘',
   OUTSIDE_REGULAR_SESSION: '常规时段外',
   CLOSED: '休市',
   UNKNOWN: '日历未知',
