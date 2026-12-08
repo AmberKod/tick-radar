@@ -120,8 +120,12 @@ def _drawdown_flag(drawdown) -> RiskFlag:
     if (
         drawdown.max_drawdown_pct is None
         or getattr(drawdown, "recovery_status", None) == "DATA_GAP"
+        or getattr(drawdown, "excluded_intervals", 0) > 0
     ):
-        if getattr(drawdown, "recovery_status", None) == "DATA_GAP":
+        if (
+            getattr(drawdown, "recovery_status", None) == "DATA_GAP"
+            or getattr(drawdown, "excluded_intervals", 0) > 0
+        ):
             observed = (
                 f"可用连续区间观察到最大回撤 {drawdown.max_drawdown_pct}%，"
                 if drawdown.max_drawdown_pct is not None

@@ -143,6 +143,24 @@ def test_drawdown_gap_never_claims_a_normal_or_complete_risk_flag():
     assert flag.metrics["max_drawdown_pct"] == "20.00"
 
 
+def test_drawdown_no_drawdown_keeps_gap_visible_as_unavailable():
+    flags = build_risk_flags(
+        None,
+        SimpleNamespace(
+            max_drawdown_pct="0.00",
+            complete_snapshot_count=3,
+            recovery_status="DATA_GAP",
+            excluded_intervals=1,
+        ),
+        RiskCoverage(total_positions=0, priced_positions=0, missing_price=0, stale_price=0),
+        None,
+        None,
+    )
+    flag = {item.key: item for item in flags}["drawdown"]
+    assert flag.status == "unavailable"
+    assert "覆盖缺口" in flag.detail
+
+
 def test_price_quality_alerts_on_missing_price():
     coverage = RiskCoverage(total_positions=3, priced_positions=2, missing_price=1, stale_price=0)
     flags = build_risk_flags(

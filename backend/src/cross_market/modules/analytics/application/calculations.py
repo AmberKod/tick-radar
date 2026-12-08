@@ -264,11 +264,19 @@ def compute_drawdown(points: list[NavTrendPoint]) -> DrawdownSummary:
             if index > 0 and valid_point:
                 prior = points[index - 1]
                 try:
+                    prior_nav = (
+                        Decimal(prior.net_asset_value)
+                        if prior.net_asset_value is not None
+                        else None
+                    )
                     no_external_flow = (
                         point.external_flow_count == 0
                         and point.external_net_flow is not None
                         and Decimal(point.external_net_flow).is_finite()
                         and Decimal(point.external_net_flow) == 0
+                        and prior_nav is not None
+                        and prior_nav.is_finite()
+                        and prior_nav > 0
                     )
                 except (DecimalException, TypeError, ValueError):
                     no_external_flow = False
@@ -308,26 +316,14 @@ def compute_drawdown(points: list[NavTrendPoint]) -> DrawdownSummary:
                     excluded_intervals += 1
                 continue
 
-            if not segment:
-                # The preceding point may be valid but was itself a rejected link.
-                segment = [
-                    DrawdownPoint(
-                        snapshot_id=prior.snapshot_id,
-                        generated_at=prior.generated_at,
-                        segment_id=prior.snapshot_id,
-                        net_asset_value=fmt_money(Decimal(prior.net_asset_value)),
-                        normalized_nav="1.00000000",
-                        high_water_mark="1.00000000",
-                        drawdown_pct="0.00",
-                    )
-                ]
-            previous_nav = Decimal(prior.net_asset_value)
-            with localcontext() as calc_ctx:
-                calc_ctx.prec = 80
-                factor = nav / previous_nav
-                normalized = Decimal(segment[-1].normalized_nav) * factor
-            high_water = max(Decimal(segment[-1].high_water_mark), normalized)
-            drawdown_pct = (high_water - normalized) / high_water * Decimal(100)
+            # With no external flows, the chained return telescopes to NAV / segment origin.
+            # Use raw NAV for peaks/recovery to avoid rounding a recovered peak below itself.
+            origin_nav = Decimal(segment[0].net_asset_value)
+            normalized = nav / origin_nav
+            peak_nav_so_far = max(Decimal(item.net_asset_value) for item in segment)
+            peak_nav_so_far = max(peak_nav_so_far, nav)
+            high_water = peak_nav_so_far / origin_nav
+            drawdown_pct = (peak_nav_so_far - nav) / peak_nav_so_far * Decimal(100)
             segment.append(
                 DrawdownPoint(
                     snapshot_id=point.snapshot_id,
@@ -368,12 +364,16 @@ def compute_drawdown(points: list[NavTrendPoint]) -> DrawdownSummary:
         max_group = next(
             group for group in analyzable_segments if group[0].segment_id == max_point.segment_id
         )
-        high_water = Decimal(max_point.high_water_mark)
+        high_water = max(
+            Decimal(point.net_asset_value)
+            for point in max_group
+            if point.generated_at <= max_point.generated_at
+        )
         peaks = [
             point
             for point in max_group
             if point.generated_at <= max_point.generated_at
-            and Decimal(point.normalized_nav) == high_water
+            and Decimal(point.net_asset_value) == high_water
         ]
         peak_point = peaks[-1] if peaks else max_group[0]
         recovery_point = next(
@@ -381,7 +381,7 @@ def compute_drawdown(points: list[NavTrendPoint]) -> DrawdownSummary:
                 point
                 for point in max_group
                 if point.generated_at > max_point.generated_at
-                and Decimal(point.normalized_nav) >= high_water
+                and Decimal(point.net_asset_value) >= high_water
             ),
             None,
         )

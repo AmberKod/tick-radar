@@ -283,10 +283,10 @@ def test_compute_drawdown_breaks_on_external_flows_and_incomplete_snapshots():
             complete=True,
             net_asset_value="170",
             known_net_asset_value="170",
-            interval_pnl="0",
-            external_net_flow="50",
+            interval_pnl="50",
+            external_net_flow="0",
             previous_snapshot_id="s2",
-            external_flow_count=1,
+            external_flow_count=2,
             comparison_status="COMPARABLE",
         ),
         NavTrendPoint(
@@ -327,6 +327,36 @@ def test_compute_drawdown_breaks_on_external_flows_and_incomplete_snapshots():
     assert dd.recovery_status == "DATA_GAP"
     assert dd.current_drawdown_pct is None
     assert dd.excluded_intervals >= 2
+
+
+def test_compute_drawdown_zero_nav_breaks_segment_without_division_error():
+    t0 = datetime(2026, 11, 20, 10, 0, tzinfo=UTC)
+    dd = compute_drawdown(
+        [
+            NavTrendPoint(
+                snapshot_id="zero",
+                generated_at=t0,
+                complete=True,
+                net_asset_value="0",
+                known_net_asset_value="0",
+                comparison_status="FIRST_SNAPSHOT",
+            ),
+            NavTrendPoint(
+                snapshot_id="positive",
+                generated_at=t0 + timedelta(days=1),
+                complete=True,
+                net_asset_value="100",
+                known_net_asset_value="100",
+                interval_pnl="100",
+                external_net_flow="0",
+                previous_snapshot_id="zero",
+                comparison_status="COMPARABLE",
+            ),
+        ]
+    )
+    assert dd.max_drawdown_pct is None
+    assert dd.recovery_status == "DATA_GAP"
+    assert dd.excluded_intervals == 1
 
 
 @pytest.fixture
