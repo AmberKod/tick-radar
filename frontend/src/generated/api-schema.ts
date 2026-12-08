@@ -2930,6 +2930,26 @@ export interface components {
              */
             note: string;
         };
+        /** DrawdownPoint */
+        DrawdownPoint: {
+            /** Snapshot Id */
+            snapshot_id: string;
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Segment Id */
+            segment_id: string;
+            /** Net Asset Value */
+            net_asset_value: string;
+            /** Normalized Nav */
+            normalized_nav: string;
+            /** High Water Mark */
+            high_water_mark: string;
+            /** Drawdown Pct */
+            drawdown_pct: string;
+        };
         /** DrawdownSummary */
         DrawdownSummary: {
             /** Snapshot Count */
@@ -2957,6 +2977,30 @@ export interface components {
              * @default 0
              */
             comparable_intervals: number;
+            /** Current Drawdown Pct */
+            current_drawdown_pct?: string | null;
+            /**
+             * Recovery Status
+             * @default INSUFFICIENT
+             * @enum {string}
+             */
+            recovery_status: "RECOVERED" | "UNDERWATER" | "INSUFFICIENT" | "DATA_GAP" | "NO_DRAWDOWN";
+            /** Recovery Days */
+            recovery_days?: number | null;
+            /**
+             * Included Snapshots
+             * @default 0
+             */
+            included_snapshots: number;
+            /**
+             * Excluded Intervals
+             * @default 0
+             */
+            excluded_intervals: number;
+            /** Recovery At */
+            recovery_at?: string | null;
+            /** Points */
+            points?: components["schemas"]["DrawdownPoint"][];
         };
         /** ErrorResponse */
         ErrorResponse: {
@@ -4078,6 +4122,20 @@ export interface components {
             known_net_asset_value: string;
             /** Interval Pnl */
             interval_pnl?: string | null;
+            /** External Net Flow */
+            external_net_flow?: string | null;
+            /** Previous Snapshot Id */
+            previous_snapshot_id?: string | null;
+            /**
+             * External Flow Count
+             * @default 0
+             */
+            external_flow_count: number;
+            /**
+             * Comparison Status
+             * @default UNKNOWN
+             */
+            comparison_status: string;
         };
         /** NotificationChannel */
         NotificationChannel: {
@@ -6185,6 +6243,15 @@ export interface components {
             comparison_status: string;
             /** Interval Pnl */
             interval_pnl: string | null;
+            /** External Net Flow */
+            external_net_flow?: string | null;
+            /** Previous Snapshot Id */
+            previous_snapshot_id?: string | null;
+            /**
+             * External Flow Count
+             * @default 0
+             */
+            external_flow_count: number;
         };
         /** SnapshotPage */
         SnapshotPage: {

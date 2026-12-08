@@ -171,21 +171,33 @@ describe('P0 工作台主视图与正式页面', () => {
         },
       ],
       nav_trend: [
-        { snapshot_id: 'sn1', generated_at: '2026-11-26T10:00:00Z', complete: true, net_asset_value: '98000.00000000', known_net_asset_value: '98000.00000000', interval_pnl: null },
-        { snapshot_id: 'sn2', generated_at: '2026-11-27T10:00:00Z', complete: true, net_asset_value: '100000.00000000', known_net_asset_value: '100000.00000000', interval_pnl: '2000.00000000' },
+        { snapshot_id: 'sn1', generated_at: '2026-11-25T10:00:00Z', complete: true, net_asset_value: '100000.00000000', known_net_asset_value: '100000.00000000', interval_pnl: null, external_net_flow: null, previous_snapshot_id: null, external_flow_count: 0, comparison_status: 'FIRST_SNAPSHOT' },
+        { snapshot_id: 'sn2', generated_at: '2026-11-26T10:00:00Z', complete: true, net_asset_value: '120000.00000000', known_net_asset_value: '120000.00000000', interval_pnl: '20000.00000000', external_net_flow: '0.00000000', previous_snapshot_id: 'sn1', external_flow_count: 0, comparison_status: 'COMPARABLE' },
+        { snapshot_id: 'sn3', generated_at: '2026-11-27T10:00:00Z', complete: true, net_asset_value: '90000.00000000', known_net_asset_value: '90000.00000000', interval_pnl: '-30000.00000000', external_net_flow: '0.00000000', previous_snapshot_id: 'sn2', external_flow_count: 0, comparison_status: 'COMPARABLE' },
       ],
       drawdown: {
         snapshot_count: 2,
         complete_snapshot_count: 2,
-        max_drawdown_pct: '1.25',
-        peak_nav: '100000.00000000',
-        trough_nav: '98750.00000000',
+        max_drawdown_pct: '25.00',
+        peak_nav: '120000.00000000',
+        trough_nav: '90000.00000000',
         peak_at: '2026-11-26T10:00:00Z',
         trough_at: '2026-11-27T10:00:00Z',
-        min_nav: '98000.00000000',
-        max_nav: '100000.00000000',
-        cumulative_interval_pnl: '2000.00000000',
-        comparable_intervals: 1,
+        min_nav: '90000.00000000',
+        max_nav: '120000.00000000',
+        cumulative_interval_pnl: '-10000.00000000',
+        comparable_intervals: 2,
+        current_drawdown_pct: '25.00',
+        recovery_status: 'UNDERWATER',
+        recovery_days: null,
+        included_snapshots: 3,
+        excluded_intervals: 0,
+        recovery_at: null,
+        points: [
+          { snapshot_id: 'sn1', generated_at: '2026-11-25T10:00:00Z', segment_id: 'sn1', net_asset_value: '100000.00000000', normalized_nav: '1.00000000', high_water_mark: '1.00000000', drawdown_pct: '0.00' },
+          { snapshot_id: 'sn2', generated_at: '2026-11-26T10:00:00Z', segment_id: 'sn1', net_asset_value: '120000.00000000', normalized_nav: '1.20000000', high_water_mark: '1.20000000', drawdown_pct: '0.00' },
+          { snapshot_id: 'sn3', generated_at: '2026-11-27T10:00:00Z', segment_id: 'sn1', net_asset_value: '90000.00000000', normalized_nav: '0.90000000', high_water_mark: '1.20000000', drawdown_pct: '25.00000000' },
+        ],
       },
       warnings: [],
     })
@@ -228,7 +240,10 @@ describe('P0 工作台主视图与正式页面', () => {
     expect(wrapper.text()).toContain('缺价 1 只')
     expect(wrapper.text()).toContain('CN:600519')
     expect(wrapper.text()).toContain('6400.00')
-    expect(wrapper.text()).toContain('-1.25%')
+    expect(wrapper.text()).toContain('-25.00%')
+    expect(wrapper.find('[data-testid="drawdown-analysis"]').exists()).toBe(true)
+    expect(wrapper.find('svg.drawdown-svg').exists()).toBe(true)
+    expect(wrapper.text()).toContain('仍在水下')
     expect(wrapper.text()).toContain('+¥6,450')
     expect(wrapper.find('svg.trend-svg').exists()).toBe(true)
     wrapper.unmount()

@@ -117,14 +117,34 @@ def _concentration_flag(top_holding_pct: str | None) -> RiskFlag:
 
 
 def _drawdown_flag(drawdown) -> RiskFlag:
-    if drawdown.max_drawdown_pct is None:
+    if (
+        drawdown.max_drawdown_pct is None
+        or getattr(drawdown, "recovery_status", None) == "DATA_GAP"
+    ):
+        if getattr(drawdown, "recovery_status", None) == "DATA_GAP":
+            observed = (
+                f"可用连续区间观察到最大回撤 {drawdown.max_drawdown_pct}%，"
+                if drawdown.max_drawdown_pct is not None
+                else ""
+            )
+            detail = (
+                f"{observed}但快照链存在覆盖缺口，不能把它判为完整组合风险；"
+                f"完整快照 {drawdown.complete_snapshot_count} 个，"
+                f"排除区间 {getattr(drawdown, 'excluded_intervals', 0)} 个"
+            )
+        else:
+            detail = (
+                f"完整冻结观察快照 {drawdown.complete_snapshot_count} 个，"
+                "不足 2 个可比快照无法计算回撤"
+            )
         return RiskFlag(
             key="drawdown",
             label="组合回撤",
             status="unavailable",
-            detail=(
-                f"完整冻结观察快照 {drawdown.complete_snapshot_count} 个，不足 2 个无法计算回撤"
-            ),
+            detail=detail,
+            metrics={"max_drawdown_pct": drawdown.max_drawdown_pct}
+            if drawdown.max_drawdown_pct
+            else {},
         )
     value = Decimal(drawdown.max_drawdown_pct)
     metrics = {"max_drawdown_pct": drawdown.max_drawdown_pct}
@@ -301,6 +321,10 @@ async def get_risk(
             net_asset_value=item.net_asset_value,
             known_net_asset_value=item.known_net_asset_value,
             interval_pnl=item.interval_pnl,
+            external_net_flow=item.external_net_flow,
+            previous_snapshot_id=item.previous_snapshot_id,
+            external_flow_count=item.external_flow_count,
+            comparison_status=item.comparison_status,
         )
         for item in reversed(page.items)
     ]
@@ -311,6 +335,10 @@ async def get_risk(
     flags = build_risk_flags(top_holding_pct, drawdown, coverage, worst_pct, worst_symbol)
 
     warnings = list(valuation.warnings)
+    if page.total > len(page.items):
+        warnings.append(
+            f"回撤旗标仅扫描最近 {len(page.items)} 条观察快照；更早历史未纳入本次统计。"
+        )
     if coverage.missing_price:
         warnings.append(f"{coverage.missing_price} 只持仓缺价，市值与暴露按已知部分计算")
     return PortfolioRiskResponse(

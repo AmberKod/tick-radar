@@ -90,28 +90,78 @@ const alertCount = computed(() => (risk.value?.flags || []).filter(item => item.
 const watchCount = computed(() => (risk.value?.flags || []).filter(item => item.status === 'watch').length)
 
 const trendSvg = computed(() => {
-  const pts = (overview.value?.nav_trend || [])
-    .map(item => ({
-      id: item.snapshot_id,
-      time: item.generated_at,
-      value: Number(item.net_asset_value ?? item.known_net_asset_value),
-      complete: item.complete,
-    }))
-    .filter(item => Number.isFinite(item.value))
-  if (pts.length < 2) return null
+  const rows = overview.value?.nav_trend || []
+  const groups: { id: string; time: string; value: number; complete: boolean }[][] = []
+  let group: { id: string; time: string; value: number; complete: boolean }[] = []
+  let included = 0
+  rows.forEach((item, index) => {
+    const value = item.net_asset_value == null ? NaN : Number(item.net_asset_value)
+    const valid = item.complete && Number.isFinite(value) && value > 0
+    const previous = rows[index - 1]
+    const linked = index === 0 || Boolean(valid && previous?.complete && item.comparison_status === 'COMPARABLE'
+      && item.previous_snapshot_id === previous.snapshot_id && item.external_flow_count === 0
+      && item.external_net_flow != null && Number(item.external_net_flow) === 0)
+    if (!valid) {
+      if (group.length) groups.push(group)
+      group = []
+      return
+    }
+    included += 1
+    if (!linked) {
+      if (group.length) groups.push(group)
+      group = []
+    }
+    group.push({ id: item.snapshot_id, time: item.generated_at, value, complete: item.complete })
+  })
+  if (group.length) groups.push(group)
+  const usable = groups.filter(items => items.length >= 2)
+  const pts = usable.flat()
+  if (!pts.length) return null
   const width = 640, height = 190, padX = 24, padY = 20
-  const vals = pts.map(p => p.value)
+  const vals = pts.map(point => point.value)
   const min = Math.min(...vals), max = Math.max(...vals)
   const span = max - min || 1
-  const coords = pts.map((p, i) => {
-    const x = padX + (i / (pts.length - 1)) * (width - padX * 2)
-    const y = height - padY - ((p.value - min) / span) * (height - padY * 2)
-    return { ...p, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }
+  let position = 0
+  const segments = usable.map(items => {
+    const coords = items.map(point => {
+      const x = padX + (position / Math.max(1, pts.length - 1)) * (width - padX * 2)
+      position += 1
+      const y = height - padY - ((point.value - min) / span) * (height - padY * 2)
+      return { ...point, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }
+    })
+    const line = coords.map(point => `${point.x},${point.y}`).join(' ')
+    const area = `${coords[0]!.x},${height - padY} ${line} ${coords[coords.length - 1]!.x},${height - padY}`
+    return { id: coords[0]!.id, line, area, coords }
   })
-  const line = coords.map(c => `${c.x},${c.y}`).join(' ')
-  const area = `${coords[0]!.x},${height - padY} ${line} ${coords[coords.length - 1]!.x},${height - padY}`
-  return { width, height, line, area, coords, min, max, count: pts.length, latestAt: pts[pts.length - 1]!.time }
+  return { width, height, segments, min, max, count: pts.length, included, latestAt: pts[pts.length - 1]!.time }
 })
+
+const drawdownSvg = computed(() => {
+  const rows = overview.value?.drawdown.points || []
+  const groups = new Map<string, typeof rows>()
+  for (const point of rows) {
+    const group = groups.get(point.segment_id) || []
+    group.push(point)
+    groups.set(point.segment_id, group)
+  }
+  const usable = [...groups.entries()].map(([id, points]) => ({ id, points })).filter(item => item.points.length >= 2)
+  const pts = usable.flatMap(item => item.points)
+  if (!pts.length) return null
+  const width = 640, height = 132, padX = 24, padY = 14
+  const max = Math.max(...pts.map(point => Number(point.drawdown_pct))) || 1
+  let position = 0
+  const segments = usable.map(item => {
+    const coords = item.points.map(point => {
+      const x = padX + position / Math.max(1, pts.length - 1) * (width - padX * 2)
+      position += 1
+      const y = padY + Number(point.drawdown_pct) / max * (height - padY * 2)
+      return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }
+    })
+    return { id: item.id, line: coords.map(point => `${point.x},${point.y}`).join(' ') }
+  })
+  return { width, height, segments, max, count: pts.length }
+})
+const recoveryLabel = (status: string) => ({ RECOVERED: '已恢复峰值', UNDERWATER: '仍在水下', DATA_GAP: '数据缺口，无法判定', INSUFFICIENT: '快照不足', NO_DRAWDOWN: '未观察到回撤' }[status] || status)
 
 async function load() {
   const current = ++revision
@@ -238,10 +288,11 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
         </div>
         <strong class="tr-num">{{ overview.drawdown.max_drawdown_pct ? `-${overview.drawdown.max_drawdown_pct}%` : '—' }}</strong>
         <div class="an-kpi-foot">
-          <span class="an-sub">完整快照 {{ overview.drawdown.complete_snapshot_count }} 条</span>
-          <span v-if="overview.drawdown.cumulative_interval_pnl" class="an-sub tr-num">
-            区间累计 {{ fmtSignedMoney(overview.drawdown.cumulative_interval_pnl) }}
-          </span>
+          <span class="an-sub">连续可比快照 {{ overview.drawdown.included_snapshots }} 条 · 排除区间 {{ overview.drawdown.excluded_intervals }} 个</span>
+          <span class="an-sub">当前回撤 {{ overview.drawdown.current_drawdown_pct == null ? '未覆盖' : `-${overview.drawdown.current_drawdown_pct}%` }}</span>
+          <span class="an-sub">{{ recoveryLabel(overview.drawdown.recovery_status) }}<template v-if="overview.drawdown.recovery_days != null"> · 峰值恢复用时 {{ overview.drawdown.recovery_days }} 天</template></span>
+          <span v-if="overview.drawdown.peak_at && overview.drawdown.trough_at" class="an-sub">高水位 {{ beijingTime(overview.drawdown.peak_at) }} · 谷底 {{ beijingTime(overview.drawdown.trough_at) }}</span>
+          <span v-if="overview.drawdown.cumulative_interval_pnl" class="an-sub tr-num">观察区间盈亏 {{ fmtSignedMoney(overview.drawdown.cumulative_interval_pnl) }}</span>
         </div>
       </article>
     </section>
@@ -425,9 +476,11 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
               <stop offset="100%" stop-color="#2563eb" stop-opacity="0.01" />
             </linearGradient>
           </defs>
-          <polygon :points="trendSvg.area" fill="url(#trNavGrad)" />
-          <polyline :points="trendSvg.line" fill="none" stroke="#2563eb" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" />
-          <circle v-for="pt in trendSvg.coords" :key="pt.id" :cx="pt.x" :cy="pt.y" r="4" fill="#ffffff" stroke="#2563eb" stroke-width="2" />
+          <g v-for="segment in trendSvg.segments" :key="segment.id">
+            <polygon :points="segment.area" fill="url(#trNavGrad)" />
+            <polyline :points="segment.line" fill="none" stroke="#2563eb" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" />
+            <circle v-for="pt in segment.coords" :key="pt.id" :cx="pt.x" :cy="pt.y" r="4" fill="#ffffff" stroke="#2563eb" stroke-width="2" />
+          </g>
         </svg>
         <div class="trend-legend tr-num">
           <span>区间低点：{{ fmtMoney(trendSvg.min.toFixed(2)) }}</span>
@@ -436,7 +489,20 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
         </div>
       </div>
       <div v-else class="an-empty">
-        <p>{{ (overview.nav_trend?.length || 0) === 1 ? '当前仅有 1 条观察快照，至少冻结 2 条后即可绘制趋势曲线与最大回撤。' : '尚未冻结任何观察快照。可在「资产组合 → 观察快照」随时冻结当前资产状态。' }}</p>
+        <p>{{ (overview.nav_trend?.length || 0) === 1 ? '当前仅有 1 条观察快照，至少冻结 2 条连续、完整且无外部资金流的快照后即可绘制曲线。' : '尚未冻结任何观察快照。可在「资产组合 → 观察快照」随时冻结当前资产状态。' }}</p>
+      </div>
+
+      <div class="drawdown-section" data-testid="drawdown-analysis">
+        <div>
+          <h3>连续区间回撤曲线</h3>
+          <p class="an-sub">只串联相邻、估值完整、账本可比且无外部入出金的快照区间；缺口会断开，不会跨越推算。</p>
+        </div>
+        <svg v-if="drawdownSvg" :viewBox="`0 0 ${drawdownSvg.width} ${drawdownSvg.height}`" class="drawdown-svg" role="img" aria-label="组合连续区间回撤水下曲线">
+          <line x1="24" y1="14" :x2="drawdownSvg.width - 24" y2="14" class="drawdown-baseline" />
+          <polyline v-for="segment in drawdownSvg.segments" :key="segment.id" :points="segment.line" fill="none" class="drawdown-line" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" />
+        </svg>
+        <p v-else class="an-sub">当前没有足够的连续完整无外部资金流快照，回撤曲线未覆盖。</p>
+        <p v-if="drawdownSvg" class="an-sub">曲线仅覆盖 {{ drawdownSvg.count }} 个快照；最高水下幅度 {{ drawdownSvg.max.toFixed(2) }}%。线段断开表示区间不满足计算条件。</p>
       </div>
     </section>
 
@@ -510,6 +576,11 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
 .trend-wrap { display: grid; gap: 12px; }
 .trend-svg { width: 100%; height: auto; max-height: 210px; background: var(--tr-surface-soft); border: 1px solid var(--tr-border); border-radius: 10px; }
 .trend-legend { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--tr-text-secondary); }
+.drawdown-section { display: grid; gap: 8px; border-top: 1px solid var(--tr-border); padding-top: 14px; }
+.drawdown-section h3 { margin: 0; font-size: 14px; }
+.drawdown-svg { width: 100%; height: auto; max-height: 150px; background: var(--tr-surface-soft); border: 1px solid var(--tr-border); border-radius: 10px; }
+.drawdown-baseline { stroke: var(--tr-border-strong); stroke-width: 1; stroke-dasharray: 4 3; }
+.drawdown-line { stroke: var(--tr-down); }
 
 @media (max-width: 1180px) {
   .an-kpi-grid, .return-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }

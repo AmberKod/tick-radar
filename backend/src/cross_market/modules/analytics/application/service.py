@@ -47,6 +47,10 @@ async def get_overview(
             net_asset_value=item.net_asset_value,
             known_net_asset_value=item.known_net_asset_value,
             interval_pnl=item.interval_pnl,
+            external_net_flow=item.external_net_flow,
+            previous_snapshot_id=item.previous_snapshot_id,
+            external_flow_count=item.external_flow_count,
+            comparison_status=item.comparison_status,
         )
         for item in reversed(page.items)
     ]
@@ -72,6 +76,10 @@ async def get_overview(
 
     total_positions = sum(acc.total_positions for acc in valuation.accounts)
     warnings = list(valuation.warnings)
+    if page.total > len(page.items):
+        warnings.append(
+            f"回撤与净值曲线仅扫描最近 {len(page.items)} 条观察快照；更早历史未纳入本次统计。"
+        )
     if not any("观察" in item for item in warnings):
         warnings.append("分析统计基于当前异步观察估值与已冻结观察快照，非正式日终业绩归因")
 

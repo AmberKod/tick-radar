@@ -314,6 +314,9 @@ async def list_snapshots(
                 known_net_asset_value=snapshot.valuation.known_net_asset_value,
                 comparison_status=snapshot.comparison.status,
                 interval_pnl=snapshot.comparison.interval_pnl,
+                external_net_flow=snapshot.comparison.external_net_flow,
+                previous_snapshot_id=snapshot.comparison.previous_snapshot_id,
+                external_flow_count=len(snapshot.comparison.flows),
             )
         )
     return SnapshotPage(items=items, total=total or 0, page=page, page_size=page_size)
@@ -327,9 +330,7 @@ async def list_snapshot_payloads(
     return [_decode(row) for row in rows]
 
 
-async def find_by_request_id(
-    session: AsyncSession, request_id: str
-) -> ObservationSnapshot | None:
+async def find_by_request_id(session: AsyncSession, request_id: str) -> ObservationSnapshot | None:
     """按请求标识查已存在的快照；日终自动快照用它区分「新建」与「今天已经冻结过」。"""
     row = await session.scalar(
         select(ObservationSnapshotRow).where(ObservationSnapshotRow.request_id == request_id)

@@ -199,60 +199,134 @@ def test_compute_allocations_returns_hhi_and_breakdown():
     assert returns.total_observation_return == "5898.00000000"
 
 
-def test_compute_drawdown_handles_peak_trough_and_incomplete_points():
+def test_compute_drawdown_uses_exact_no_flow_intervals_and_reports_recovery():
     t0 = datetime(2026, 11, 20, 10, 0, tzinfo=UTC)
     points = [
         NavTrendPoint(
             snapshot_id="s1",
             generated_at=t0,
             complete=True,
-            net_asset_value="100000.00000000",
-            known_net_asset_value="100000.00000000",
-            interval_pnl=None,
+            net_asset_value="100000",
+            known_net_asset_value="100000",
+            comparison_status="FIRST_SNAPSHOT",
         ),
         NavTrendPoint(
             snapshot_id="s2",
             generated_at=t0 + timedelta(days=1),
             complete=True,
-            net_asset_value="120000.00000000",
-            known_net_asset_value="120000.00000000",
-            interval_pnl="20000.00000000",
-        ),
-        # 不完整快照不得污染最大回撤计算
-        NavTrendPoint(
-            snapshot_id="s_incomplete",
-            generated_at=t0 + timedelta(days=2),
-            complete=False,
-            net_asset_value=None,
-            known_net_asset_value="50000.00000000",
-            interval_pnl=None,
+            net_asset_value="120000",
+            known_net_asset_value="120000",
+            interval_pnl="20000",
+            external_net_flow="0",
+            previous_snapshot_id="s1",
+            comparison_status="COMPARABLE",
         ),
         NavTrendPoint(
             snapshot_id="s3",
-            generated_at=t0 + timedelta(days=3),
+            generated_at=t0 + timedelta(days=2),
             complete=True,
-            net_asset_value="96000.00000000",
-            known_net_asset_value="96000.00000000",
-            interval_pnl="-24000.00000000",
+            net_asset_value="90000",
+            known_net_asset_value="90000",
+            interval_pnl="-30000",
+            external_net_flow="0",
+            previous_snapshot_id="s2",
+            comparison_status="COMPARABLE",
         ),
         NavTrendPoint(
             snapshot_id="s4",
             generated_at=t0 + timedelta(days=4),
             complete=True,
-            net_asset_value="110000.00000000",
-            known_net_asset_value="110000.00000000",
-            interval_pnl="14000.00000000",
+            net_asset_value="120000",
+            known_net_asset_value="120000",
+            interval_pnl="30000",
+            external_net_flow="0",
+            previous_snapshot_id="s3",
+            comparison_status="COMPARABLE",
         ),
     ]
     dd = compute_drawdown(points)
-    assert dd.snapshot_count == 5
-    assert dd.complete_snapshot_count == 4
-    # 从 120000 回撤到 96000 -> 20.00%
-    assert dd.max_drawdown_pct == "20.00"
+    assert dd.max_drawdown_pct == "25.00"
     assert dd.peak_nav == "120000.00000000"
-    assert dd.trough_nav == "96000.00000000"
-    assert dd.cumulative_interval_pnl == "10000.00000000"
-    assert dd.comparable_intervals == 3
+    assert dd.trough_nav == "90000.00000000"
+    assert dd.recovery_at == t0 + timedelta(days=4)
+    assert dd.recovery_days == 3
+    assert dd.recovery_status == "RECOVERED"
+    assert dd.current_drawdown_pct == "0.00"
+    assert len(dd.points) == 4
+
+
+def test_compute_drawdown_breaks_on_external_flows_and_incomplete_snapshots():
+    t0 = datetime(2026, 11, 20, 10, 0, tzinfo=UTC)
+    points = [
+        NavTrendPoint(
+            snapshot_id="s1",
+            generated_at=t0,
+            complete=True,
+            net_asset_value="100",
+            known_net_asset_value="100",
+            comparison_status="FIRST_SNAPSHOT",
+        ),
+        NavTrendPoint(
+            snapshot_id="s2",
+            generated_at=t0 + timedelta(days=1),
+            complete=True,
+            net_asset_value="120",
+            known_net_asset_value="120",
+            interval_pnl="20",
+            external_net_flow="0",
+            previous_snapshot_id="s1",
+            comparison_status="COMPARABLE",
+        ),
+        NavTrendPoint(
+            snapshot_id="cash",
+            generated_at=t0 + timedelta(days=2),
+            complete=True,
+            net_asset_value="170",
+            known_net_asset_value="170",
+            interval_pnl="0",
+            external_net_flow="50",
+            previous_snapshot_id="s2",
+            external_flow_count=1,
+            comparison_status="COMPARABLE",
+        ),
+        NavTrendPoint(
+            snapshot_id="after-cash",
+            generated_at=t0 + timedelta(days=3),
+            complete=True,
+            net_asset_value="130",
+            known_net_asset_value="130",
+            interval_pnl="-40",
+            external_net_flow="0",
+            previous_snapshot_id="cash",
+            comparison_status="COMPARABLE",
+        ),
+        NavTrendPoint(
+            snapshot_id="gap",
+            generated_at=t0 + timedelta(days=4),
+            complete=False,
+            net_asset_value=None,
+            known_net_asset_value="80",
+            comparison_status="INCOMPLETE_VALUATION",
+        ),
+        NavTrendPoint(
+            snapshot_id="after-gap",
+            generated_at=t0 + timedelta(days=5),
+            complete=True,
+            net_asset_value="75",
+            known_net_asset_value="75",
+            interval_pnl="-55",
+            external_net_flow="0",
+            previous_snapshot_id="gap",
+            comparison_status="INCOMPLETE_VALUATION",
+        ),
+    ]
+    dd = compute_drawdown(points)
+    assert dd.max_drawdown_pct == "23.53"
+    assert dd.peak_nav == "170.00000000"
+    assert dd.trough_nav == "130.00000000"
+    assert dd.recovery_status == "DATA_GAP"
+    assert dd.current_drawdown_pct is None
+    assert dd.excluded_intervals >= 2
 
 
 @pytest.fixture

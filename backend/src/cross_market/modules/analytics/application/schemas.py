@@ -48,6 +48,20 @@ class NavTrendPoint(BaseModel):
     net_asset_value: str | None = None
     known_net_asset_value: str
     interval_pnl: str | None = None
+    external_net_flow: str | None = None
+    previous_snapshot_id: str | None = None
+    external_flow_count: int = 0
+    comparison_status: str = "UNKNOWN"
+
+
+class DrawdownPoint(BaseModel):
+    snapshot_id: str
+    generated_at: AwareDatetime
+    segment_id: str
+    net_asset_value: str
+    normalized_nav: str
+    high_water_mark: str
+    drawdown_pct: str
 
 
 class DrawdownSummary(BaseModel):
@@ -62,6 +76,15 @@ class DrawdownSummary(BaseModel):
     max_nav: str | None = None
     cumulative_interval_pnl: str | None = None
     comparable_intervals: int = 0
+    current_drawdown_pct: str | None = None
+    recovery_status: Literal[
+        "RECOVERED", "UNDERWATER", "INSUFFICIENT", "DATA_GAP", "NO_DRAWDOWN"
+    ] = "INSUFFICIENT"
+    recovery_days: int | None = None
+    included_snapshots: int = 0
+    excluded_intervals: int = 0
+    recovery_at: AwareDatetime | None = None
+    points: list[DrawdownPoint] = Field(default_factory=list)
 
 
 class AnalyticsOverviewResponse(BaseModel):

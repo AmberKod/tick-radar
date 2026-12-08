@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from decimal import ROUND_HALF_UP, Decimal, localcontext
+from decimal import ROUND_HALF_UP, Decimal, DecimalException, localcontext
 
 from cross_market.modules.analytics.application.schemas import (
     AllocationBucket,
+    DrawdownPoint,
     DrawdownSummary,
     NavTrendPoint,
     PositionConcentrationItem,
@@ -241,59 +242,185 @@ def compute_allocations(
 
 
 def compute_drawdown(points: list[NavTrendPoint]) -> DrawdownSummary:
-    """按升序观察快照序列计算最大回撤与区间观察盈亏汇总；仅完整覆盖快照参与回撤。"""
+    """基于相邻完整、无外部流快照构造分段 TWR 指数，计算回撤和恢复状态。"""
     with localcontext() as ctx:
         ctx.prec = 80
-        complete_pts = [pt for pt in points if pt.complete and pt.net_asset_value is not None]
         comparable_pnls = [Decimal(pt.interval_pnl) for pt in points if pt.interval_pnl is not None]
         cum_pnl = fmt_money(sum(comparable_pnls, Decimal(0))) if comparable_pnls else None
+        complete_pts = [pt for pt in points if pt.complete and pt.net_asset_value is not None]
+        segments: list[list[DrawdownPoint]] = []
+        segment: list[DrawdownPoint] = []
+        excluded_intervals = 0
 
-        if not complete_pts:
+        for index, point in enumerate(points):
+            try:
+                nav = Decimal(point.net_asset_value) if point.net_asset_value is not None else None
+                valid_point = point.complete and nav is not None and nav.is_finite() and nav > 0
+            except (DecimalException, TypeError, ValueError):
+                nav = None
+                valid_point = False
+
+            linked = index == 0
+            if index > 0 and valid_point:
+                prior = points[index - 1]
+                try:
+                    no_external_flow = (
+                        point.external_flow_count == 0
+                        and point.external_net_flow is not None
+                        and Decimal(point.external_net_flow).is_finite()
+                        and Decimal(point.external_net_flow) == 0
+                    )
+                except (DecimalException, TypeError, ValueError):
+                    no_external_flow = False
+                linked = (
+                    point.comparison_status == "COMPARABLE"
+                    and point.previous_snapshot_id == prior.snapshot_id
+                    and point.generated_at > prior.generated_at
+                    and point.interval_pnl is not None
+                    and no_external_flow
+                    and prior.complete
+                    and prior.net_asset_value is not None
+                )
+
+            if not valid_point:
+                if index > 0:
+                    excluded_intervals += 1
+                if segment:
+                    segments.append(segment)
+                    segment = []
+                continue
+
+            if index == 0 or not linked:
+                if segment:
+                    segments.append(segment)
+                segment = [
+                    DrawdownPoint(
+                        snapshot_id=point.snapshot_id,
+                        generated_at=point.generated_at,
+                        segment_id=point.snapshot_id,
+                        net_asset_value=fmt_money(nav),
+                        normalized_nav="1.00000000",
+                        high_water_mark="1.00000000",
+                        drawdown_pct="0.00",
+                    )
+                ]
+                if index > 0:
+                    excluded_intervals += 1
+                continue
+
+            if not segment:
+                # The preceding point may be valid but was itself a rejected link.
+                segment = [
+                    DrawdownPoint(
+                        snapshot_id=prior.snapshot_id,
+                        generated_at=prior.generated_at,
+                        segment_id=prior.snapshot_id,
+                        net_asset_value=fmt_money(Decimal(prior.net_asset_value)),
+                        normalized_nav="1.00000000",
+                        high_water_mark="1.00000000",
+                        drawdown_pct="0.00",
+                    )
+                ]
+            previous_nav = Decimal(prior.net_asset_value)
+            with localcontext() as calc_ctx:
+                calc_ctx.prec = 80
+                factor = nav / previous_nav
+                normalized = Decimal(segment[-1].normalized_nav) * factor
+            high_water = max(Decimal(segment[-1].high_water_mark), normalized)
+            drawdown_pct = (high_water - normalized) / high_water * Decimal(100)
+            segment.append(
+                DrawdownPoint(
+                    snapshot_id=point.snapshot_id,
+                    generated_at=point.generated_at,
+                    segment_id=segment[0].segment_id,
+                    net_asset_value=fmt_money(nav),
+                    normalized_nav=format(normalized, "f"),
+                    high_water_mark=format(high_water, "f"),
+                    drawdown_pct=format(
+                        drawdown_pct.quantize(Decimal("0.00000001"), rounding=ROUND_HALF_UP), "f"
+                    ),
+                )
+            )
+        if segment:
+            segments.append(segment)
+
+        analyzable_segments = [group for group in segments if len(group) >= 2]
+        drawdown_points = [point for group in analyzable_segments for point in group]
+        all_navs = [
+            Decimal(point.net_asset_value)
+            for point in complete_pts
+            if point.net_asset_value is not None
+        ]
+        if not drawdown_points:
             return DrawdownSummary(
                 snapshot_count=len(points),
-                complete_snapshot_count=0,
+                complete_snapshot_count=len(complete_pts),
+                min_nav=fmt_money(min(all_navs)) if all_navs else None,
+                max_nav=fmt_money(max(all_navs)) if all_navs else None,
                 cumulative_interval_pnl=cum_pnl,
                 comparable_intervals=len(comparable_pnls),
+                recovery_status="DATA_GAP" if excluded_intervals else "INSUFFICIENT",
+                excluded_intervals=excluded_intervals,
             )
 
-        vals = [
-            Decimal(pt.net_asset_value) for pt in complete_pts if pt.net_asset_value is not None
+        max_point = max(drawdown_points, key=lambda item: Decimal(item.drawdown_pct))
+        max_dd = Decimal(max_point.drawdown_pct)
+        max_group = next(
+            group for group in analyzable_segments if group[0].segment_id == max_point.segment_id
+        )
+        high_water = Decimal(max_point.high_water_mark)
+        peaks = [
+            point
+            for point in max_group
+            if point.generated_at <= max_point.generated_at
+            and Decimal(point.normalized_nav) == high_water
         ]
-        min_nav = min(vals)
-        max_nav = max(vals)
-
-        running_peak = Decimal(complete_pts[0].net_asset_value or "0")
-        running_peak_at = complete_pts[0].generated_at
-        max_dd = Decimal(0)
-        dd_peak = running_peak
-        dd_peak_at = running_peak_at
-        dd_trough = running_peak
-        dd_trough_at = running_peak_at
-
-        for pt in complete_pts:
-            nav = Decimal(pt.net_asset_value or "0")
-            if nav >= running_peak:
-                running_peak = nav
-                running_peak_at = pt.generated_at
-            elif running_peak > 0:
-                dd = (running_peak - nav) / running_peak * Decimal(100)
-                if dd > max_dd:
-                    max_dd = dd
-                    dd_peak = running_peak
-                    dd_peak_at = running_peak_at
-                    dd_trough = nav
-                    dd_trough_at = pt.generated_at
-
+        peak_point = peaks[-1] if peaks else max_group[0]
+        recovery_point = next(
+            (
+                point
+                for point in max_group
+                if point.generated_at > max_point.generated_at
+                and Decimal(point.normalized_nav) >= high_water
+            ),
+            None,
+        )
+        latest_point_is_connected = bool(
+            points and analyzable_segments[-1][-1].snapshot_id == points[-1].snapshot_id
+        )
+        current_drawdown = (
+            Decimal(analyzable_segments[-1][-1].drawdown_pct) if latest_point_is_connected else None
+        )
+        if max_dd == 0:
+            recovery_status = "DATA_GAP" if excluded_intervals else "NO_DRAWDOWN"
+        elif recovery_point is not None:
+            recovery_status = "RECOVERED"
+        elif max_group is analyzable_segments[-1] and latest_point_is_connected:
+            recovery_status = "UNDERWATER"
+        else:
+            recovery_status = "DATA_GAP"
+        recovery_days = (
+            (recovery_point.generated_at - peak_point.generated_at).days if recovery_point else None
+        )
         return DrawdownSummary(
             snapshot_count=len(points),
             complete_snapshot_count=len(complete_pts),
-            max_drawdown_pct=fmt_pct(max_dd) if len(complete_pts) >= 2 else None,
-            peak_nav=fmt_money(dd_peak) if len(complete_pts) >= 2 else None,
-            trough_nav=fmt_money(dd_trough) if len(complete_pts) >= 2 else None,
-            peak_at=dd_peak_at if len(complete_pts) >= 2 else None,
-            trough_at=dd_trough_at if len(complete_pts) >= 2 else None,
-            min_nav=fmt_money(min_nav),
-            max_nav=fmt_money(max_nav),
+            max_drawdown_pct=fmt_pct(max_dd),
+            peak_nav=fmt_money(Decimal(peak_point.net_asset_value)),
+            trough_nav=fmt_money(Decimal(max_point.net_asset_value)),
+            peak_at=peak_point.generated_at,
+            trough_at=max_point.generated_at,
+            min_nav=fmt_money(min(all_navs)) if all_navs else None,
+            max_nav=fmt_money(max(all_navs)) if all_navs else None,
             cumulative_interval_pnl=cum_pnl,
             comparable_intervals=len(comparable_pnls),
+            current_drawdown_pct=fmt_pct(current_drawdown)
+            if current_drawdown is not None
+            else None,
+            recovery_status=recovery_status,
+            recovery_days=recovery_days,
+            included_snapshots=len(drawdown_points),
+            excluded_intervals=excluded_intervals,
+            recovery_at=recovery_point.generated_at if recovery_point else None,
+            points=drawdown_points,
         )

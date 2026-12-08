@@ -14033,6 +14033,50 @@
         ],
         "title": "DatasetMarketCapability"
       },
+      "DrawdownPoint": {
+        "properties": {
+          "snapshot_id": {
+            "type": "string",
+            "title": "Snapshot Id"
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "segment_id": {
+            "type": "string",
+            "title": "Segment Id"
+          },
+          "net_asset_value": {
+            "type": "string",
+            "title": "Net Asset Value"
+          },
+          "normalized_nav": {
+            "type": "string",
+            "title": "Normalized Nav"
+          },
+          "high_water_mark": {
+            "type": "string",
+            "title": "High Water Mark"
+          },
+          "drawdown_pct": {
+            "type": "string",
+            "title": "Drawdown Pct"
+          }
+        },
+        "type": "object",
+        "required": [
+          "snapshot_id",
+          "generated_at",
+          "segment_id",
+          "net_asset_value",
+          "normalized_nav",
+          "high_water_mark",
+          "drawdown_pct"
+        ],
+        "title": "DrawdownPoint"
+      },
       "DrawdownSummary": {
         "properties": {
           "snapshot_count": {
@@ -14137,6 +14181,69 @@
             "type": "integer",
             "title": "Comparable Intervals",
             "default": 0
+          },
+          "current_drawdown_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Drawdown Pct"
+          },
+          "recovery_status": {
+            "type": "string",
+            "enum": [
+              "RECOVERED",
+              "UNDERWATER",
+              "INSUFFICIENT",
+              "DATA_GAP",
+              "NO_DRAWDOWN"
+            ],
+            "title": "Recovery Status",
+            "default": "INSUFFICIENT"
+          },
+          "recovery_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Days"
+          },
+          "included_snapshots": {
+            "type": "integer",
+            "title": "Included Snapshots",
+            "default": 0
+          },
+          "excluded_intervals": {
+            "type": "integer",
+            "title": "Excluded Intervals",
+            "default": 0
+          },
+          "recovery_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery At"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/DrawdownPoint"
+            },
+            "type": "array",
+            "title": "Points"
           }
         },
         "type": "object",
@@ -16913,6 +17020,38 @@
               }
             ],
             "title": "Interval Pnl"
+          },
+          "external_net_flow": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Net Flow"
+          },
+          "previous_snapshot_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Snapshot Id"
+          },
+          "external_flow_count": {
+            "type": "integer",
+            "title": "External Flow Count",
+            "default": 0
+          },
+          "comparison_status": {
+            "type": "string",
+            "title": "Comparison Status",
+            "default": "UNKNOWN"
           }
         },
         "type": "object",
@@ -22103,6 +22242,33 @@
               }
             ],
             "title": "Interval Pnl"
+          },
+          "external_net_flow": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Net Flow"
+          },
+          "previous_snapshot_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Snapshot Id"
+          },
+          "external_flow_count": {
+            "type": "integer",
+            "title": "External Flow Count",
+            "default": 0
           }
         },
         "type": "object",

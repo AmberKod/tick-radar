@@ -63,6 +63,9 @@ class SnapshotListItem(BaseModel):
     known_net_asset_value: str
     comparison_status: str
     interval_pnl: str | None
+    external_net_flow: str | None = None
+    previous_snapshot_id: str | None = None
+    external_flow_count: int = 0
 
 
 class SnapshotPage(BaseModel):

@@ -124,6 +124,25 @@ def test_risk_flags_thresholds_and_missing_evidence():
     assert empty_by_key["price_quality"].status == "ok"
 
 
+def test_drawdown_gap_never_claims_a_normal_or_complete_risk_flag():
+    flags = build_risk_flags(
+        None,
+        SimpleNamespace(
+            max_drawdown_pct="20.00",
+            complete_snapshot_count=5,
+            recovery_status="DATA_GAP",
+            excluded_intervals=2,
+        ),
+        RiskCoverage(total_positions=0, priced_positions=0, missing_price=0, stale_price=0),
+        None,
+        None,
+    )
+    flag = {item.key: item for item in flags}["drawdown"]
+    assert flag.status == "unavailable"
+    assert "覆盖缺口" in flag.detail
+    assert flag.metrics["max_drawdown_pct"] == "20.00"
+
+
 def test_price_quality_alerts_on_missing_price():
     coverage = RiskCoverage(total_positions=3, priced_positions=2, missing_price=1, stale_price=0)
     flags = build_risk_flags(
