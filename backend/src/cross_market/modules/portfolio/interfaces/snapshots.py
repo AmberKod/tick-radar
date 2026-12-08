@@ -2,9 +2,10 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 
-from cross_market.modules.portfolio.application import snapshots
+from cross_market.modules.portfolio.application import returns, snapshots
 from cross_market.modules.portfolio.application.snapshot_schemas import (
     ObservationSnapshot,
+    PortfolioReturns,
     SnapshotCreate,
     SnapshotPage,
 )
@@ -35,6 +36,14 @@ async def list_snapshots(
     page_size: int = Query(20, ge=1, le=100),
 ):
     return await snapshots.list_snapshots(session, base_currency, page, page_size)
+
+
+@router.get("/returns/analysis", response_model=PortfolioReturns)
+async def get_returns(
+    session: Session,
+    base_currency: Literal["CNY", "HKD", "USD"] = Query("CNY"),
+):
+    return await returns.portfolio_returns(session, base_currency)
 
 
 @router.get("/{snapshot_id}", response_model=ObservationSnapshot)

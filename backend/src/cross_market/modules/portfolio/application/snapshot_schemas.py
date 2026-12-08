@@ -70,3 +70,27 @@ class SnapshotPage(BaseModel):
     total: int
     page: int
     page_size: int
+
+
+class PortfolioReturnPeriod(BaseModel):
+    from_snapshot_id: str
+    to_snapshot_id: str
+    from_time: AwareDatetime
+    to_time: AwareDatetime
+    interval_pnl: str | None
+    external_net_flow: str | None
+    return_rate: str | None
+    status: str
+
+
+class PortfolioReturns(BaseModel):
+    base_currency: Currency
+    snapshot_count: int
+    twr_status: str
+    twr_cumulative: str | None
+    mwr_status: str
+    mwr_annualized: str | None
+    mwr_from: AwareDatetime | None = None
+    mwr_to: AwareDatetime | None = None
+    periods: list[PortfolioReturnPeriod] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)

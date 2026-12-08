@@ -1,15 +1,47 @@
 <script setup lang="ts">
-import { onMounted, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { errorMessage } from '../../../shared/api/client'
+import { getPortfolioReturns } from '../api/snapshots'
 import { useSnapshots, snapshotStatusLabel } from '../composables/useSnapshots'
 import { beijingTime, decimalLabel } from '../composables/format'
 import type { ConsolidatedCurrency } from '../types/consolidated'
 const emit = defineEmits<{ busy: [value: boolean] }>()
 const state = useSnapshots()
 const { baseCurrency, list, detail, loading, detailBusy, saving, uncertain, busy, error, detailError, createError, note, confirmation, referenceDate, archiveBusy, archiveError, archiveResult, cooldown } = state
+const returnsData = ref<import('../types/snapshots').PortfolioReturns | null>(null)
+const returnsLoading = ref(false), returnsError = ref('')
+let returnsController: AbortController | null = null
+async function loadReturns() {
+  returnsController?.abort()
+  const controller = new AbortController()
+  returnsController = controller
+  returnsLoading.value = true
+  returnsError.value = ''
+  try {
+    const value = await getPortfolioReturns(baseCurrency.value, { signal: controller.signal })
+    if (!controller.signal.aborted) returnsData.value = value
+  } catch (cause) { if (!controller.signal.aborted) { returnsData.value = null; returnsError.value = errorMessage(cause) } }
+  finally { if (!controller.signal.aborted) returnsLoading.value = false }
+}
+function percentLabel(value: string | null) {
+  if (value == null) return '未覆盖'
+  const match = value.match(/^(-?)(\d+)(?:\.(\d+))?$/)
+  if (!match) return '未覆盖'
+  const factor = 100000000n
+  const units = BigInt(match[2]!) * factor + BigInt((match[3] || '').slice(0, 8).padEnd(8, '0') || '0')
+  const scaled = units * 100n
+  const fraction = String(scaled % factor).padStart(8, '0').replace(/0+$/, '')
+  const sign = match[1] && scaled !== 0n ? '-' : ''
+  const formatted = `${sign}${scaled / factor}${fraction ? `.${fraction}` : ''}`
+  return `${decimalLabel(formatted)}%`
+}
+const returnStatus = (status: string) => ({ AVAILABLE: '可计算', PARTIAL_COVERAGE: '部分区间可算，但存在覆盖缺口；不显示累计TWR', NO_EXACT_TWR_PERIODS: '端点快照不足以精确计算TWR', NO_CONTIGUOUS_COMPARABLE_PERIOD: '没有连续可比区间', NO_SNAPSHOTS: '尚无快照', INSUFFICIENT_SNAPSHOTS: '至少需要两个快照', EXTERNAL_FLOW_REQUIRES_INTERMEDIATE_VALUATION: '外部资金流期间缺少中间估值', MISSING_FLOW_FX: '外币资金流缺少历史汇率', LEDGER_REVISED: '期间账本已修订', INCOMPLETE_VALUATION: '估值覆盖不完整', SNAPSHOT_GAP: '快照链存在缺口', INVALID_TIME_ORDER: '快照时间顺序无效', INVALID_NAV: '净资产值无效', INTERVAL_PNL_MISSING: '快照区间差额缺失', XIRR_ROOT_NOT_FOUND: '未找到有效XIRR解', MULTIPLE_XIRR_ROOTS: '现金流存在多个XIRR解', NON_CONVENTIONAL_CASH_FLOWS: '资金流方向多次反转，XIRR不唯一', INSUFFICIENT_CASH_FLOW_SIGNS: '资金流缺少有效正负组合', INVALID_NAV_OR_CASH_FLOW: '净资产或资金流数值无效' }[status] || status)
 const signed = (value: string | null | undefined) => value == null ? '未覆盖' : `${value.startsWith('-') || /^0(?:\.0+)?$/.test(value) ? '' : '+'}${decimalLabel(value)}`
 const flowBasis = (value: string) => ({ IDENTITY: '同币种恒等', DAILY_REFERENCE: '历史日参考', MISSING: '缺少历史参考' }[value] || value)
 watch(busy, value => emit('busy', value), { immediate: true, flush: 'sync' })
-onMounted(() => { void state.load() })
+onMounted(() => { void state.load(); void loadReturns() })
+watch(baseCurrency, () => { void loadReturns() })
+onBeforeUnmount(() => returnsController?.abort())
 </script>
 <template>
   <section class="panel portfolio-panel snapshots-panel">
@@ -70,9 +102,31 @@ onMounted(() => { void state.load() })
       <p v-if="detail.comparison.missing_fx_dates?.length">缺少历史参考日期（UTC）：<button v-for="date in detail.comparison.missing_fx_dates" :key="date" :disabled="busy" @click="referenceDate = date">{{ date }}</button></p>
       <small>冻结内容校验 {{ detail.payload_sha256 }}</small>
     </article>
+    <section class="return-analysis" data-testid="portfolio-return-analysis">
+      <h3>组合收益分析 · {{ baseCurrency }}</h3>
+      <p class="muted">仅使用本币种完整、连续的手工观察快照；不是日终估值或正式业绩。TWR仅在区间内无外部入/出金时精确计算；MWR按冻结的入出金与快照净资产计算年化 XIRR。</p>
+      <p v-if="returnsError" role="alert" class="portfolio-error">{{ returnsError }}</p>
+      <p v-else-if="returnsLoading">正在计算观察区间收益…</p>
+      <template v-else-if="returnsData">
+        <div class="portfolio-metrics">
+          <div>累计 TWR<strong>{{ returnsData.twr_status === 'AVAILABLE' ? percentLabel(returnsData.twr_cumulative) : returnStatus(returnsData.twr_status) }}</strong><small>{{ returnStatus(returnsData.twr_status) }}</small></div>
+          <div>资金加权年化 MWR<strong>{{ returnsData.mwr_status === 'AVAILABLE' ? percentLabel(returnsData.mwr_annualized) : returnStatus(returnsData.mwr_status) }}</strong><small v-if="returnsData.mwr_from && returnsData.mwr_to">{{ beijingTime(returnsData.mwr_from) }} 至 {{ beijingTime(returnsData.mwr_to) }}</small></div>
+          <div>纳入快照数<strong>{{ returnsData.snapshot_count }}</strong><small>按 {{ baseCurrency }} 分币种计算</small></div>
+        </div>
+        <div v-if="(returnsData.periods || []).length" class="portfolio-scroll">
+          <table>
+            <thead><tr><th>快照区间（北京时间）</th><th>区间盈亏</th><th>外部净流</th><th>TWR</th><th>状态</th></tr></thead>
+            <tbody>
+              <tr v-for="period in returnsData.periods || []" :key="period.to_snapshot_id"><td>{{ beijingTime(period.from_time) }} → {{ beijingTime(period.to_time) }}</td><td>{{ period.interval_pnl == null ? '未覆盖' : signed(period.interval_pnl) }}</td><td>{{ period.external_net_flow == null ? '未覆盖' : signed(period.external_net_flow) }}</td><td>{{ period.return_rate == null ? '—' : percentLabel(period.return_rate) }}</td><td>{{ returnStatus(period.status) }}</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p v-for="warning in returnsData.warnings" :key="warning" class="muted">{{ warning }}</p>
+      </template>
+    </section>
     <section class="snapshot-archive"><h3>历史日参考汇率归档</h3><p>显式获取指定 UTC 日期的日参考汇率。历史快照不回写，请创建新观察快照。</p><div class="snapshot-controls"><label>参考日期（UTC）<input v-model="referenceDate" type="date" min="1999-01-04" :max="new Date().toISOString().slice(0, 10)" :disabled="busy" /></label><button :disabled="busy || cooldown > 0 || !referenceDate" @click="state.archiveReference">{{ archiveBusy ? '正在归档…' : cooldown ? `获取历史日参考（${cooldown}s）` : '获取历史日参考并归档' }}</button></div><p v-if="archiveError" role="alert" class="portfolio-error">{{ archiveError }}</p><div v-if="archiveResult" class="snapshot-meta"><span>请求日期 {{ archiveResult.requested_date }} · 实际参考日 {{ archiveResult.batch.reference_date }} · 批次 {{ archiveResult.batch.id }}</span><span>来源 {{ archiveResult.batch.source }} · {{ archiveResult.batch.source_url }}</span><span>抓取时间（UTC）{{ archiveResult.batch.fetched_at }}</span><span v-for="warning in archiveResult.warnings" :key="warning">{{ warning }}</span><strong>历史快照不回写，请创建新观察快照。</strong></div></section>
   </section>
 </template>
 <style scoped>
-.snapshots-panel,.snapshot-detail,.snapshot-archive{display:grid;gap:14px;min-width:0}.snapshot-controls{display:flex;align-items:end;flex-wrap:wrap;gap:10px}.snapshot-controls label{min-width:100px}.snapshots-panel h2,.snapshots-panel h3,.snapshots-panel p{margin:0}.snapshot-detail,.snapshot-archive{border-top:1px solid #e6ebf1;padding-top:18px}.snapshot-meta{display:grid;gap:6px;background:#f8fafc;padding:12px;border-radius:6px;overflow-wrap:anywhere}.snapshots-panel td{overflow-wrap:anywhere;min-width:110px}.snapshots-panel small{display:block;overflow-wrap:anywhere}.position{padding:8px 0;border-bottom:1px solid #e6ebf1}.snapshots-panel pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:320px}.snapshots-panel .portfolio-confirm{display:grid;gap:10px}@media(max-width:600px){.snapshots-panel .portfolio-metrics{grid-template-columns:1fr}.snapshot-controls{align-items:stretch}.snapshot-controls label{flex:1}.snapshots-panel{padding:14px}}
+.snapshots-panel,.snapshot-detail,.snapshot-archive,.return-analysis{display:grid;gap:14px;min-width:0}.return-analysis{border-top:1px solid #e6ebf1;padding-top:18px}.return-analysis h3,.return-analysis p{margin:0}.return-analysis td{overflow-wrap:anywhere}.snapshot-controls{display:flex;align-items:end;flex-wrap:wrap;gap:10px}.snapshot-controls label{min-width:100px}.snapshots-panel h2,.snapshots-panel h3,.snapshots-panel p{margin:0}.snapshot-detail,.snapshot-archive{border-top:1px solid #e6ebf1;padding-top:18px}.snapshot-meta{display:grid;gap:6px;background:#f8fafc;padding:12px;border-radius:6px;overflow-wrap:anywhere}.snapshots-panel td{overflow-wrap:anywhere;min-width:110px}.snapshots-panel small{display:block;overflow-wrap:anywhere}.position{padding:8px 0;border-bottom:1px solid #e6ebf1}.snapshots-panel pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:320px}.snapshots-panel .portfolio-confirm{display:grid;gap:10px}@media(max-width:600px){.snapshots-panel .portfolio-metrics{grid-template-columns:1fr}.snapshot-controls{align-items:stretch}.snapshot-controls label{flex:1}.snapshots-panel{padding:14px}}
 </style>

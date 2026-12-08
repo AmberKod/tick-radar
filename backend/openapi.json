@@ -6174,6 +6174,99 @@
         }
       }
     },
+    "/api/v1/portfolio/snapshots/returns/analysis": {
+      "get": {
+        "tags": [
+          "portfolio"
+        ],
+        "summary": "Get Returns",
+        "operationId": "get_returns_api_v1_portfolio_snapshots_returns_analysis_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "base_currency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "CNY",
+                "HKD",
+                "USD"
+              ],
+              "type": "string",
+              "default": "CNY",
+              "title": "Base Currency"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioReturns"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/portfolio/snapshots/{snapshot_id}": {
       "get": {
         "tags": [
@@ -18650,6 +18743,172 @@
           "dividend_income"
         ],
         "title": "PortfolioPosition"
+      },
+      "PortfolioReturnPeriod": {
+        "properties": {
+          "from_snapshot_id": {
+            "type": "string",
+            "title": "From Snapshot Id"
+          },
+          "to_snapshot_id": {
+            "type": "string",
+            "title": "To Snapshot Id"
+          },
+          "from_time": {
+            "type": "string",
+            "format": "date-time",
+            "title": "From Time"
+          },
+          "to_time": {
+            "type": "string",
+            "format": "date-time",
+            "title": "To Time"
+          },
+          "interval_pnl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Pnl"
+          },
+          "external_net_flow": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Net Flow"
+          },
+          "return_rate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Rate"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "from_snapshot_id",
+          "to_snapshot_id",
+          "from_time",
+          "to_time",
+          "interval_pnl",
+          "external_net_flow",
+          "return_rate",
+          "status"
+        ],
+        "title": "PortfolioReturnPeriod"
+      },
+      "PortfolioReturns": {
+        "properties": {
+          "base_currency": {
+            "type": "string",
+            "enum": [
+              "CNY",
+              "HKD",
+              "USD"
+            ],
+            "title": "Base Currency"
+          },
+          "snapshot_count": {
+            "type": "integer",
+            "title": "Snapshot Count"
+          },
+          "twr_status": {
+            "type": "string",
+            "title": "Twr Status"
+          },
+          "twr_cumulative": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Twr Cumulative"
+          },
+          "mwr_status": {
+            "type": "string",
+            "title": "Mwr Status"
+          },
+          "mwr_annualized": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mwr Annualized"
+          },
+          "mwr_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mwr From"
+          },
+          "mwr_to": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mwr To"
+          },
+          "periods": {
+            "items": {
+              "$ref": "#/components/schemas/PortfolioReturnPeriod"
+            },
+            "type": "array",
+            "title": "Periods"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "base_currency",
+          "snapshot_count",
+          "twr_status",
+          "twr_cumulative",
+          "mwr_status",
+          "mwr_annualized"
+        ],
+        "title": "PortfolioReturns"
       },
       "PortfolioReversalCreate": {
         "properties": {

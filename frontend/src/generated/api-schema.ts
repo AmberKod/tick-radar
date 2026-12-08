@@ -976,6 +976,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/portfolio/snapshots/returns/analysis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Returns */
+        get: operations["get_returns_api_v1_portfolio_snapshots_returns_analysis_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/portfolio/snapshots/{snapshot_id}": {
         parameters: {
             query?: never;
@@ -4818,6 +4835,57 @@ export interface components {
             realized_pnl: string;
             /** Dividend Income */
             dividend_income: string;
+        };
+        /** PortfolioReturnPeriod */
+        PortfolioReturnPeriod: {
+            /** From Snapshot Id */
+            from_snapshot_id: string;
+            /** To Snapshot Id */
+            to_snapshot_id: string;
+            /**
+             * From Time
+             * Format: date-time
+             */
+            from_time: string;
+            /**
+             * To Time
+             * Format: date-time
+             */
+            to_time: string;
+            /** Interval Pnl */
+            interval_pnl: string | null;
+            /** External Net Flow */
+            external_net_flow: string | null;
+            /** Return Rate */
+            return_rate: string | null;
+            /** Status */
+            status: string;
+        };
+        /** PortfolioReturns */
+        PortfolioReturns: {
+            /**
+             * Base Currency
+             * @enum {string}
+             */
+            base_currency: "CNY" | "HKD" | "USD";
+            /** Snapshot Count */
+            snapshot_count: number;
+            /** Twr Status */
+            twr_status: string;
+            /** Twr Cumulative */
+            twr_cumulative: string | null;
+            /** Mwr Status */
+            mwr_status: string;
+            /** Mwr Annualized */
+            mwr_annualized: string | null;
+            /** Mwr From */
+            mwr_from?: string | null;
+            /** Mwr To */
+            mwr_to?: string | null;
+            /** Periods */
+            periods?: components["schemas"]["PortfolioReturnPeriod"][];
+            /** Warnings */
+            warnings?: string[];
         };
         /** PortfolioReversalCreate */
         PortfolioReversalCreate: {
@@ -11292,6 +11360,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ObservationSnapshot"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_returns_api_v1_portfolio_snapshots_returns_analysis_get: {
+        parameters: {
+            query?: {
+                base_currency?: "CNY" | "HKD" | "USD";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioReturns"];
                 };
             };
             /** @description Unauthorized */

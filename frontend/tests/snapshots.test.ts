@@ -7,7 +7,7 @@ import { snapshotStatusLabel, useSnapshots } from '../src/modules/portfolio/comp
 import * as api from '../src/modules/portfolio/api/snapshots'
 import { useAuthStore } from '../src/modules/auth'
 import { ApiError } from '../src/shared/api/client'
-vi.mock('../src/modules/portfolio/api/snapshots', () => ({ getSnapshots: vi.fn(), getSnapshot: vi.fn(), createSnapshot: vi.fn(), archiveFxReference: vi.fn() }))
+vi.mock('../src/modules/portfolio/api/snapshots', () => ({ getSnapshots: vi.fn(), getSnapshot: vi.fn(), createSnapshot: vi.fn(), archiveFxReference: vi.fn(), getPortfolioReturns: vi.fn() }))
 const cast = (value: unknown) => value as never
 const batch = { id: 'batch', source: 'FRANKFURTER_ECB_REFERENCE', source_url: '测试来源', reference_date: '2026-01-01', pivot_currency: 'EUR', eur_rates: { CNY: '8', HKD: '9', USD: '1' }, fetched_at: '2026-01-01T00:00:00Z' }
 const snapshot = (status = 'FIRST_SNAPSHOT') => ({ id: 'snapshot', request_id: 'request', base_currency: 'CNY', kind: 'MANUAL_OBSERVATION', generated_at: '2026-01-02T00:00:00Z', note: '', payload_sha256: 'hash', warnings: [], valuation: { base_currency: 'CNY', checked_at: '2026-01-02T00:00:00Z', observation_only: true, complete: false, net_asset_value: null, cash_balance: null, market_value: null, known_net_asset_value: '12345678901234567.12345678', known_cash_balance: '12345678901234567.12345678', known_market_value: '0', total_accounts: 0, valued_accounts: 0, accounts: [], warnings: [], fx: { batch, status: 'REFERENCE', age_days: 1, checked_at: '2026-01-02T00:00:00Z', observation_only: true, warnings: [] } }, comparison: { status, previous_snapshot_id: null, external_net_flow: null, interval_pnl: null, flows: [], missing_fx_dates: [], warnings: [] } })
@@ -19,8 +19,44 @@ beforeEach(() => {
   vi.mocked(api.getSnapshot).mockResolvedValue(cast(snapshot()))
   vi.mocked(api.createSnapshot).mockResolvedValue(cast(snapshot()))
   vi.mocked(api.archiveFxReference).mockResolvedValue(cast({ requested_date: '2026-01-01', batch, checked_at: '2026-01-02T00:00:00Z', observation_only: true, warnings: [] }))
+  vi.mocked(api.getPortfolioReturns).mockResolvedValue(cast({ base_currency: 'CNY', snapshot_count: 0, twr_status: 'NO_SNAPSHOTS', twr_cumulative: null, mwr_status: 'NO_SNAPSHOTS', mwr_annualized: null, mwr_from: null, mwr_to: null, periods: [], warnings: [] }))
 })
 describe('观察快照', () => {
+  it('收益分析不把无快照呈现为0收益，并标注覆盖不足', async () => {
+    const wrapper = mount(SnapshotsPanel); await flushPromises()
+    expect(api.getPortfolioReturns).toHaveBeenCalledWith('CNY', expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    const panel = wrapper.get('[data-testid="portfolio-return-analysis"]')
+    expect(panel.text()).toContain('尚无快照')
+    expect(panel.text()).not.toContain('0%')
+    wrapper.unmount()
+  })
+  it('百分比按十进制定点数展示TWR/MWR与现金流区间状态', async () => {
+    vi.mocked(api.getPortfolioReturns).mockResolvedValue(cast({
+      base_currency: 'CNY', snapshot_count: 2, twr_status: 'AVAILABLE', twr_cumulative: '0.1',
+      mwr_status: 'AVAILABLE', mwr_annualized: '0.05', mwr_from: '2026-01-01T00:00:00Z', mwr_to: '2026-02-01T00:00:00Z',
+      periods: [{ from_snapshot_id: 'a', to_snapshot_id: 'b', from_time: '2026-01-01T00:00:00Z', to_time: '2026-02-01T00:00:00Z', interval_pnl: '10', external_net_flow: '0', return_rate: '0.1', status: 'TWR_COMPUTABLE' }], warnings: [],
+    }))
+    const wrapper = mount(SnapshotsPanel); await flushPromises()
+    const panel = wrapper.get('[data-testid="portfolio-return-analysis"]')
+    expect(panel.text()).toContain('10%')
+    expect(panel.text()).toContain('5%')
+    expect(panel.text()).not.toContain('1,000%')
+    expect(panel.text()).toContain('2026/2/1')
+    wrapper.unmount()
+  })
+  it('切换基准币种后迟到的旧收益响应不能覆盖新币种结果', async () => {
+    let resolveOld!: (value: never) => void
+    vi.mocked(api.getPortfolioReturns).mockImplementationOnce(() => new Promise(done => { resolveOld = done }))
+    const wrapper = mount(SnapshotsPanel)
+    await flushPromises()
+    await wrapper.get('[aria-label="快照基准币种"]').setValue('USD')
+    await flushPromises()
+    expect(api.getPortfolioReturns).toHaveBeenLastCalledWith('USD', expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    resolveOld(cast({ base_currency: 'CNY', snapshot_count: 0, twr_status: 'NO_SNAPSHOTS', twr_cumulative: null, mwr_status: 'NO_SNAPSHOTS', mwr_annualized: null, periods: [], warnings: [] }))
+    await flushPromises()
+    expect(wrapper.get('[data-testid="portfolio-return-analysis"]').text()).toContain('USD')
+    wrapper.unmount()
+  })
   it('空列表只发 GET，不自动生成或归档', async () => {
     vi.mocked(api.getSnapshots).mockResolvedValue(cast({ items: [], page: 1, page_size: 20, total: 0 }))
     const wrapper = mount(SnapshotsPanel); await flushPromises()
