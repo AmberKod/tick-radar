@@ -205,3 +205,32 @@ class PortfolioSummary(StrictModel):
     checked_at: Timestamp
     calculation_version: Literal["moving-average-v1"] = "moving-average-v1"
     warnings: list[str] = Field(default_factory=list)
+
+
+class PortfolioCsvImportRequest(StrictModel):
+    batch_id: EntityId
+    csv_text: str = Field(strict=True, min_length=1, max_length=1_000_000)
+
+
+class PortfolioCsvImportRow(StrictModel):
+    line_number: int
+    valid: bool
+    errors: list[str]
+    entry: dict | None
+    symbol: str
+
+
+class PortfolioCsvImportPreview(StrictModel):
+    account_id: str
+    account_currency: str
+    batch_id: str
+    total_rows: int
+    valid_rows: int
+    invalid_rows: int
+    items: list[PortfolioCsvImportRow]
+
+
+class PortfolioCsvImportResult(StrictModel):
+    committed: bool
+    imported: int
+    preview: PortfolioCsvImportPreview

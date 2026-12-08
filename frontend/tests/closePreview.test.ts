@@ -69,16 +69,16 @@ function deferResponse() {
 }
 
 describe('日终预检', () => {
-  it('空证券和北京时间默认日期不触发请求，组合页第六个标签按需挂载', async () => {
+  it('空证券和北京时间默认日期不触发请求，组合页日终预检标签按需挂载', async () => {
     fetchMock.mockResolvedValueOnce(Response.json({ items: [] }))
     const wrapper = mount(PortfolioPage)
     wrappers.push(wrapper)
     await flushPromises()
     const tabs = wrapper.findAll('[role="tab"]')
-    expect(tabs).toHaveLength(7)
+    expect(tabs).toHaveLength(8)
     expect(wrapper.find('input[name="symbol"]').exists()).toBe(false)
-    expect(tabs[5]!.text()).toBe('日终预检')
-    await tabs[5]!.trigger('click')
+    expect(tabs[6]!.text()).toBe('日终预检')
+    await tabs[6]!.trigger('click')
     await flushPromises()
     expect((wrapper.get(symbol).element as HTMLInputElement).value).toBe('')
     expect((wrapper.get(date).element as HTMLInputElement).value).toBe('2026-07-03')

@@ -822,6 +822,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/portfolio/accounts/{account_id}/entries/import/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Csv Import */
+        post: operations["preview_csv_import_api_v1_portfolio_accounts__account_id__entries_import_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portfolio/accounts/{account_id}/entries/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Commit Csv Import */
+        post: operations["commit_csv_import_api_v1_portfolio_accounts__account_id__entries_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/portfolio/accounts/{account_id}/entries/{entry_id}/reverse": {
         parameters: {
             query?: never;
@@ -4581,6 +4615,56 @@ export interface components {
             preview?: components["schemas"]["ClosePreviewResponse"] | null;
             /** Reason */
             reason?: string | null;
+        };
+        /** PortfolioCsvImportPreview */
+        PortfolioCsvImportPreview: {
+            /** Account Id */
+            account_id: string;
+            /** Account Currency */
+            account_currency: string;
+            /** Batch Id */
+            batch_id: string;
+            /** Total Rows */
+            total_rows: number;
+            /** Valid Rows */
+            valid_rows: number;
+            /** Invalid Rows */
+            invalid_rows: number;
+            /** Items */
+            items: components["schemas"]["PortfolioCsvImportRow"][];
+        };
+        /** PortfolioCsvImportRequest */
+        PortfolioCsvImportRequest: {
+            /**
+             * Batch Id
+             * Format: uuid
+             */
+            batch_id: string;
+            /** Csv Text */
+            csv_text: string;
+        };
+        /** PortfolioCsvImportResult */
+        PortfolioCsvImportResult: {
+            /** Committed */
+            committed: boolean;
+            /** Imported */
+            imported: number;
+            preview: components["schemas"]["PortfolioCsvImportPreview"];
+        };
+        /** PortfolioCsvImportRow */
+        PortfolioCsvImportRow: {
+            /** Line Number */
+            line_number: number;
+            /** Valid */
+            valid: boolean;
+            /** Errors */
+            errors: string[];
+            /** Entry */
+            entry: {
+                [key: string]: unknown;
+            } | null;
+            /** Symbol */
+            symbol: string;
         };
         /** PortfolioEntry */
         PortfolioEntry: {
@@ -10513,6 +10597,148 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PortfolioEntry"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    preview_csv_import_api_v1_portfolio_accounts__account_id__entries_import_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortfolioCsvImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioCsvImportPreview"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    commit_csv_import_api_v1_portfolio_accounts__account_id__entries_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortfolioCsvImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioCsvImportResult"];
                 };
             };
             /** @description Unauthorized */

@@ -63,6 +63,104 @@ def accepted(response):
     return response.json()
 
 
+CSV_HEADER = (
+    "occurred_at,kind,symbol,quantity,price,amount,fee,tax,"
+    "split_new_shares,split_old_shares,note"
+)
+
+
+def csv_rows(*rows):
+    return CSV_HEADER + "\n" + "\n".join(",".join(row) for row in rows)
+
+
+def test_csv_import_preview_is_read_only_and_commit_is_idempotent(client):
+    owner = account(client)
+    sid = security(client)
+    body = {
+        "batch_id": str(uuid4()),
+        "csv_text": csv_rows(
+            [TIME, "DEPOSIT", "", "", "", "10000", "", "", "", "", "seed"],
+            [TIME, "BUY", "CN:600519", "100", "10", "", "0", "0", "", "", "entry"],
+        ),
+    }
+    preview = client.post(f"{URL}/{owner['id']}/entries/import/preview", headers=TOKEN, json=body)
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["valid_rows"] == 2
+    assert preview.json()["invalid_rows"] == 0
+    assert client.get(f"{URL}/{owner['id']}/ledger", headers=TOKEN).json()["total"] == 0
+    committed = client.post(f"{URL}/{owner['id']}/entries/import", headers=TOKEN, json=body)
+    assert committed.status_code == 200, committed.text
+    assert committed.json()["committed"] is True
+    assert committed.json()["imported"] == 2
+    replayed = client.post(f"{URL}/{owner['id']}/entries/import", headers=TOKEN, json=body)
+    assert replayed.status_code == 200
+    assert replayed.json()["imported"] == 2
+    assert client.get(f"{URL}/{owner['id']}/ledger", headers=TOKEN).json()["total"] == 2
+    assert sid
+
+
+def test_csv_import_invalid_rows_block_entire_batch(client):
+    owner = account(client)
+    body = {
+        "batch_id": str(uuid4()),
+        "csv_text": csv_rows(
+            [TIME, "DEPOSIT", "", "", "", "10000", "", "", "", "", "seed"],
+            [TIME, "BUY", "CN:NOT-REGISTERED", "100", "10", "", "0", "0", "", "", "unknown"],
+        ),
+    }
+    result = client.post(f"{URL}/{owner['id']}/entries/import", headers=TOKEN, json=body)
+    assert result.status_code == 200
+    assert result.json()["committed"] is False
+    assert result.json()["imported"] == 0
+    assert "尚未登记" in result.json()["preview"]["items"][1]["errors"][0]
+    assert client.get(f"{URL}/{owner['id']}/ledger", headers=TOKEN).json()["total"] == 0
+
+
+def test_csv_import_rolls_back_all_rows_if_ledger_replay_fails(client):
+    owner = account(client)
+    sid = security(client)
+    body = {
+        "batch_id": str(uuid4()),
+        "csv_text": csv_rows(
+            [TIME, "DEPOSIT", "", "", "", "1", "", "", "", "", "seed"],
+            [TIME, "BUY", "CN:600519", "100", "10", "", "0", "0", "", "", "insufficient"],
+        ),
+    }
+    result = client.post(f"{URL}/{owner['id']}/entries/import", headers=TOKEN, json=body)
+    assert result.status_code == 409, result.text
+    assert client.get(f"{URL}/{owner['id']}/ledger", headers=TOKEN).json()["total"] == 0
+    assert sid
+
+
+def test_csv_import_rejects_duplicate_rows_header_and_currency_mismatch(client):
+    owner = account(client)
+    usd_owner = account(client, currency="USD")
+    sid = security(client)
+    row = [TIME, "BUY", "CN:600519", "100", "10", "", "0", "0", "", "", "same"]
+    duplicate = client.post(
+        f"{URL}/{owner['id']}/entries/import/preview",
+        headers=TOKEN,
+        json={"batch_id": str(uuid4()), "csv_text": csv_rows(row, row)},
+    )
+    assert duplicate.status_code == 200
+    assert duplicate.json()["invalid_rows"] == 1
+    assert "重复" in duplicate.json()["items"][1]["errors"][0]
+    mismatch = client.post(
+        f"{URL}/{usd_owner['id']}/entries/import/preview",
+        headers=TOKEN,
+        json={"batch_id": str(uuid4()), "csv_text": csv_rows(row)},
+    )
+    assert mismatch.json()["invalid_rows"] == 1
+    assert "币种" in mismatch.json()["items"][0]["errors"][0]
+    invalid_header = client.post(
+        f"{URL}/{owner['id']}/entries/import/preview",
+        headers=TOKEN,
+        json={"batch_id": str(uuid4()), "csv_text": "kind,amount\\nDEPOSIT,10"},
+    )
+    assert invalid_header.status_code == 422
+    assert sid
+
+
 def test_manual_domain_and_full_exit():
     d = Decimal
     facts = [

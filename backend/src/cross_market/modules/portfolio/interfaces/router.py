@@ -2,12 +2,15 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Response
 
-from cross_market.modules.portfolio.application import accounts, ledger, summary
+from cross_market.modules.portfolio.application import accounts, csv_import, ledger, summary
 from cross_market.modules.portfolio.application.schemas import (
     PortfolioAccount,
     PortfolioAccountCreate,
     PortfolioAccountList,
     PortfolioAccountUpdate,
+    PortfolioCsvImportPreview,
+    PortfolioCsvImportRequest,
+    PortfolioCsvImportResult,
     PortfolioEntry,
     PortfolioEntryCreate,
     PortfolioEntryPage,
@@ -67,6 +70,23 @@ async def list_ledger(
 @router.post("/accounts/{account_id}/entries", response_model=PortfolioEntry, status_code=201)
 async def create_entry(account_id: EntityId, body: PortfolioEntryCreate, session: Session):
     return await ledger.create_entry(session, account_id, body)
+
+
+@router.post(
+    "/accounts/{account_id}/entries/import/preview",
+    response_model=PortfolioCsvImportPreview,
+)
+async def preview_csv_import(
+    account_id: EntityId, body: PortfolioCsvImportRequest, session: Session
+):
+    return await csv_import.preview_import(session, account_id, body.batch_id, body.csv_text)
+
+
+@router.post("/accounts/{account_id}/entries/import", response_model=PortfolioCsvImportResult)
+async def commit_csv_import(
+    account_id: EntityId, body: PortfolioCsvImportRequest, session: Session
+):
+    return await csv_import.commit_import(session, account_id, body.batch_id, body.csv_text)
 
 
 @router.post(

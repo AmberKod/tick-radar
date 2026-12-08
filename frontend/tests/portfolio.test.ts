@@ -14,7 +14,7 @@ import * as api from '../src/modules/portfolio/api'
 import { ApiError } from '../src/shared/api/client'
 import type { PortfolioAccount, PortfolioEntry, PortfolioSummary } from '../src/modules/portfolio/types'
 import type { SecurityDTO } from '../src/modules/securities'
-vi.mock('../src/modules/portfolio/api', () => ({ getAccounts: vi.fn(), createAccount: vi.fn(), updateAccount: vi.fn(), getSummary: vi.fn(), getLedger: vi.fn(), getValuation: vi.fn(), createEntry: vi.fn(), reverseEntry: vi.fn() }))
+vi.mock('../src/modules/portfolio/api', () => ({ getAccounts: vi.fn(), createAccount: vi.fn(), updateAccount: vi.fn(), getSummary: vi.fn(), getLedger: vi.fn(), getValuation: vi.fn(), createEntry: vi.fn(), reverseEntry: vi.fn(), previewCsvImport: vi.fn(), commitCsvImport: vi.fn() }))
 const account: PortfolioAccount = { id: 'a', name: '测试人民币', currency: 'CNY', is_active: true, created_at: '', updated_at: '' }
 const second: PortfolioAccount = { ...account, id: 'b', name: '另一账户' }
 const security: SecurityDTO = { id: 'security', symbol: 'sh600000', name: '合成证券', currency: 'CNY', market: 'CN', exchange: 'SSE', security_type: 'STOCK', status: 'ACTIVE', source: 'TENCENT_LOOKUP', asset_class: 'EQUITY', venue_symbol: null, underlying_symbol: null, settle_asset: null, created_at: '', updated_at: '' }
@@ -27,6 +27,8 @@ beforeEach(() => {
   vi.mocked(api.getSummary).mockResolvedValue(summary)
   vi.mocked(api.getLedger).mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 })
   vi.mocked(api.getValuation).mockRejectedValue(new Error('缓存未覆盖'))
+  vi.mocked(api.previewCsvImport).mockReset()
+  vi.mocked(api.commitCsvImport).mockReset()
 })
 function setupPortfolio() { let store!: ReturnType<typeof usePortfolio>; const wrapper = mount(defineComponent({ setup() { store = usePortfolio(); return () => null } })); return { store, wrapper } }
 describe('资产组合账本', () => {
@@ -48,6 +50,27 @@ describe('资产组合账本', () => {
     expect(api.createAccount).toHaveBeenCalledWith({ name: '测试人民币', currency: 'CNY' }, expect.objectContaining({ signal: expect.any(AbortSignal) }))
     expect(api.getSummary).toHaveBeenCalledWith('a', expect.anything())
     expect(wrapper.text()).toContain('100'); wrapper.unmount()
+  })
+  it('CSV导入先预览，用户确认后用同一批次ID提交整批', async () => {
+    const preview = { account_id: 'a', account_currency: 'CNY', batch_id: 'batch-1', total_rows: 1, valid_rows: 1, invalid_rows: 0, items: [{ line_number: 2, valid: true, errors: [], entry: null, symbol: '' }] }
+    vi.mocked(api.previewCsvImport).mockResolvedValue(preview as never)
+    vi.mocked(api.commitCsvImport).mockResolvedValue({ committed: true, imported: 1, preview } as never)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const wrapper = mount(PortfolioPage, { global: { stubs: { SecuritySearch: true } } }); await flushPromises()
+    await wrapper.findAll('[role="tab"]').find(item => item.text() === '导入 CSV')!.trigger('click')
+    const fileInput = wrapper.get('input[type="file"]')
+    Object.defineProperty(fileInput.element, 'files', { value: [{ name: 'ledger.csv', text: async () => 'occurred_at,kind\\n' }] })
+    await fileInput.trigger('change')
+    await wrapper.findAll('[data-testid="csv-import-panel"] button').find(item => item.text() === '解析并预览')!.trigger('click')
+    await flushPromises()
+    expect(api.previewCsvImport).toHaveBeenCalledOnce()
+    expect(api.commitCsvImport).not.toHaveBeenCalled()
+    await wrapper.findAll('[data-testid="csv-import-panel"] button').find(item => item.text() === '确认整批导入')!.trigger('click')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(api.commitCsvImport).toHaveBeenCalledWith('a', { batch_id: 'batch-1', csv_text: 'occurred_at,kind\\n' })
+    expect(wrapper.text()).toContain('已导入 1 条流水')
+    wrapper.unmount()
   })
   it('拆并股payload验证比例边界、证券与来源备注，并清零所有现金和成交字段', () => {
     const base = { ...newDraft(), kind: 'SPLIT' as const, split_new_shares: '4', split_old_shares: '1', note: '来源：发行人公告', quantity: '9', price: '8', amount: '7', fee: '6', tax: '5' }
