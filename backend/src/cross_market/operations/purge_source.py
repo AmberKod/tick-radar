@@ -381,12 +381,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--inventory", action="store_true", help="只盘点全部存储，不删任何东西")
     parser.add_argument("--apply", action="store_true", help="真正执行删除（默认只试运行）")
     parser.add_argument(
+        "--confirm-writers-stopped",
+        action="store_true",
+        help="操作人确认相关 API、采集器、投递 worker 已停止写入；不代表工具自动验证停写",
+    )
+    parser.add_argument(
         "--purge-derived",
         action="store_true",
         help="连同不带来源标识的派生表一起整体删除（会删掉用户自己的历史记录）",
     )
     parser.add_argument("--json", action="store_true", help="以 JSON 输出，便于留档")
     args = parser.parse_args(argv)
+    if args.inventory and (args.apply or args.source or args.purge_derived):
+        parser.error("--inventory 不能与 --source、--apply 或 --purge-derived 混用")
+    if args.apply and not args.confirm_writers_stopped:
+        parser.error("执行删除前必须先停写，并显式传入 --confirm-writers-stopped")
+    if args.purge_derived and not args.source:
+        parser.error("--purge-derived 必须指定 --source；这是全表删除，不是按源过滤")
 
     runner = DockerRunner()
     try:

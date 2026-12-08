@@ -361,7 +361,7 @@ def test_cli_returns_nonzero_when_verification_fails(capsys, monkeypatch):
     monkeypatch.setattr(
         "cross_market.operations.purge_source.DockerRunner", StubbornRunner
     )
-    assert main(["--source", "finnhub", "--apply"]) == 1
+    assert main(["--source", "finnhub", "--apply", "--confirm-writers-stopped"]) == 1
     captured = capsys.readouterr()
     assert "清除后仍有匹配记录" in captured.err
     assert "已执行" not in captured.out
@@ -383,6 +383,52 @@ def test_apply_derived_success_includes_derived_verification():
     result = apply(runner, "finnhub", purge_derived=True)
     assert result["remaining"]["t_tail_session"] == 0
     assert result["remaining"]["t_asset_observation_snapshot"] == 0
+
+
+@pytest.mark.parametrize("arguments", [
+    ["--source", "finnhub", "--apply"],
+    ["--inventory", "--apply", "--confirm-writers-stopped"],
+    ["--inventory", "--source", "finnhub"],
+    ["--purge-derived"],
+])
+def test_unsafe_cli_combinations_fail_before_opening_connections(arguments, monkeypatch):
+    def forbidden_runner():
+        pytest.fail("参数拒绝之前不应创建数据库连接入口")
+
+    monkeypatch.setattr("cross_market.operations.purge_source.DockerRunner", forbidden_runner)
+    with pytest.raises(SystemExit) as error:
+        main(arguments)
+    assert error.value.code == 2
+
+
+def test_database_transaction_failure_never_clears_redis():
+    class FailingRunner(FakeRunner):
+        def transaction(self, steps):
+            raise PurgeError("模拟事务失败，连接关闭回滚")
+
+    runner = FailingRunner()
+    with pytest.raises(PurgeError, match="事务失败"):
+        apply(runner, "finnhub")
+    assert runner.redis_calls == []
+
+
+def test_transaction_assertion_rolls_back_earlier_deletes_in_isolated_database():
+    """SQLite内存库执行同一语句生成器的事务及CHECK断言；只适配临时表声明语法。"""
+    connection = sqlite3.connect(":memory:")
+    connection.execute("CREATE TABLE child(id INTEGER PRIMARY KEY)")
+    connection.execute("INSERT INTO child VALUES(1)")
+    connection.commit()
+    script = transaction_sql([("DELETE FROM child", "SELECT 1")])
+    script = script.replace("CREATE TEMPORARY TABLE", "CREATE TEMP TABLE")
+    script = script.replace("START TRANSACTION", "BEGIN TRANSACTION")
+    try:
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.executescript(script)
+        assert connection.in_transaction
+        connection.rollback()
+        assert connection.execute("SELECT COUNT(*) FROM child").fetchone()[0] == 1
+    finally:
+        connection.close()
 
 
 def test_lua_deletes_quotes_and_preserves_operational_keys():
