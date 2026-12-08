@@ -1,9 +1,12 @@
 import asyncio
 import hashlib
 import json
+from collections import OrderedDict
+from copy import deepcopy
 from dataclasses import asdict
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
+from time import monotonic
 from typing import Protocol
 
 from cross_market.modules.indicators.application.extras import (
@@ -33,8 +36,58 @@ class HistoryReader(Protocol):
 
 
 class IndicatorService:
-    def __init__(self, history_service: HistoryReader):
+    def __init__(
+        self,
+        history_service: HistoryReader,
+        *,
+        cache_size: int = 32,
+        cache_ttl_seconds: float = 60,
+    ):
+        if not isinstance(cache_size, int) or not 0 <= cache_size <= 128:
+            raise ValueError("cache_size必须在0至128之间，0表示关闭")
+        if not 0 < cache_ttl_seconds <= 300:
+            raise ValueError("cache_ttl_seconds必须在0至300秒之间")
         self.history_service = history_service
+        self._cache_size = cache_size
+        self._cache_ttl = cache_ttl_seconds
+        self._clock = monotonic
+        self._results = OrderedDict()
+        # 同实例计算阶段串行化，重复请求等待首个计算，避免每个请求起一条计算线程。
+        # 获取历史仍在锁外，每次用最新元数据重建响应；不缓存失败或整份历史响应。
+        self._calculation_lock = asyncio.Lock()
+
+    async def _calculate(self, request, source, bars, parameters, extras):
+        key_data = {
+            "algorithm": "daily-decimal80-v1",
+            "request": request.model_dump(mode="json"),
+            "source_context": {
+                "symbol": source.symbol,
+                "market": source.market,
+                "currency": source.currency,
+                "adjustment": source.adjustment,
+                "source": source.source,
+            },
+            "bars": [item.model_dump(mode="json") for item in source.bars],
+        }
+        canonical = json.dumps(key_data, sort_keys=True, separators=(",", ":"))
+        key = hashlib.sha256(canonical.encode()).hexdigest()
+        async with self._calculation_lock:
+            now = self._clock()
+            expired = [k for k, entry in self._results.items() if now - entry[0] >= self._cache_ttl]
+            for expired_key in expired:
+                del self._results[expired_key]
+            cached = self._results.get(key)
+            if cached is not None:
+                self._results.move_to_end(key)
+                return deepcopy(cached[1])
+            points = await asyncio.to_thread(calculate_daily, bars, parameters)
+            extra_points = await asyncio.to_thread(compute, bars, extras) if extras else None
+            result = (points, extra_points, datetime.now(UTC))
+            if self._cache_size:
+                self._results[key] = (self._clock(), deepcopy(result))
+                while len(self._results) > self._cache_size:
+                    self._results.popitem(last=False)
+            return result
 
     async def calculate_daily(self, request: IndicatorRequest) -> DailyIndicatorsResponse:
         parameters = request.parameters.model_dump()
@@ -61,8 +114,9 @@ class IndicatorService:
                 if not opening.is_finite() or opening <= 0 or not low <= opening <= high:
                     raise ValueError("日线开盘价无效")
                 bars.append(Bar(item.date, high, low, close))
-            points = await asyncio.to_thread(calculate_daily, bars, p)
-            extra_points = await asyncio.to_thread(compute, bars, extras) if extras else None
+            points, extra_points, calculated_at = await self._calculate(
+                request, source, bars, p, extras
+            )
         except (ValueError, InvalidOperation) as exc:
             raise AppError(503, "INDICATOR_HISTORY_INVALID", "指标源日线数据无效") from exc
         visible = source.bars[-request.limit :]
@@ -125,7 +179,7 @@ class IndicatorService:
             visible_bars=len(visible),
             points=[IndicatorPoint(**asdict(point)) for point in points[-request.limit :]],
             as_of=latest,
-            calculated_at=datetime.now(UTC),
+            calculated_at=calculated_at,
             warnings=warnings,
             formula_notes=[
                 "SMA：n根收盘价均值，前n-1根为空",

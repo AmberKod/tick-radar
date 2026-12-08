@@ -1,10 +1,11 @@
+import asyncio
 import hashlib
 import json
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, localcontext
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pandas as pd
@@ -354,3 +355,140 @@ async def test_api_public_readonly_and_validation():
     operation = schema["paths"]["/api/v1/indicators/daily"]["post"]
     assert operation["security"] == [{"HTTPBearer": []}]
     assert "422" in operation["responses"]
+
+
+async def test_daily_cache_reuses_calculation_but_refreshes_metadata(monkeypatch):
+    source = source_history()
+    reader = SimpleNamespace(get_history=AsyncMock(return_value=source))
+    service = IndicatorService(reader)
+    calculation = Mock(wraps=calculate_daily)
+    monkeypatch.setattr(
+        "cross_market.modules.indicators.application.service.calculate_daily", calculation
+    )
+    request = IndicatorRequest(symbol="US:AAPL", limit=10)
+    first = await service.calculate_daily(request)
+    source.checked_at += timedelta(seconds=5)
+    source.warnings = ["新的来源提示"]
+    source.history_complete = False
+    second = await service.calculate_daily(request)
+    assert calculation.call_count == 1
+    assert reader.get_history.await_count == 2
+    assert first.points == second.points
+    assert first.calculated_at == second.calculated_at
+    assert second.history.checked_at > first.history.checked_at
+    assert "新的来源提示" in second.warnings
+    assert "源提示" not in second.warnings
+    first.points[-1].ma = "被调用方修改"
+    third = await service.calculate_daily(request)
+    assert third.points[-1].ma == second.points[-1].ma
+
+
+async def test_daily_cache_invalidates_on_earlier_bar_revision(monkeypatch):
+    source = source_history()
+    reader = SimpleNamespace(get_history=AsyncMock(return_value=source))
+    service = IndicatorService(reader)
+    calculation = Mock(wraps=calculate_daily)
+    monkeypatch.setattr(
+        "cross_market.modules.indicators.application.service.calculate_daily", calculation
+    )
+    request = IndicatorRequest(symbol="US:AAPL")
+    await service.calculate_daily(request)
+    latest = source.latest_date
+    source.bars[0].close = "11.5"
+    await service.calculate_daily(request)
+    assert source.latest_date == latest
+    assert calculation.call_count == 2
+
+
+async def test_daily_cache_concurrent_identical_requests_compute_once(monkeypatch):
+    reader = SimpleNamespace(get_history=AsyncMock(return_value=source_history()))
+    service = IndicatorService(reader)
+    calculation = Mock(wraps=calculate_daily)
+    monkeypatch.setattr(
+        "cross_market.modules.indicators.application.service.calculate_daily", calculation
+    )
+    request = IndicatorRequest(symbol="US:AAPL")
+    results = await asyncio.gather(*(service.calculate_daily(request) for _ in range(6)))
+    assert calculation.call_count == 1
+    assert reader.get_history.await_count == 6
+    assert all(result.points == results[0].points for result in results)
+
+
+async def test_daily_cache_parameters_extras_and_adjustment_are_isolated(monkeypatch):
+    from cross_market.modules.indicators.application.schemas import IndicatorExtraParameters
+
+    reader = SimpleNamespace(get_history=AsyncMock(return_value=source_history()))
+    service = IndicatorService(reader)
+    calculation = Mock(wraps=calculate_daily)
+    monkeypatch.setattr(
+        "cross_market.modules.indicators.application.service.calculate_daily", calculation
+    )
+    requests = [
+        IndicatorRequest(symbol="US:AAPL"),
+        IndicatorRequest(symbol="US:AAPL", parameters=IndicatorParameters(ma_period=20)),
+        IndicatorRequest(symbol="US:AAPL", adjustment="qfq"),
+        IndicatorRequest(symbol="US:AAPL", extras=IndicatorExtraParameters()),
+        IndicatorRequest(symbol="US:AAPL", extras=IndicatorExtraParameters(rsi_period=10)),
+        IndicatorRequest(symbol="US:AAPL", limit=100),
+        IndicatorRequest(symbol="US:MSFT"),
+    ]
+    for request in requests:
+        await service.calculate_daily(request)
+        await service.calculate_daily(request)
+    assert calculation.call_count == len(requests)
+
+
+async def test_daily_cache_lru_and_expiry_are_bounded(monkeypatch):
+    reader = SimpleNamespace(get_history=AsyncMock(return_value=source_history()))
+    service = IndicatorService(reader, cache_size=2, cache_ttl_seconds=10)
+    clock = [0.0]
+    service._clock = lambda: clock[0]
+    calculation = Mock(wraps=calculate_daily)
+    monkeypatch.setattr(
+        "cross_market.modules.indicators.application.service.calculate_daily", calculation
+    )
+    a, b, c = [IndicatorRequest(symbol="US:AAPL", limit=n) for n in (10, 11, 12)]
+    for request in (a, b, a, c, a):
+        await service.calculate_daily(request)
+    assert calculation.call_count == 3
+    assert len(service._results) == 2
+    await service.calculate_daily(b)
+    assert calculation.call_count == 4
+    clock[0] = 10.0
+    await service.calculate_daily(b)
+    assert calculation.call_count == 5
+    assert len(service._results) == 1
+
+
+async def test_daily_cache_does_not_hide_errors_or_cache_failed_calculation(monkeypatch):
+    reader = SimpleNamespace(get_history=AsyncMock(return_value=source_history()))
+    service = IndicatorService(reader)
+    request = IndicatorRequest(symbol="US:AAPL")
+    calculation = Mock(side_effect=[ValueError("无效历史"), calculate_daily(
+        [Bar(item.date, Decimal(item.high), Decimal(item.low), Decimal(item.close))
+         for item in source_history().bars], Params()
+    )])
+    monkeypatch.setattr(
+        "cross_market.modules.indicators.application.service.calculate_daily", calculation
+    )
+    with pytest.raises(AppError):
+        await service.calculate_daily(request)
+    await service.calculate_daily(request)
+    assert calculation.call_count == 2
+    reader.get_history.side_effect = AppError(503, "HISTORY_UNAVAILABLE", "上游不可用")
+    with pytest.raises(AppError, match="上游不可用"):
+        await service.calculate_daily(request)
+
+
+async def test_daily_cache_can_be_disabled(monkeypatch):
+    reader = SimpleNamespace(get_history=AsyncMock(return_value=source_history()))
+    service = IndicatorService(reader, cache_size=0)
+    calculation = Mock(wraps=calculate_daily)
+    monkeypatch.setattr(
+        "cross_market.modules.indicators.application.service.calculate_daily", calculation
+    )
+    request = IndicatorRequest(symbol="US:AAPL")
+    await service.calculate_daily(request)
+    await service.calculate_daily(request)
+    assert calculation.call_count == 2
+    assert not service._results
