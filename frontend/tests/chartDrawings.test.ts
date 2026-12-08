@@ -12,6 +12,8 @@ const valid: ChartDrawing[] = [
   { id: 'h1', tool: 'horizontal', anchors: [{ time: '2026-12-01', price: 100 }], createdAt: 1 },
   { id: 't1', tool: 'trendline', anchors: [{ time: '2026-12-01', price: 100 }, { time: '2026-12-02', price: 110 }], createdAt: 2 },
   { id: 'r1', tool: 'rectangle', anchors: [{ time: 1796169600, price: 90 }, { time: 1796256000, price: 105 }], createdAt: 3 },
+  { id: 'm1', tool: 'measure', anchors: [{ time: 1796169600, price: 100 }, { time: 1796256000, price: 105 }], createdAt: 4 },
+  { id: 'f1', tool: 'fibonacci', anchors: [{ time: 1796169600, price: 100 }, { time: 1796256000, price: 120 }], createdAt: 5 },
 ]
 
 function memoryStorage() {
@@ -46,7 +48,7 @@ describe('K线个人手绘存储', () => {
       { ...valid[0], id: 'bad-price', anchors: [{ time: '2026-12-01', price: Number.NaN }] },
       { ...valid[0], id: 'bad-time', anchors: [{ time: 'not-a-date', price: 1 }] },
       { ...valid[0], id: 'bad-count', anchors: [] },
-      { ...valid[1], id: 'bad-tool', tool: 'fibonacci' },
+      { ...valid[1], id: 'bad-tool', tool: 'unsupported' },
     ] })
     expect(parseDrawings(raw)).toEqual([valid[0]])
   })

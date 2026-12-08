@@ -169,6 +169,61 @@ describe('公共历史日线', () => {
     expect(restored.findAll('.manual-drawing').length).toBe(2)
     restored.unmount()
   })
+  it('区间测量展示变化百分比、价格差、K线数和精确成交量合计', async () => {
+    const measureBars = [
+      { ...bars[0]!, date: '2026-11-19', open: '99', high: '102', low: '98', close: '100', volume: '9007199254740993.25' },
+      { ...bars[0]!, date: '2026-11-20', open: '100', high: '105', low: '99', close: '102', volume: '2.5' },
+      { ...bars[0]!, date: '2026-11-21', open: '102', high: '108', low: '101', close: '105', volume: '3.25' },
+    ]
+    const wrapper = mount(HistoryChart, { props: { bars: measureBars, symbol: 'US:AAPL', period: 'day' } })
+    const click = chart.click.mock.calls.at(-1)![0] as (param: { time: string; point: { y: number } }) => void
+    await wrapper.find('[data-testid="draw-measure"]').trigger('click')
+    click({ time: '2026-11-19', point: { y: 100 } })
+    click({ time: '2026-11-21', point: { y: 50 } })
+    await flushPromises()
+    expect(wrapper.find('.measure-label').text()).toContain('+50 (+50.00%)')
+    expect(wrapper.find('.measure-label').text()).toContain('3 根K')
+    expect(wrapper.find('.measure-label').text()).toContain('9007199254740999')
+    wrapper.unmount()
+  })
+  it('Fib回撤按两锚价格区间绘制常用参考位并按周期保存', async () => {
+    const wrapper = mount(HistoryChart, { props: { bars, symbol: 'US:AAPL', period: 'day' } })
+    const click = chart.click.mock.calls.at(-1)![0] as (param: { time: string; point: { y: number } }) => void
+    await wrapper.find('[data-testid="draw-fibonacci"]').trigger('click')
+    click({ time: '2026-11-19', point: { y: 100 } })
+    click({ time: '2026-11-20', point: { y: 80 } })
+    await flushPromises()
+    const key = 'tick-radar:chart-drawings:v1:US%3AAAPL:day'
+    const stored = JSON.parse(localStorage.getItem(key)!) as { drawings: { tool: string; anchors: { price: number }[] }[] }
+    expect(stored.drawings[0]).toMatchObject({ tool: 'fibonacci', anchors: [{ price: 100 }, { price: 120 }] })
+    expect(wrapper.findAll('.fib-levels line')).toHaveLength(7)
+    expect(wrapper.find('.fib-levels').text()).toContain('61.8% · 112.36')
+    wrapper.unmount()
+  })
+  it('保存区间测量快照和备注，重载后保留冻结统计', async () => {
+    const measureBars = [
+      { ...bars[0]!, date: '2026-11-19', open: '99', high: '102', low: '98', close: '100', volume: '10' },
+      { ...bars[0]!, date: '2026-11-20', open: '100', high: '105', low: '99', close: '105', volume: '20' },
+    ]
+    const wrapper = mount(HistoryChart, { props: { bars: measureBars, symbol: 'US:AAPL', period: 'day' } })
+    const click = chart.click.mock.calls.at(-1)![0] as (param: { time: string; point: { y: number } }) => void
+    await wrapper.find('[data-testid="draw-measure"]').trigger('click')
+    click({ time: '2026-11-19', point: { y: 100 } })
+    click({ time: '2026-11-20', point: { y: 50 } })
+    await flushPromises()
+    await wrapper.find('[data-testid="measurement-snapshot-0"]').trigger('click')
+    await wrapper.find('[aria-label="测量备注"]').setValue('突破区间')
+    await wrapper.find('[data-testid="save-measurement"]').trigger('click')
+    const key = 'tick-radar:chart-drawings:v1:US%3AAAPL:day'
+    const stored = JSON.parse(localStorage.getItem(key)!) as { drawings: { note?: string; frozenStats?: { percent: string; volume: string } }[] }
+    expect(stored.drawings[0]!.note).toBe('突破区间')
+    expect(stored.drawings[0]!.frozenStats).toMatchObject({ percent: '+50.00%', volume: '30' })
+    wrapper.unmount()
+    const restored = mount(HistoryChart, { props: { bars: measureBars, symbol: 'US:AAPL', period: 'day' } })
+    await flushPromises()
+    expect(restored.find('[data-testid="measurement-snapshot-0"]').text()).toContain('突破区间')
+    restored.unmount()
+  })
   it('无证券上下文时禁用手绘，现有双击设预警行为保持不变', async () => {
     const wrapper = mount(HistoryChart, { props: { bars } })
     expect((wrapper.find('[data-testid="draw-trendline"]').element as HTMLButtonElement).disabled).toBe(true)

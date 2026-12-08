@@ -1,4 +1,4 @@
-export type DrawingTool = 'horizontal' | 'trendline' | 'rectangle'
+export type DrawingTool = 'horizontal' | 'trendline' | 'rectangle' | 'measure' | 'fibonacci'
 export type DrawingTime = string | number
 
 export interface DrawingAnchor {
@@ -11,6 +11,14 @@ export interface ChartDrawing {
   tool: DrawingTool
   anchors: DrawingAnchor[]
   createdAt: number
+  note?: string
+  frozenStats?: {
+    difference: string
+    percent: string
+    barCount: number
+    volume: string
+    direction: 'up' | 'down' | 'flat'
+  }
 }
 
 const DRAWING_SCHEMA = 'tick-radar-chart-drawings/1'
@@ -31,7 +39,7 @@ function parseDrawing(value: unknown): ChartDrawing | null {
   if (!value || typeof value !== 'object') return null
   const candidate = value as Partial<ChartDrawing>
   if (typeof candidate.id !== 'string' || candidate.id.length < 1 || candidate.id.length > 100) return null
-  if (!['horizontal', 'trendline', 'rectangle'].includes(candidate.tool || '')) return null
+  if (!['horizontal', 'trendline', 'rectangle', 'measure', 'fibonacci'].includes(candidate.tool || '')) return null
   if (!Array.isArray(candidate.anchors) || candidate.anchors.length !== expectedAnchors(candidate.tool!)) return null
   const anchors: DrawingAnchor[] = []
   for (const anchor of candidate.anchors) {
@@ -39,7 +47,24 @@ function parseDrawing(value: unknown): ChartDrawing | null {
     anchors.push({ time: anchor.time, price: anchor.price })
   }
   if (typeof candidate.createdAt !== 'number' || !Number.isFinite(candidate.createdAt) || candidate.createdAt < 0) return null
-  return { id: candidate.id, tool: candidate.tool!, anchors, createdAt: candidate.createdAt }
+  if (candidate.note !== undefined && (typeof candidate.note !== 'string' || candidate.note.length > 200)) return null
+  if (candidate.frozenStats !== undefined) {
+    const stats = candidate.frozenStats
+    if (!stats || typeof stats !== 'object'
+      || typeof stats.difference !== 'string' || !Number.isFinite(Number(stats.difference))
+      || typeof stats.percent !== 'string' || !Number.isFinite(Number(stats.percent.replace(/%$/, '')))
+      || !Number.isInteger(stats.barCount) || stats.barCount < 1
+      || typeof stats.volume !== 'string' || !/^\d+(?:\.\d+)?$/.test(stats.volume)
+      || !['up', 'down', 'flat'].includes(stats.direction)) return null
+  }
+  return {
+    id: candidate.id,
+    tool: candidate.tool!,
+    anchors,
+    createdAt: candidate.createdAt,
+    ...(candidate.note !== undefined ? { note: candidate.note } : {}),
+    ...(candidate.frozenStats !== undefined ? { frozenStats: candidate.frozenStats } : {}),
+  }
 }
 
 export function drawingStorageKey(symbol: string, period: 'day' | 'm15'): string | null {

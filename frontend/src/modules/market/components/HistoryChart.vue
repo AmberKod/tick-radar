@@ -30,11 +30,47 @@ const drawingTool = ref<DrawingTool | null>(null)
 const drawingDraft = ref<DrawingAnchor[]>([])
 const drawings = ref<ChartDrawing[]>([])
 const selectedDrawingId = ref<string | null>(null)
+const measurementNote = ref('')
 const overlayRevision = ref(0)
 let drawingDrag: { id: string; pointerId: number; startX: number; startY: number; anchors: DrawingAnchor[]; anchorIndex: number | null } | null = null
 const overlayWidth = ref(0)
 const drawingKey = computed(() => drawingStorageKey(props.symbol, props.period))
-const DRAWING_COLORS: Record<DrawingTool, string> = { horizontal: '#2563eb', trendline: '#d97706', rectangle: '#7c3aed' }
+const DRAWING_COLORS: Record<DrawingTool, string> = { horizontal: '#2563eb', trendline: '#d97706', rectangle: '#7c3aed', measure: '#0891b2', fibonacci: '#be185d' }
+const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1] as const
+function sumVolume(values: string[]): string {
+  const scale = 8
+  const factor = 10n ** BigInt(scale)
+  let total = 0n
+  for (const value of values) {
+    const match = String(value).trim().match(/^(\d+)(?:\.(\d+))?$/)
+    if (!match) continue
+    const fraction = (match[2] || '').slice(0, scale).padEnd(scale, '0')
+    total += BigInt(match[1]!) * factor + BigInt(fraction || '0')
+  }
+  const whole = total / factor
+  const fraction = String(total % factor).padStart(scale, '0').replace(/0+$/, '')
+  return fraction ? `${whole}.${fraction}` : String(whole)
+}
+
+function measurementStats(drawing: ChartDrawing) {
+  const [from, to] = drawing.anchors
+  if (!from || !to || from.price <= 0) return null
+  const fromIndex = props.bars.findIndex(bar => String(chartKey(bar)) === String(from.time))
+  const toIndex = props.bars.findIndex(bar => String(chartKey(bar)) === String(to.time))
+  if (fromIndex < 0 || toIndex < 0) return null
+  const start = Math.min(fromIndex, toIndex)
+  const end = Math.max(fromIndex, toIndex)
+  const difference = to.price - from.price
+  const percent = difference / from.price * 100
+  return {
+    difference: `${difference > 0 ? '+' : ''}${difference.toFixed(4).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')}`,
+    percent: `${percent > 0 ? '+' : ''}${percent.toFixed(2)}%`,
+    barCount: end - start + 1,
+    volume: sumVolume(props.bars.slice(start, end + 1).map(bar => bar.volume)),
+    direction: (difference > 0 ? 'up' : difference < 0 ? 'down' : 'flat') as 'up' | 'down' | 'flat',
+  }
+}
+
 const renderedDraft = computed(() => {
   const revision = overlayRevision.value
   if (!chart || !candlesSeries) return []
@@ -59,6 +95,12 @@ const renderedDrawings = computed(() => {
       ...drawing,
       revision,
       anchorPoints: validPoints,
+      fibLevels: drawing.tool === 'fibonacci' ? FIB_LEVELS.map(ratio => ({
+        ratio,
+        price: drawing.anchors[0]!.price + (drawing.anchors[1]!.price - drawing.anchors[0]!.price) * ratio,
+        y: candlesSeries!.priceToCoordinate(drawing.anchors[0]!.price + (drawing.anchors[1]!.price - drawing.anchors[0]!.price) * ratio),
+      })).filter(level => level.y != null) : [],
+      measure: drawing.tool === 'measure' ? (drawing.frozenStats || measurementStats(drawing)) : null,
       color: DRAWING_COLORS[drawing.tool],
       selected: drawing.id === selectedDrawingId.value,
       x1: drawing.tool === 'horizontal' ? 0 : validPoints[0]!.x,
@@ -69,6 +111,8 @@ const renderedDrawings = computed(() => {
       top: Math.min(validPoints[0]!.y, validPoints[1]?.y ?? validPoints[0]!.y),
       width: Math.abs((validPoints[1]?.x ?? validPoints[0]!.x) - validPoints[0]!.x),
       height: Math.abs((validPoints[1]?.y ?? validPoints[0]!.y) - validPoints[0]!.y),
+      labelX: Math.max(8, Math.min((validPoints[1]?.x ?? validPoints[0]!.x) + 10, container.value!.clientWidth - 205)),
+      labelY: Math.max(18, Math.min(validPoints[1]?.y ?? validPoints[0]!.y, height - 48)),
     }]
   })
 })
@@ -349,6 +393,23 @@ function beginDrawingDrag(id: string, event: PointerEvent, anchorIndex: number |
 }
 function selectDrawing(id: string, event: PointerEvent) {
   beginDrawingDrag(id, event, null)
+  measurementNote.value = drawings.value.find(item => item.id === id)?.note || ''
+}
+function selectDrawingFromList(id: string) {
+  selectedDrawingId.value = id
+  measurementNote.value = drawings.value.find(item => item.id === id)?.note || ''
+  overlayRevision.value += 1
+}
+function saveMeasurementSnapshot() {
+  if (!selectedDrawingId.value) return
+  const item = drawings.value.find(drawing => drawing.id === selectedDrawingId.value && drawing.tool === 'measure')
+  const stats = item ? measurementStats(item) : null
+  if (!item || !stats) return
+  drawings.value = drawings.value.map(drawing => drawing.id === item.id
+    ? { ...drawing, note: measurementNote.value.trim().slice(0, 200), frozenStats: stats }
+    : drawing)
+  persistDrawings()
+  overlayRevision.value += 1
 }
 function selectDrawingAnchor(id: string, anchorIndex: number, event: PointerEvent) {
   beginDrawingDrag(id, event, anchorIndex)
@@ -375,7 +436,7 @@ function moveDrawing(event: PointerEvent) {
   })
   if (anchors.some(anchor => anchor == null)) return
   drawings.value = drawings.value.map(item => item.id === drawingDrag!.id
-    ? { ...item, anchors: anchors as DrawingAnchor[] }
+    ? { ...item, anchors: anchors as DrawingAnchor[], frozenStats: undefined }
     : item)
   overlayRevision.value += 1
 }
@@ -523,11 +584,23 @@ function handleCanvasDblClick(event: MouseEvent) {
           <button type="button" data-testid="draw-horizontal" :disabled="!symbol" :aria-pressed="drawingTool === 'horizontal'" @click="activateDrawingTool('horizontal')">水平线</button>
           <button type="button" data-testid="draw-trendline" :disabled="!symbol" :aria-pressed="drawingTool === 'trendline'" @click="activateDrawingTool('trendline')">趋势线</button>
           <button type="button" data-testid="draw-rectangle" :disabled="!symbol" :aria-pressed="drawingTool === 'rectangle'" @click="activateDrawingTool('rectangle')">区间框</button>
+          <button type="button" data-testid="draw-measure" :disabled="!symbol" :aria-pressed="drawingTool === 'measure'" @click="activateDrawingTool('measure')">区间测量</button>
+          <button type="button" data-testid="draw-fibonacci" :disabled="!symbol" :aria-pressed="drawingTool === 'fibonacci'" @click="activateDrawingTool('fibonacci')">Fib回撤</button>
           <button type="button" data-testid="draw-undo" :disabled="!drawings.length && !drawingDraft.length" @click="undoDrawing">撤销</button>
           <button type="button" data-testid="draw-delete" :disabled="!selectedDrawingId" @click="deleteSelectedDrawing">删除选中</button>
           <button type="button" data-testid="draw-clear" :disabled="!drawings.length" @click="clearDrawings">清空</button>
           <button v-if="drawingTool" type="button" data-testid="draw-cancel" @click="cancelDrawing">取消{{ drawingDraft.length ? `（已点 ${drawingDraft.length}/${drawingAnchorCount(drawingTool)}）` : '' }}</button>
-          <span v-if="drawingTool" class="drawing-hint">{{ drawingTool === 'horizontal' ? '单击图表设置价位' : drawingTool === 'trendline' ? '依次单击起点和终点' : '依次单击区间两角' }}</span>
+          <span v-if="drawingTool" class="drawing-hint">{{ drawingTool === 'horizontal' ? '单击图表设置价位' : drawingTool === 'trendline' ? '依次单击起点和终点' : drawingTool === 'measure' ? '依次单击起点和终点' : drawingTool === 'fibonacci' ? '依次单击回撤区间两端' : '依次单击区间两角' }}</span>
+          <div v-if="drawings.some(item => item.tool === 'measure')" class="measurement-snapshots" role="group" aria-label="保存的区间测量">
+            <span class="drawing-hint">测量：</span>
+            <button v-for="(item, index) in drawings.filter(drawing => drawing.tool === 'measure')" :key="item.id" type="button" :data-testid="`measurement-snapshot-${index}`" :aria-pressed="selectedDrawingId === item.id" @click="selectDrawingFromList(item.id)">
+              {{ item.frozenStats ? item.frozenStats.percent : measurementStats(item)?.percent || '区间' }}{{ item.note ? ` · ${item.note}` : '' }}
+            </button>
+          </div>
+          <div v-if="drawings.find(item => item.id === selectedDrawingId && item.tool === 'measure')" class="measurement-save">
+            <input v-model="measurementNote" maxlength="200" aria-label="测量备注" placeholder="给区间测量添加备注（可选）" />
+            <button type="button" data-testid="save-measurement" @click="saveMeasurementSnapshot">保存测量快照</button>
+          </div>
         </div>
         <div v-if="points" class="hc-tabs" role="tablist" :aria-label="period === 'm15' ? '15分钟指标图层' : '日线指标图层'">
           <button v-for="tab in tabs" :key="tab" type="button" role="tab" :aria-selected="active === tab" @click="active = tab">{{ tab.toUpperCase() }}</button>
@@ -565,8 +638,19 @@ function handleCanvasDblClick(event: MouseEvent) {
       <div ref="container" class="chart-canvas" :style="{ height: `${height}px` }" :aria-label="period === 'm15' ? '历史15分钟与原始成交量图' : '历史日线与原始成交量图'" @dblclick="handleCanvasDblClick" />
       <svg v-if="drawings.length || drawingDraft.length" class="manual-drawing-overlay" :width="overlayWidth" :height="height" :viewBox="`0 0 ${overlayWidth} ${height}`" aria-label="K线个人手绘标注" @pointermove="moveDrawing" @pointerup="finishDrawingDrag" @pointercancel="finishDrawingDrag">
         <g v-for="item in renderedDrawings" :key="item.id" class="manual-drawing" @pointerdown.stop="selectDrawing(item.id, $event)">
-          <line v-if="item.tool === 'horizontal' || item.tool === 'trendline'" :x1="item.x1" :y1="item.y1" :x2="item.x2" :y2="item.tool === 'horizontal' ? item.y1 : item.y2" :stroke="item.color" :stroke-width="item.selected ? 3 : 2" stroke-dasharray="6 3" vector-effect="non-scaling-stroke" />
+          <line v-if="item.tool === 'horizontal' || item.tool === 'trendline' || item.tool === 'measure'" :x1="item.x1" :y1="item.y1" :x2="item.x2" :y2="item.tool === 'horizontal' ? item.y1 : item.y2" :stroke="item.color" :stroke-width="item.selected ? 3 : 2" stroke-dasharray="6 3" vector-effect="non-scaling-stroke" />
           <rect v-else :x="item.left" :y="item.top" :width="item.width" :height="item.height" :stroke="item.color" :fill="item.color" :fill-opacity="item.selected ? 0.18 : 0.08" :stroke-width="item.selected ? 3 : 2" stroke-dasharray="6 3" vector-effect="non-scaling-stroke" />
+          <g v-if="item.tool === 'fibonacci'" class="fib-levels" aria-label="Fib回撤参考位">
+            <g v-for="level in item.fibLevels" :key="`${item.id}-fib-${level.ratio}`">
+              <line :x1="Math.min(item.x1, item.x2)" :y1="Number(level.y)" :x2="Math.max(item.x1, item.x2)" :y2="Number(level.y)" :stroke="item.color" :stroke-opacity="item.selected ? 0.85 : 0.55" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" />
+              <text :x="Math.min(Math.max(item.x1, item.x2) + 5, overlayWidth - 64)" :y="Number(level.y) - 3">{{ (level.ratio * 100).toFixed(1).replace('.0', '') }}% · {{ Number(level.price).toFixed(2) }}</text>
+            </g>
+          </g>
+          <g v-if="item.measure" class="measure-label" :class="item.measure.direction" :transform="`translate(${item.labelX},${item.labelY})`">
+            <rect x="0" y="-14" width="196" height="36" rx="5" />
+            <text x="7" y="0">{{ item.measure.difference }} ({{ item.measure.percent }})</text>
+            <text x="7" y="14">{{ item.measure.barCount }} 根K · 量 {{ item.measure.volume }}</text>
+          </g>
           <circle v-for="(point, anchorIndex) in item.selected && item.tool !== 'horizontal' ? item.anchorPoints : []" :key="`${item.id}-anchor-${anchorIndex}`" :data-testid="`drawing-anchor-${anchorIndex}`" :cx="point.x" :cy="point.y" r="6" fill="#ffffff" :stroke="item.color" stroke-width="2" vector-effect="non-scaling-stroke" class="drawing-anchor" @pointerdown.stop="selectDrawingAnchor(item.id, anchorIndex, $event)" />
         </g>
         <circle v-for="(point, index) in renderedDraft" :key="`draft-${index}`" :cx="point.x" :cy="point.y" r="4" fill="#0f172a" stroke="#ffffff" stroke-width="2" />
@@ -594,11 +678,22 @@ function handleCanvasDblClick(event: MouseEvent) {
 .drawing-tools button { padding: 3px 7px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #334155; font-size: 11px; }
 .drawing-tools button[aria-pressed='true'] { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; }
 .drawing-tools button:disabled { opacity: .45; cursor: not-allowed; }
+.measurement-snapshots, .measurement-save { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.measurement-save input { width: 190px; max-width: 45vw; padding: 4px 7px; border: 1px solid #cbd5e1; border-radius: 5px; color: #334155; font-size: 11px; }
 .manual-drawing-overlay { position: absolute; inset: 0; z-index: 3; overflow: visible; pointer-events: none; }
 .manual-drawing { cursor: grab; pointer-events: visiblePainted; }
 .manual-drawing:active { cursor: grabbing; }
 .manual-drawing line, .manual-drawing rect { pointer-events: visiblePainted; }
 .drawing-anchor { cursor: crosshair; pointer-events: all; }
+.fib-levels { pointer-events: none; font: 9px system-ui, sans-serif; }
+.fib-levels text { fill: #9d174d; paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
+.measure-label { pointer-events: none; font: 10px system-ui, sans-serif; }
+.measure-label rect { fill: #ffffff; fill-opacity: .94; stroke: #0891b2; stroke-width: 1; }
+.measure-label text { fill: #0f172a; }
+.measure-label.up rect { stroke: #dc2626; }
+.measure-label.down rect { stroke: #15803d; }
+.measure-label.up text { fill: #b91c1c; }
+.measure-label.down text { fill: #166534; }
 .hc-tabs { display: inline-flex; padding: 2px; border-radius: 8px; background: #f1f5f9; gap: 2px; }
 .hc-tabs button { border: 0; background: transparent; padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; color: #475569; }
 .hc-tabs button[aria-selected='true'] { background: #ffffff; color: #2563eb; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08); }
