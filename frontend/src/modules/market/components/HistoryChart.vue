@@ -4,6 +4,7 @@ import { CandlestickSeries, ColorType, HistogramSeries, LineSeries, createChart,
 import type { HistoryBar, IndicatorExtraParameters, IndicatorExtraPoint, IndicatorParameters, IndicatorPoint, MinuteBar, MinuteIndicatorExtraPoint, MinuteIndicatorPoint } from '../types'
 import { detectDivergence, limitLines, sequentialCounts, volumeProfile, type Divergence, type LimitAnchorBar } from '../chart/indicators'
 import { layoutVolumeProfile, type VolumeBlock, type VolumeGuide } from '../chart/profileLayout'
+import { drawingAnchorCount, drawingStorageKey, readDrawings, writeDrawings, type ChartDrawing, type DrawingAnchor, type DrawingTime, type DrawingTool } from '../chart/drawings'
 import ChartVolumeProfile from './ChartVolumeProfile.vue'
 type Bar = HistoryBar | MinuteBar
 type Point = IndicatorPoint | MinuteIndicatorPoint
@@ -25,6 +26,52 @@ function shanghaiShortTime(value: number) {
 function displayTime(value: Bar) { return 'timestamp' in value ? shanghaiTime(Number(chartKey(value))) : value.date }
 const container = ref<HTMLDivElement>()
 const selected = ref<Bar | null>(props.bars.at(-1) || null)
+const drawingTool = ref<DrawingTool | null>(null)
+const drawingDraft = ref<DrawingAnchor[]>([])
+const drawings = ref<ChartDrawing[]>([])
+const selectedDrawingId = ref<string | null>(null)
+const overlayRevision = ref(0)
+let drawingDrag: { id: string; pointerId: number; startX: number; startY: number; anchors: DrawingAnchor[]; anchorIndex: number | null } | null = null
+const overlayWidth = ref(0)
+const drawingKey = computed(() => drawingStorageKey(props.symbol, props.period))
+const DRAWING_COLORS: Record<DrawingTool, string> = { horizontal: '#2563eb', trendline: '#d97706', rectangle: '#7c3aed' }
+const renderedDraft = computed(() => {
+  const revision = overlayRevision.value
+  if (!chart || !candlesSeries) return []
+  return drawingDraft.value.flatMap(anchor => {
+    const x = chart!.timeScale().timeToCoordinate(anchor.time as Time)
+    const y = candlesSeries!.priceToCoordinate(anchor.price)
+    return x == null || y == null ? [] : [{ x, y, revision }]
+  })
+})
+const renderedDrawings = computed(() => {
+  const revision = overlayRevision.value
+  if (!chart || !candlesSeries || !container.value) return []
+  return drawings.value.flatMap(drawing => {
+    const points = drawing.anchors.map(anchor => {
+      const x = chart!.timeScale().timeToCoordinate(anchor.time as Time)
+      const y = candlesSeries!.priceToCoordinate(anchor.price)
+      return x == null || y == null || !Number.isFinite(x) || !Number.isFinite(y) ? null : { x, y }
+    })
+    if (points.some(point => point == null)) return []
+    const validPoints = points as { x: number; y: number }[]
+    return [{
+      ...drawing,
+      revision,
+      anchorPoints: validPoints,
+      color: DRAWING_COLORS[drawing.tool],
+      selected: drawing.id === selectedDrawingId.value,
+      x1: drawing.tool === 'horizontal' ? 0 : validPoints[0]!.x,
+      x2: drawing.tool === 'horizontal' ? container.value!.clientWidth : validPoints[1]?.x ?? validPoints[0]!.x,
+      y1: validPoints[0]!.y,
+      y2: validPoints[1]?.y ?? validPoints[0]!.y,
+      left: Math.min(validPoints[0]!.x, validPoints[1]?.x ?? validPoints[0]!.x),
+      top: Math.min(validPoints[0]!.y, validPoints[1]?.y ?? validPoints[0]!.y),
+      width: Math.abs((validPoints[1]?.x ?? validPoints[0]!.x) - validPoints[0]!.x),
+      height: Math.abs((validPoints[1]?.y ?? validPoints[0]!.y) - validPoints[0]!.y),
+    }]
+  })
+})
 const selectedPoint = computed(() => props.points?.find(point => selected.value && chartKey(point) === chartKey(selected.value)))
 const selectedExtra = computed(() => props.extraPoints?.find(point => selected.value && chartKey(point) === chartKey(selected.value)))
 const showMa = ref(true), showBoll = ref(true), showRawVolume = ref(false), active = ref<'macd' | 'kdj' | 'atr' | 'rsi'>('macd')
@@ -231,6 +278,140 @@ watch(showVolumeProfile, () => {
     volumeGuides.value = []
   }
 })
+watch(drawingKey, key => {
+  drawings.value = readDrawings(key)
+  drawingDraft.value = []
+  drawingTool.value = null
+  selectedDrawingId.value = null
+  overlayRevision.value += 1
+}, { immediate: true })
+function persistDrawings() {
+  return writeDrawings(drawingKey.value, drawings.value)
+}
+function activateDrawingTool(tool: DrawingTool) {
+  if (!drawingKey.value) return
+  selectedDrawingId.value = null
+  drawingDraft.value = []
+  drawingTool.value = drawingTool.value === tool ? null : tool
+}
+function cancelDrawing() {
+  drawingTool.value = null
+  drawingDraft.value = []
+}
+function serializedTime(time: Time): DrawingTime | null {
+  if (typeof time === 'string' || typeof time === 'number') return time
+  if (time && typeof time === 'object' && 'year' in time && 'month' in time && 'day' in time) {
+    return `${time.year}-${String(time.month).padStart(2, '0')}-${String(time.day).padStart(2, '0')}`
+  }
+  return null
+}
+function handleDrawingClick(param: Parameters<NonNullable<Parameters<IChartApi['subscribeClick']>[0]>>[0]) {
+  const tool = drawingTool.value
+  if (!tool || param.point == null || param.time == null || !candlesSeries) return
+  const time = serializedTime(param.time)
+  const price = candlesSeries.coordinateToPrice(param.point.y)
+  if (time == null || price == null || !Number.isFinite(price) || price <= 0) return
+  drawingDraft.value = [...drawingDraft.value, { time, price: Number(price) }]
+  if (drawingDraft.value.length < drawingAnchorCount(tool)) return
+  const item: ChartDrawing = {
+    id: globalThis.crypto?.randomUUID?.() ?? `drawing-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    tool,
+    anchors: drawingDraft.value,
+    createdAt: Date.now(),
+  }
+  drawings.value = [...drawings.value, item].slice(-500)
+  selectedDrawingId.value = item.id
+  drawingTool.value = null
+  drawingDraft.value = []
+  persistDrawings()
+  overlayRevision.value += 1
+}
+function beginDrawingDrag(id: string, event: PointerEvent, anchorIndex: number | null) {
+  if (drawingTool.value || !chart || !candlesSeries) return
+  event.stopPropagation()
+  selectedDrawingId.value = id
+  const item = drawings.value.find(drawing => drawing.id === id)
+  const svg = container.value?.parentElement?.querySelector<SVGSVGElement>('.manual-drawing-overlay')
+  if (!item || !svg || (anchorIndex != null && (anchorIndex < 0 || anchorIndex >= item.anchors.length))) return
+  const bounds = svg.getBoundingClientRect()
+  const anchors = item.anchors.map(anchor => ({ ...anchor }))
+  if (anchors.some(anchor => chart!.timeScale().timeToCoordinate(anchor.time as Time) == null
+    || candlesSeries!.priceToCoordinate(anchor.price) == null)) return
+  drawingDrag = {
+    id,
+    pointerId: event.pointerId,
+    startX: event.clientX - bounds.left,
+    startY: event.clientY - bounds.top,
+    anchors,
+    anchorIndex,
+  }
+  try { svg.setPointerCapture(event.pointerId) } catch { /* DOM test doubles may not implement pointer capture */ }
+}
+function selectDrawing(id: string, event: PointerEvent) {
+  beginDrawingDrag(id, event, null)
+}
+function selectDrawingAnchor(id: string, anchorIndex: number, event: PointerEvent) {
+  beginDrawingDrag(id, event, anchorIndex)
+}
+function moveDrawing(event: PointerEvent) {
+  if (!drawingDrag || event.pointerId !== drawingDrag.pointerId || !chart || !candlesSeries || !container.value) return
+  const svg = container.value.parentElement?.querySelector<SVGSVGElement>('.manual-drawing-overlay')
+  if (!svg) return
+  const bounds = svg.getBoundingClientRect()
+  const dx = event.clientX - bounds.left - drawingDrag.startX
+  const dy = event.clientY - bounds.top - drawingDrag.startY
+  const moving = drawings.value.find(item => item.id === drawingDrag!.id)
+  if (!moving) return
+  const anchors = drawingDrag.anchors.map((anchor, index) => {
+    if (drawingDrag!.anchorIndex != null && drawingDrag!.anchorIndex !== index) return anchor
+    const originalX = chart!.timeScale().timeToCoordinate(anchor.time as Time)
+    const originalY = candlesSeries!.priceToCoordinate(anchor.price)
+    if (originalX == null || originalY == null) return null
+    const price = candlesSeries!.coordinateToPrice(originalY + dy)
+    const time = moving.tool === 'horizontal' ? anchor.time : serializedTime(chart!.timeScale().coordinateToTime(originalX + dx) as Time)
+    return time == null || price == null || !Number.isFinite(price) || price <= 0
+      ? null
+      : { time, price: Number(price) }
+  })
+  if (anchors.some(anchor => anchor == null)) return
+  drawings.value = drawings.value.map(item => item.id === drawingDrag!.id
+    ? { ...item, anchors: anchors as DrawingAnchor[] }
+    : item)
+  overlayRevision.value += 1
+}
+function finishDrawingDrag(event: PointerEvent) {
+  if (!drawingDrag || event.pointerId !== drawingDrag.pointerId) return
+  const svg = container.value?.parentElement?.querySelector<SVGSVGElement>('.manual-drawing-overlay')
+  try { svg?.releasePointerCapture(event.pointerId) } catch { /* DOM test doubles may not implement pointer capture */ }
+  drawingDrag = null
+  persistDrawings()
+}
+function deleteSelectedDrawing() {
+  if (!selectedDrawingId.value) return
+  drawings.value = drawings.value.filter(item => item.id !== selectedDrawingId.value)
+  selectedDrawingId.value = null
+  persistDrawings()
+  overlayRevision.value += 1
+}
+function undoDrawing() {
+  if (drawingDraft.value.length) {
+    drawingDraft.value = drawingDraft.value.slice(0, -1)
+    return
+  }
+  if (!drawings.value.length) return
+  const last = drawings.value.at(-1)!
+  drawings.value = drawings.value.slice(0, -1)
+  if (selectedDrawingId.value === last.id) selectedDrawingId.value = null
+  persistDrawings()
+  overlayRevision.value += 1
+}
+function clearDrawings() {
+  if (!drawings.value.length || !window.confirm('删除当前证券与周期下保存的全部手绘标注？')) return
+  drawings.value = []
+  selectedDrawingId.value = null
+  persistDrawings()
+  overlayRevision.value += 1
+}
 onMounted(() => {
   if (!container.value) return
   chart = createChart(container.value, {
@@ -267,6 +448,8 @@ onMounted(() => {
   renderNine()
   renderDivergence()
   renderLimits()
+  overlayWidth.value = container.value.clientWidth
+  chart.subscribeClick(handleDrawingClick)
   const byDate = new Map(props.bars.map(bar => [chartKey(bar), bar]))
   chart.subscribeCrosshairMove(event => {
     const time = event.time
@@ -275,13 +458,19 @@ onMounted(() => {
   })
   sizePanes()
   chart.timeScale().fitContent()
+  overlayRevision.value += 1
   observer = new ResizeObserver(() => {
     if (!container.value) return
+    overlayWidth.value = container.value.clientWidth
     chart?.resize(container.value.clientWidth, height)
     scheduleVolumeProfile()
+    overlayRevision.value += 1
   })
   observer.observe(container.value)
-  chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleVolumeProfile)
+  chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
+    scheduleVolumeProfile()
+    overlayRevision.value += 1
+  })
   refreshVolumeProfile()
 })
 onBeforeUnmount(() => {
@@ -300,6 +489,7 @@ function triggerQuickAlert(price?: number | string | null) {
   emit('quick-alert', num.toFixed(4).replace(/\.?0+$/, ''))
 }
 function handleCanvasDblClick(event: MouseEvent) {
+  if (drawingTool.value) return
   if (!container.value) return
   const rect = container.value.getBoundingClientRect()
   const y = event.clientY - rect.top
@@ -328,6 +518,17 @@ function handleCanvasDblClick(event: MouseEvent) {
         <label v-if="divergenceCount" class="hc-check" :title="`价格与 DIF 背离：顶 ${divergencePoints.bearish.length} 处 / 底 ${divergencePoints.bullish.length} 处`"><input v-model="showDivergence" type="checkbox" data-testid="layer-divergence" /> 背离 {{ divergenceCount }}</label>
         <label class="hc-check" title="当前可见区间的成交量分布（70% 成交集中区）"><input v-model="showVolumeProfile" type="checkbox" data-testid="layer-vpvr" /> 量分布</label>
         <label v-if="limitInfo" class="hc-check" :title="`以昨收 ${limitInfo.prevClose} 为锚，涨跌停 ±${limitInfo.percent}%；ST 股需人工核对`"><input v-model="showLimit" type="checkbox" data-testid="layer-limit" /> 涨跌停 {{ limitInfo.percent }}%</label>
+        <span class="hc-divider" aria-hidden="true" />
+        <div class="drawing-tools" role="group" aria-label="K线手绘工具">
+          <button type="button" data-testid="draw-horizontal" :disabled="!symbol" :aria-pressed="drawingTool === 'horizontal'" @click="activateDrawingTool('horizontal')">水平线</button>
+          <button type="button" data-testid="draw-trendline" :disabled="!symbol" :aria-pressed="drawingTool === 'trendline'" @click="activateDrawingTool('trendline')">趋势线</button>
+          <button type="button" data-testid="draw-rectangle" :disabled="!symbol" :aria-pressed="drawingTool === 'rectangle'" @click="activateDrawingTool('rectangle')">区间框</button>
+          <button type="button" data-testid="draw-undo" :disabled="!drawings.length && !drawingDraft.length" @click="undoDrawing">撤销</button>
+          <button type="button" data-testid="draw-delete" :disabled="!selectedDrawingId" @click="deleteSelectedDrawing">删除选中</button>
+          <button type="button" data-testid="draw-clear" :disabled="!drawings.length" @click="clearDrawings">清空</button>
+          <button v-if="drawingTool" type="button" data-testid="draw-cancel" @click="cancelDrawing">取消{{ drawingDraft.length ? `（已点 ${drawingDraft.length}/${drawingAnchorCount(drawingTool)}）` : '' }}</button>
+          <span v-if="drawingTool" class="drawing-hint">{{ drawingTool === 'horizontal' ? '单击图表设置价位' : drawingTool === 'trendline' ? '依次单击起点和终点' : '依次单击区间两角' }}</span>
+        </div>
         <div v-if="points" class="hc-tabs" role="tablist" :aria-label="period === 'm15' ? '15分钟指标图层' : '日线指标图层'">
           <button v-for="tab in tabs" :key="tab" type="button" role="tab" :aria-selected="active === tab" @click="active = tab">{{ tab.toUpperCase() }}</button>
         </div>
@@ -362,12 +563,21 @@ function handleCanvasDblClick(event: MouseEvent) {
 
     <div class="hc-canvas-frame">
       <div ref="container" class="chart-canvas" :style="{ height: `${height}px` }" :aria-label="period === 'm15' ? '历史15分钟与原始成交量图' : '历史日线与原始成交量图'" @dblclick="handleCanvasDblClick" />
+      <svg v-if="drawings.length || drawingDraft.length" class="manual-drawing-overlay" :width="overlayWidth" :height="height" :viewBox="`0 0 ${overlayWidth} ${height}`" aria-label="K线个人手绘标注" @pointermove="moveDrawing" @pointerup="finishDrawingDrag" @pointercancel="finishDrawingDrag">
+        <g v-for="item in renderedDrawings" :key="item.id" class="manual-drawing" @pointerdown.stop="selectDrawing(item.id, $event)">
+          <line v-if="item.tool === 'horizontal' || item.tool === 'trendline'" :x1="item.x1" :y1="item.y1" :x2="item.x2" :y2="item.tool === 'horizontal' ? item.y1 : item.y2" :stroke="item.color" :stroke-width="item.selected ? 3 : 2" stroke-dasharray="6 3" vector-effect="non-scaling-stroke" />
+          <rect v-else :x="item.left" :y="item.top" :width="item.width" :height="item.height" :stroke="item.color" :fill="item.color" :fill-opacity="item.selected ? 0.18 : 0.08" :stroke-width="item.selected ? 3 : 2" stroke-dasharray="6 3" vector-effect="non-scaling-stroke" />
+          <circle v-for="(point, anchorIndex) in item.selected && item.tool !== 'horizontal' ? item.anchorPoints : []" :key="`${item.id}-anchor-${anchorIndex}`" :data-testid="`drawing-anchor-${anchorIndex}`" :cx="point.x" :cy="point.y" r="6" fill="#ffffff" :stroke="item.color" stroke-width="2" vector-effect="non-scaling-stroke" class="drawing-anchor" @pointerdown.stop="selectDrawingAnchor(item.id, anchorIndex, $event)" />
+        </g>
+        <circle v-for="(point, index) in renderedDraft" :key="`draft-${index}`" :cx="point.x" :cy="point.y" r="4" fill="#0f172a" stroke="#ffffff" stroke-width="2" />
+      </svg>
       <ChartVolumeProfile v-if="showVolumeProfile && volumeBlocks.length" :blocks="volumeBlocks" :guides="volumeGuides" :axis-width="priceAxisWidth" />
     </div>
 
     <div class="chart-caption">
       <span>红涨绿跌 · 支持缩放、拖拽、悬停读数与<strong>双击价格线设预警</strong> · 成交量可切完整数值</span>
       <span v-if="showNine || showDivergence || showVolumeProfile || (showLimit && limitInfo)" class="hc-enhance-note">九转/背离/量分布/涨跌停均为观察辅助，不构成买卖建议</span>
+      <span v-if="drawings.length || drawingTool" class="hc-enhance-note">个人手绘标注仅保存在当前浏览器，不是行情信号</span>
       <button type="button" @click="fit">适应全部数据</button>
     </div>
     <p class="chart-notice"><a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView</a> · TradingView Lightweight Charts™ Copyright (с) 2025 TradingView, Inc. https://www.tradingview.com/</p>
@@ -380,6 +590,15 @@ function handleCanvasDblClick(event: MouseEvent) {
 .indicator-layers { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 0; }
 .hc-check { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: #334155; cursor: pointer; }
 .hc-divider { width: 1px; height: 14px; background: #e2e8f0; }
+.drawing-tools { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.drawing-tools button { padding: 3px 7px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #334155; font-size: 11px; }
+.drawing-tools button[aria-pressed='true'] { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; }
+.drawing-tools button:disabled { opacity: .45; cursor: not-allowed; }
+.manual-drawing-overlay { position: absolute; inset: 0; z-index: 3; overflow: visible; pointer-events: none; }
+.manual-drawing { cursor: grab; pointer-events: visiblePainted; }
+.manual-drawing:active { cursor: grabbing; }
+.manual-drawing line, .manual-drawing rect { pointer-events: visiblePainted; }
+.drawing-anchor { cursor: crosshair; pointer-events: all; }
 .hc-tabs { display: inline-flex; padding: 2px; border-radius: 8px; background: #f1f5f9; gap: 2px; }
 .hc-tabs button { border: 0; background: transparent; padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; color: #475569; }
 .hc-tabs button[aria-selected='true'] { background: #ffffff; color: #2563eb; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08); }

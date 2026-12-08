@@ -6,14 +6,14 @@ import HistoryPage from '../src/modules/market/views/HistoryPage.vue'
 import HistoryChart from '../src/modules/market/components/HistoryChart.vue'
 import { setAccessToken } from '../src/shared/api/client'
 import type { HistoryResponse } from '../src/modules/market/types'
-const chart = vi.hoisted(() => ({ remove: vi.fn(), resize: vi.fn(), fitContent: vi.fn(), setData: vi.fn(), hover: vi.fn(), disconnect: vi.fn(), observe: vi.fn() }))
+const chart = vi.hoisted(() => ({ remove: vi.fn(), resize: vi.fn(), fitContent: vi.fn(), setData: vi.fn(), hover: vi.fn(), click: vi.fn(), disconnect: vi.fn(), observe: vi.fn() }))
 const routing = vi.hoisted(() => ({ push: vi.fn() }))
 const route = reactive<{ query: { symbol?: string; indicators?: string } }>({ query: {} })
 vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => routing }))
 vi.mock('lightweight-charts', () => ({
   createSeriesMarkers: () => ({ setMarkers: vi.fn() }),
   CandlestickSeries: 'candlestick', HistogramSeries: 'histogram', ColorType: { Solid: 'solid' },
-  createChart: () => ({ addSeries: () => ({ setData: chart.setData }), panes: () => [{ setStretchFactor: vi.fn() }, { setHeight: vi.fn(), setStretchFactor: vi.fn() }], priceScale: () => ({ width: () => 60 }), subscribeCrosshairMove: chart.hover, timeScale: () => ({ fitContent: chart.fitContent, subscribeVisibleLogicalRangeChange: () => undefined, getVisibleLogicalRange: () => null }), remove: chart.remove, resize: chart.resize }),
+  createChart: () => ({ addSeries: () => ({ setData: chart.setData, coordinateToPrice: (y: number) => 200 - y, priceToCoordinate: (price: number) => 200 - price }), panes: () => [{ setStretchFactor: vi.fn() }, { setHeight: vi.fn(), setStretchFactor: vi.fn() }], priceScale: () => ({ width: () => 60 }), subscribeCrosshairMove: chart.hover, subscribeClick: chart.click, timeScale: () => ({ fitContent: chart.fitContent, subscribeVisibleLogicalRangeChange: () => undefined, getVisibleLogicalRange: () => null, timeToCoordinate: (time: unknown) => String(time) === '2026-11-21' ? 120 : 80, coordinateToTime: (x: number) => x >= 100 ? '2026-11-21' : '2026-11-20' }), remove: chart.remove, resize: chart.resize }),
 }))
 vi.mock('naive-ui', () => ({
   NButton: { props: ['disabled', 'attrType'], template: '<button :disabled="disabled" :type="attrType || \'button\'"><slot /></button>' },
@@ -29,6 +29,7 @@ const response = (data: HistoryResponse) => new Response(JSON.stringify(data), {
 let resizeCallback: ResizeObserverCallback
 beforeEach(() => {
   setActivePinia(createPinia())
+  localStorage.clear()
   vi.clearAllMocks(); route.query = { indicators: 'off' }; setAccessToken('')
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(history())))
   vi.stubGlobal('ResizeObserver', class { constructor(callback: ResizeObserverCallback) { resizeCallback = callback } observe = chart.observe; disconnect = chart.disconnect })
@@ -119,6 +120,60 @@ describe('公共历史日线', () => {
     await wrapper.find('form').trigger('submit'); await flushPromises()
     expect(wrapper.text()).toContain('历史数据格式异常')
     expect(chart.setData).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+  it('手绘水平线、趋势线和区间框，按标的/周期本地保存并可删除', async () => {
+    const wrapper = mount(HistoryChart, { props: { bars, symbol: 'US:AAPL', period: 'day' } })
+    const click = chart.click.mock.calls.at(-1)![0] as (param: { time: string; point: { y: number } }) => void
+    await wrapper.find('[data-testid="draw-horizontal"]').trigger('click')
+    click({ time: '2026-11-20', point: { y: 90 } })
+    await wrapper.find('[data-testid="draw-trendline"]').trigger('click')
+    click({ time: '2026-11-19', point: { y: 80 } })
+    click({ time: '2026-11-20', point: { y: 60 } })
+    await wrapper.find('[data-testid="draw-rectangle"]').trigger('click')
+    click({ time: '2026-11-19', point: { y: 50 } })
+    click({ time: '2026-11-20', point: { y: 30 } })
+    const key = 'tick-radar:chart-drawings:v1:US%3AAAPL:day'
+    const saved = JSON.parse(localStorage.getItem(key)!) as { drawings: { tool: string }[] }
+    expect(saved.drawings.map(item => item.tool)).toEqual(['horizontal', 'trendline', 'rectangle'])
+    await flushPromises()
+    expect(wrapper.findAll('.manual-drawing').length).toBe(3)
+    const svg = wrapper.find('.manual-drawing-overlay')
+    Object.defineProperty(svg.element, 'getBoundingClientRect', { value: () => ({ left: 0, top: 0, width: 800, height: 580, right: 800, bottom: 580, x: 0, y: 0, toJSON: () => ({}) }) })
+    const dispatchPointer = (target: Element, type: string, props: Record<string, number>) => {
+      const event = new Event(type, { bubbles: true })
+      for (const [name, value] of Object.entries(props)) Object.defineProperty(event, name, { value })
+      target.dispatchEvent(event)
+    }
+    dispatchPointer(wrapper.findAll('.manual-drawing')[0]!.element, 'pointerdown', { pointerId: 1, clientX: 80, clientY: 100 })
+    dispatchPointer(svg.element, 'pointermove', { pointerId: 1, clientX: 90, clientY: 110 })
+    dispatchPointer(svg.element, 'pointerup', { pointerId: 1, clientX: 90, clientY: 110 })
+    dispatchPointer(wrapper.findAll('.manual-drawing')[2]!.element, 'pointerdown', { pointerId: 2, clientX: 80, clientY: 100 })
+    dispatchPointer(svg.element, 'pointermove', { pointerId: 2, clientX: 90, clientY: 110 })
+    dispatchPointer(svg.element, 'pointerup', { pointerId: 2, clientX: 90, clientY: 110 })
+    const moved = JSON.parse(localStorage.getItem(key)!) as { drawings: { anchors: { time: string; price: number }[] }[] }
+    expect(moved.drawings[0]!.anchors[0]).toEqual({ time: '2026-11-20', price: 100 })
+    expect(moved.drawings[2]!.anchors[0]).toEqual({ time: '2026-11-20', price: 140 })
+    await flushPromises()
+    dispatchPointer(wrapper.find('[data-testid="drawing-anchor-1"]').element, 'pointerdown', { pointerId: 3, clientX: 80, clientY: 100 })
+    dispatchPointer(svg.element, 'pointermove', { pointerId: 3, clientX: 120, clientY: 110 })
+    dispatchPointer(svg.element, 'pointerup', { pointerId: 3, clientX: 120, clientY: 110 })
+    const resized = JSON.parse(localStorage.getItem(key)!) as { drawings: { anchors: { time: string; price: number }[] }[] }
+    expect(resized.drawings[2]!.anchors[0]).toEqual({ time: '2026-11-20', price: 140 })
+    expect(resized.drawings[2]!.anchors[1]).toEqual({ time: '2026-11-21', price: 150 })
+    await wrapper.find('[data-testid="draw-delete"]').trigger('click')
+    expect(JSON.parse(localStorage.getItem(key)!).drawings).toHaveLength(2)
+    wrapper.unmount()
+    const restored = mount(HistoryChart, { props: { bars, symbol: 'US:AAPL', period: 'day' } })
+    await flushPromises()
+    expect(restored.findAll('.manual-drawing').length).toBe(2)
+    restored.unmount()
+  })
+  it('无证券上下文时禁用手绘，现有双击设预警行为保持不变', async () => {
+    const wrapper = mount(HistoryChart, { props: { bars } })
+    expect((wrapper.find('[data-testid="draw-trendline"]').element as HTMLButtonElement).disabled).toBe(true)
+    await wrapper.find('.chart-canvas').trigger('dblclick', { clientX: 20, clientY: 20 })
+    expect(wrapper.emitted('quick-alert')).toHaveLength(1)
     wrapper.unmount()
   })
   it('请求切换到加载状态立即移除旧图，卸载取消正在读取的请求', async () => {
