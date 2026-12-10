@@ -8,6 +8,7 @@ import { decimalLabel, beijingTime } from '../../portfolio/composables/format'
 import type { ConsolidatedCurrency } from '../../portfolio/types/consolidated'
 import { errorMessage } from '../../../shared/api/client'
 import BacktestPanel from '../components/BacktestPanel.vue'
+import PortfolioBacktestPanel from '../components/PortfolioBacktestPanel.vue'
 import GridPanel from '../components/GridPanel.vue'
 import AttributionPanel from '../components/AttributionPanel.vue'
 import RiskContributionPanel from '../components/RiskContributionPanel.vue'
@@ -507,6 +508,8 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
     </section>
 
     <BacktestPanel @saved="observationKey += 1" />
+
+    <PortfolioBacktestPanel />
 
     <GridPanel />
 

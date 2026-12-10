@@ -1576,6 +1576,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analytics/backtest/portfolio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Portfolio Backtest
+         * @description 组合级回测：多标的按目标权重分配，定期再平衡，附等权买入持有基准。
+         */
+        post: operations["run_portfolio_backtest_api_v1_analytics_backtest_portfolio_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analytics/backtest/observations": {
         parameters: {
             query?: never;
@@ -4479,6 +4499,181 @@ export interface components {
             /** Is Active */
             is_active: boolean;
         };
+        /** PortfolioAssetDTO */
+        PortfolioAssetDTO: {
+            /** Symbol */
+            symbol: string;
+            /**
+             * Market
+             * @enum {string}
+             */
+            market: "CN" | "HK" | "US";
+            /**
+             * Currency
+             * @enum {string}
+             */
+            currency: "CNY" | "HKD" | "USD";
+            /** Target Weight Pct */
+            target_weight_pct: string;
+            /** Bars */
+            bars: number;
+            /** Trade Count */
+            trade_count: number;
+            /** Contribution Pct */
+            contribution_pct: string;
+            /** Final Value */
+            final_value: string;
+            /** Stale Days */
+            stale_days: number;
+            /** Max Stale Streak */
+            max_stale_streak: number;
+            /** Blocked Entries */
+            blocked_entries: number;
+            /** Blocked Exits */
+            blocked_exits: number;
+            /** Lot Unaffordable */
+            lot_unaffordable: number;
+        };
+        /** PortfolioBacktestRequest */
+        PortfolioBacktestRequest: {
+            /**
+             * Strategy
+             * @default ma_cross
+             * @enum {string}
+             */
+            strategy: "ma_cross" | "rsi_reversal";
+            /** Symbols */
+            symbols: components["schemas"]["PortfolioLeg"][];
+            /**
+             * Weight Mode
+             * @default signal
+             * @enum {string}
+             */
+            weight_mode: "signal" | "static";
+            /**
+             * Rebalance
+             * @default monthly
+             * @enum {string}
+             */
+            rebalance: "none" | "weekly" | "monthly" | "quarterly";
+            /**
+             * Limit
+             * @default 400
+             */
+            limit: number;
+            /**
+             * Adjustment
+             * @default raw
+             * @enum {string}
+             */
+            adjustment: "raw" | "qfq" | "hfq";
+            /**
+             * Fast
+             * @default 5
+             */
+            fast: number;
+            /**
+             * Slow
+             * @default 20
+             */
+            slow: number;
+            /**
+             * Rsi Period
+             * @default 14
+             */
+            rsi_period: number;
+            /**
+             * Oversold
+             * @default 30
+             */
+            oversold: number | string;
+            /**
+             * Overbought
+             * @default 70
+             */
+            overbought: number | string;
+            /**
+             * Fee Rate
+             * @default 0.0003
+             */
+            fee_rate: number | string;
+            /**
+             * Slippage Rate
+             * @default 0.0005
+             */
+            slippage_rate: number | string;
+            /**
+             * Initial Cash
+             * @default 100000
+             */
+            initial_cash: number | string;
+        };
+        /** PortfolioBacktestResponse */
+        PortfolioBacktestResponse: {
+            /**
+             * Strategy
+             * @enum {string}
+             */
+            strategy: "ma_cross" | "rsi_reversal";
+            /**
+             * Weight Mode
+             * @enum {string}
+             */
+            weight_mode: "signal" | "static";
+            /**
+             * Rebalance
+             * @enum {string}
+             */
+            rebalance: "none" | "weekly" | "monthly" | "quarterly";
+            /**
+             * Adjustment
+             * @enum {string}
+             */
+            adjustment: "raw" | "qfq" | "hfq";
+            /**
+             * Currency
+             * @enum {string}
+             */
+            currency: "CNY" | "HKD" | "USD";
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /** Trading Days */
+            trading_days: number;
+            params: components["schemas"]["BacktestParamsEcho"];
+            metrics: components["schemas"]["PortfolioMetrics"];
+            benchmark: components["schemas"]["PortfolioBenchmark"];
+            /** Assets */
+            assets: components["schemas"]["PortfolioAssetDTO"][];
+            /** Equity */
+            equity: components["schemas"]["PortfolioEquityPoint"][];
+            /**
+             * Observation Only
+             * @default true
+             * @constant
+             */
+            observation_only: true;
+            /** Lookahead Guard */
+            lookahead_guard: string;
+            /** Warnings */
+            warnings: string[];
+        };
+        /** PortfolioBenchmark */
+        PortfolioBenchmark: {
+            /** Label */
+            label: string;
+            /** Total Return Pct */
+            total_return_pct: string;
+            /** Excess Pct */
+            excess_pct: string;
+        };
         /** PortfolioCloseAccount */
         PortfolioCloseAccount: {
             account: components["schemas"]["PortfolioAccount"];
@@ -4872,6 +5067,48 @@ export interface components {
             page: number;
             /** Page Size */
             page_size: number;
+        };
+        /** PortfolioEquityPoint */
+        PortfolioEquityPoint: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Nav */
+            nav: string;
+            /** Cash */
+            cash: string;
+        };
+        /** PortfolioLeg */
+        PortfolioLeg: {
+            /** Symbol */
+            symbol: string;
+            /** Weight */
+            weight: number | string;
+        };
+        /** PortfolioMetrics */
+        PortfolioMetrics: {
+            /** Total Return Pct */
+            total_return_pct: string;
+            /** Annualized Return Pct */
+            annualized_return_pct?: string | null;
+            /** Max Drawdown Pct */
+            max_drawdown_pct: string;
+            /** Volatility Pct */
+            volatility_pct?: string | null;
+            /** Sharpe */
+            sharpe?: string | null;
+            /** Turnover Pct */
+            turnover_pct?: string | null;
+            /** Cash Weight Avg Pct */
+            cash_weight_avg_pct: string;
+            /** Final Equity */
+            final_equity: string;
+            /** Rebalance Count */
+            rebalance_count: number;
+            /** Skipped Rebalances */
+            skipped_rebalances: number;
         };
         /** PortfolioPosition */
         PortfolioPosition: {
@@ -14252,6 +14489,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BacktestGridResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    run_portfolio_backtest_api_v1_analytics_backtest_portfolio_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortfolioBacktestRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioBacktestResponse"];
                 };
             };
             /** @description Unauthorized */

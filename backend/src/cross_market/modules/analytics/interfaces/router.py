@@ -9,6 +9,7 @@ from cross_market.modules.analytics.application import (
     backtest,
     backtest_grid,
     observation,
+    portfolio_backtest,
     risk,
     risk_contribution,
     risk_stress,
@@ -28,6 +29,10 @@ from cross_market.modules.analytics.application.observation_schemas import (
     ObservationListResponse,
     ObservationSaveRequest,
     StrategyObservationDTO,
+)
+from cross_market.modules.analytics.application.portfolio_backtest_schemas import (
+    PortfolioBacktestRequest,
+    PortfolioBacktestResponse,
 )
 from cross_market.modules.analytics.application.risk_contribution_schemas import (
     RiskContributionResponse,
@@ -149,6 +154,14 @@ async def run_backtest(request: Request, body: BacktestRequest):
 async def run_backtest_grid(request: Request, body: BacktestGridRequest):
     """参数网格寻优 + 样本外验证：样本内选参、样本外检验，不落库。"""
     return await backtest_grid.run_grid(request.app.state.history_service, body)
+
+
+@router.post("/backtest/portfolio", response_model=PortfolioBacktestResponse)
+async def run_portfolio_backtest(request: Request, body: PortfolioBacktestRequest):
+    """组合级回测：多标的按目标权重分配，定期再平衡，附等权买入持有基准。"""
+    return await portfolio_backtest.run_portfolio_backtest(
+        request.app.state.history_service, body
+    )
 
 
 @router.post("/backtest/observations", response_model=StrategyObservationDTO)

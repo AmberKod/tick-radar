@@ -36,6 +36,12 @@ export type StressScenarioImpact = components['schemas']['StressScenarioImpact']
 export type ObservationSaveRequest = components['schemas']['ObservationSaveRequest']
 export type StrategyObservation = components['schemas']['StrategyObservationDTO']
 export type ObservationListResponse = components['schemas']['ObservationListResponse']
+export type PortfolioBacktestRequest = components['schemas']['PortfolioBacktestRequest']
+export type PortfolioBacktestResponse = components['schemas']['PortfolioBacktestResponse']
+export type PortfolioMetrics = components['schemas']['PortfolioMetrics']
+export type PortfolioAsset = components['schemas']['PortfolioAssetDTO']
+export type PortfolioBenchmark = components['schemas']['PortfolioBenchmark']
+export type PortfolioEquityPoint = components['schemas']['PortfolioEquityPoint']
 
 export const getAnalyticsOverview = (
   baseCurrency: ConsolidatedCurrency,
@@ -64,6 +70,13 @@ export const runBacktest = (body: BacktestRequest, options?: RequestOptions) =>
 // 网格寻优只取一次历史日线，但要跑上百组参数（样本内 + 样本外两段），超时上限再放宽。
 export const runBacktestGrid = (body: BacktestGridRequest, options?: RequestOptions) =>
   apiPost<BacktestGridResponse>('/analytics/backtest/grid', body, {
+    timeoutMs: 60_000,
+    ...options,
+  })
+
+// 组合回测要逐标的顺序取历史日线（上游单锁），标的越多越慢，超时按标的上限放宽。
+export const runPortfolioBacktest = (body: PortfolioBacktestRequest, options?: RequestOptions) =>
+  apiPost<PortfolioBacktestResponse>('/analytics/backtest/portfolio', body, {
     timeoutMs: 60_000,
     ...options,
   })

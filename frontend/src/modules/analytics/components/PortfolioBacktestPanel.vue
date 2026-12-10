@@ -1,0 +1,429 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { NButton, NIcon, NInput, NInputNumber, NSelect } from 'naive-ui'
+import { Play, LineChart, Plus, Trash2 } from 'lucide-vue-next'
+import { runPortfolioBacktest, type PortfolioBacktestResponse } from '../api'
+import { decimalLabel } from '../../portfolio/composables/format'
+import { ApiError, errorMessage } from '../../../shared/api/client'
+
+// 与后端默认值保持一致；请求契约要求显式传，避免前后端默认值悄悄漂移。
+const COST_DEFAULTS = { fee_rate: '0.0003', slippage_rate: '0.0005', initial_cash: '100000' }
+const MAX_LEGS = 8
+
+type StrategyKey = 'ma_cross' | 'rsi_reversal'
+type WeightMode = 'signal' | 'static'
+type RebalanceKey = 'none' | 'weekly' | 'monthly' | 'quarterly'
+
+const STRATEGY_OPTIONS: { label: string; value: StrategyKey }[] = [
+  { label: '快慢均线交叉', value: 'ma_cross' },
+  { label: 'RSI 超卖反转', value: 'rsi_reversal' },
+]
+
+const WEIGHT_MODE_OPTIONS: { label: string; value: WeightMode }[] = [
+  { label: '信号驱动（信号为假则持有现金）', value: 'signal' },
+  { label: '固定权重（不看信号）', value: 'static' },
+]
+
+const REBALANCE_OPTIONS: { label: string; value: RebalanceKey }[] = [
+  { label: '仅建仓一次（权重随价格漂移）', value: 'none' },
+  { label: '每周再平衡', value: 'weekly' },
+  { label: '每月再平衡', value: 'monthly' },
+  { label: '每季度再平衡', value: 'quarterly' },
+]
+
+type Leg = { symbol: string; weightPct: number | null }
+
+const strategy = ref<StrategyKey>('ma_cross')
+const weightMode = ref<WeightMode>('signal')
+const rebalance = ref<RebalanceKey>('monthly')
+const limit = ref<number | null>(400)
+const fast = ref<number | null>(5)
+const slow = ref<number | null>(20)
+const rsiPeriod = ref<number | null>(14)
+const oversold = ref<number | null>(30)
+const overbought = ref<number | null>(70)
+const legs = ref<Leg[]>([
+  { symbol: 'CN:600519', weightPct: 30 },
+  { symbol: 'CN:601318', weightPct: 30 },
+])
+const loading = ref(false)
+const error = ref('')
+const result = ref<PortfolioBacktestResponse | null>(null)
+
+const totalWeight = computed(() =>
+  legs.value.reduce((sum, leg) => sum + (leg.weightPct ?? 0), 0),
+)
+
+const paramsValid = computed(() => {
+  const filled = legs.value.filter(leg => leg.symbol.trim())
+  if (filled.length < 2) return '组合至少需要 2 个标的'
+  if (legs.value.some(leg => !leg.symbol.trim())) return '存在空的标的代码'
+  if (legs.value.some(leg => leg.weightPct == null || leg.weightPct <= 0))
+    return '每个标的的目标权重必须大于 0'
+  if (totalWeight.value > 100) return `目标权重合计 ${totalWeight.value}%，不能超过 100%（差额留作现金）`
+  const l = limit.value
+  if (l == null || !Number.isInteger(l) || l < 60 || l > 640) return '样本上限需为 60–640 的整数'
+  if (strategy.value === 'ma_cross') {
+    const f = fast.value
+    const s = slow.value
+    if (f == null || s == null || !Number.isInteger(f) || !Number.isInteger(s))
+      return '均线窗口必须填写整数'
+    if (f < 2 || s < 3) return '快线至少 2 根、慢线至少 3 根'
+    if (f >= s) return '快线窗口必须小于慢线窗口'
+    if (s + 2 > l) return '样本上限必须大于慢线窗口 + 2'
+    return ''
+  }
+  const period = rsiPeriod.value
+  const low = oversold.value
+  const high = overbought.value
+  if (period == null || low == null || high == null) return 'RSI 周期与阈值必须填写'
+  if (!Number.isInteger(period) || period < 2 || period > 120) return 'RSI 周期需在 2–120 之间'
+  if (low <= 0 || high >= 100) return 'RSI 阈值需在 0–100 之间'
+  if (low >= high) return '超卖阈值必须小于超买阈值'
+  if (period + 2 > l) return '样本上限必须大于 RSI 周期 + 2'
+  return ''
+})
+
+// 百分比 → 小数权重。用定点小数转换，避免 33.3/100 这类浮点尾巴进到请求里。
+function pctToWeight(pct: number): string {
+  return (pct / 100).toFixed(6).replace(/0+$/, '').replace(/\.$/, '')
+}
+
+function addLeg() {
+  if (legs.value.length >= MAX_LEGS) return
+  legs.value.push({ symbol: '', weightPct: 10 })
+}
+
+function removeLeg(index: number) {
+  if (legs.value.length <= 2) return
+  legs.value.splice(index, 1)
+}
+
+const totalReturn = computed(() => Number(result.value?.metrics.total_return_pct ?? 0))
+
+const equityPath = computed(() => {
+  const points = (result.value?.equity || []).map(item => Number(item.nav))
+  if (points.length < 2) return null
+  const width = 640
+  const height = 150
+  const padX = 12
+  const padY = 14
+  const min = Math.min(...points)
+  const max = Math.max(...points)
+  const span = max - min || 1
+  const coords = points.map((value, index) => {
+    const x = padX + (index / (points.length - 1)) * (width - padX * 2)
+    const y = height - padY - ((value - min) / span) * (height - padY * 2)
+    return `${Math.round(x * 10) / 10},${Math.round(y * 10) / 10}`
+  })
+  return { width, height, line: coords.join(' '), min, max, count: points.length }
+})
+
+const pnlClass = (value: number) => (value > 0 ? 'up-txt' : value < 0 ? 'down-txt' : '')
+
+async function run() {
+  if (loading.value) return
+  error.value = ''
+  const invalid = paramsValid.value
+  if (invalid) {
+    error.value = invalid
+    return
+  }
+  loading.value = true
+  try {
+    result.value = await runPortfolioBacktest({
+      strategy: strategy.value,
+      symbols: legs.value.map(leg => ({
+        symbol: leg.symbol.trim(),
+        weight: pctToWeight(Number(leg.weightPct)),
+      })),
+      weight_mode: weightMode.value,
+      rebalance: rebalance.value,
+      limit: Number(limit.value),
+      adjustment: 'raw',
+      fast: Number(fast.value),
+      slow: Number(slow.value),
+      rsi_period: Number(rsiPeriod.value),
+      oversold: String(oversold.value),
+      overbought: String(overbought.value),
+      ...COST_DEFAULTS,
+    })
+  } catch (cause) {
+    result.value = null
+    // 组合回测的 422 是业务口径（混币种、样本不足、无共同交易日），
+    // 服务端 message 才是有用信息，不能被表单式通用文案覆盖。
+    error.value =
+      cause instanceof ApiError
+        ? `${cause.message}（${cause.code}；请求 ID：${cause.requestId}）`
+        : errorMessage(cause)
+  } finally {
+    loading.value = false
+  }
+}
+</script>
+
+<template>
+  <section class="panel business-panel pb-card" data-testid="portfolio-backtest-panel">
+    <header class="an-card-head">
+      <div>
+        <h2>组合回测（多标的 · 再平衡）</h2>
+        <p class="an-sub">
+          按目标权重分配资金、定期把漂移的权重拉回目标；信号为假的标的权重归零、资金回现金。
+          再平衡只在所有标的当日均可交易时发生，缺 Bar 不交易、估值沿用最后收盘。
+          费率 0.03% · 滑点 0.05% · 初始资金 10 万
+        </p>
+      </div>
+      <span class="tr-pill neutral">观察研究 · 不构成建议</span>
+    </header>
+
+    <div class="pb-legs">
+      <div class="pb-leg-head tr-num">
+        <span>标的</span>
+        <span>目标权重 %</span>
+        <span />
+      </div>
+      <div v-for="(leg, index) in legs" :key="index" class="pb-leg">
+        <NInput
+          v-model:value="leg.symbol"
+          size="small"
+          placeholder="CN:600519"
+          :data-testid="`portfolio-symbol-${index}`"
+        />
+        <NInputNumber
+          v-model:value="leg.weightPct"
+          size="small"
+          :min="0.01"
+          :max="100"
+          :step="1"
+          :data-testid="`portfolio-weight-${index}`"
+        />
+        <NButton
+          size="small"
+          quaternary
+          :disabled="legs.length <= 2"
+          :data-testid="`portfolio-remove-${index}`"
+          @click="removeLeg(index)"
+        >
+          <template #icon><NIcon :component="Trash2" /></template>
+        </NButton>
+      </div>
+      <div class="pb-leg-foot">
+        <NButton size="tiny" :disabled="legs.length >= MAX_LEGS" data-testid="portfolio-add" @click="addLeg">
+          <template #icon><NIcon :component="Plus" /></template>
+          添加标的（最多 {{ MAX_LEGS }} 个）
+        </NButton>
+        <span class="tr-num" :class="totalWeight > 100 ? 'down-txt' : ''">
+          权重合计 {{ totalWeight }}%，其余 {{ Math.max(0, 100 - totalWeight) }}% 留作现金
+        </span>
+      </div>
+    </div>
+
+    <div class="pb-form">
+      <label class="pb-field">
+        <span>策略</span>
+        <NSelect v-model:value="strategy" size="small" :options="STRATEGY_OPTIONS" data-testid="portfolio-strategy" />
+      </label>
+      <label class="pb-field wide">
+        <span>权重模式</span>
+        <NSelect v-model:value="weightMode" size="small" :options="WEIGHT_MODE_OPTIONS" data-testid="portfolio-weight-mode" />
+      </label>
+      <label class="pb-field wide">
+        <span>再平衡</span>
+        <NSelect v-model:value="rebalance" size="small" :options="REBALANCE_OPTIONS" data-testid="portfolio-rebalance" />
+      </label>
+      <label class="pb-field narrow">
+        <span>样本上限</span>
+        <NInputNumber v-model:value="limit" :min="60" :max="640" :step="10" size="small" data-testid="portfolio-limit" />
+      </label>
+      <template v-if="strategy === 'ma_cross'">
+        <label class="pb-field narrow">
+          <span>快线</span>
+          <NInputNumber v-model:value="fast" :min="2" :max="60" size="small" data-testid="portfolio-fast" />
+        </label>
+        <label class="pb-field narrow">
+          <span>慢线</span>
+          <NInputNumber v-model:value="slow" :min="3" :max="250" size="small" data-testid="portfolio-slow" />
+        </label>
+      </template>
+      <template v-else>
+        <label class="pb-field narrow">
+          <span>RSI 周期</span>
+          <NInputNumber v-model:value="rsiPeriod" :min="2" :max="120" size="small" data-testid="portfolio-rsi-period" />
+        </label>
+        <label class="pb-field narrow">
+          <span>超卖</span>
+          <NInputNumber v-model:value="oversold" :min="1" :max="99" size="small" data-testid="portfolio-oversold" />
+        </label>
+        <label class="pb-field narrow">
+          <span>超买</span>
+          <NInputNumber v-model:value="overbought" :min="1" :max="99" size="small" data-testid="portfolio-overbought" />
+        </label>
+      </template>
+      <NButton type="primary" size="small" :loading="loading" data-testid="portfolio-run" @click="run">
+        <template #icon><NIcon :component="Play" /></template>
+        运行组合回测
+      </NButton>
+    </div>
+
+    <p v-if="paramsValid" class="pb-hint">{{ paramsValid }}</p>
+    <p v-if="error" role="alert" class="an-error">组合回测失败：{{ error }}</p>
+
+    <template v-if="result">
+      <div class="pb-metrics">
+        <div class="pb-metric">
+          <span>组合总收益</span>
+          <strong :class="pnlClass(totalReturn)">{{ result.metrics.total_return_pct }}%</strong>
+        </div>
+        <div class="pb-metric">
+          <span>年化收益</span>
+          <strong>
+            {{ result.metrics.annualized_return_pct == null ? '—' : `${result.metrics.annualized_return_pct}%` }}
+          </strong>
+        </div>
+        <div class="pb-metric">
+          <span>最大回撤</span>
+          <strong class="down-txt">-{{ result.metrics.max_drawdown_pct }}%</strong>
+        </div>
+        <div class="pb-metric">
+          <span>夏普</span>
+          <strong>{{ result.metrics.sharpe ?? '—' }}</strong>
+        </div>
+        <div class="pb-metric">
+          <span>年化波动</span>
+          <strong>{{ result.metrics.volatility_pct == null ? '—' : `${result.metrics.volatility_pct}%` }}</strong>
+        </div>
+        <div class="pb-metric">
+          <span>换手率</span>
+          <strong>{{ result.metrics.turnover_pct == null ? '—' : `${result.metrics.turnover_pct}%` }}</strong>
+        </div>
+      </div>
+
+      <div class="pb-facts tr-num">
+        <span>
+          {{ result.start_date }} → {{ result.end_date }} · {{ result.trading_days }} 个交易日 ·
+          {{ result.currency }}
+        </span>
+        <span>再平衡 {{ result.metrics.rebalance_count }} 次</span>
+        <span>跳过 {{ result.metrics.skipped_rebalances }} 个周期</span>
+        <span>平均现金占比 {{ result.metrics.cash_weight_avg_pct }}%</span>
+        <span>期末权益 {{ decimalLabel(result.metrics.final_equity) }}</span>
+      </div>
+
+      <div class="pb-benchmark">
+        <span>{{ result.benchmark.label }}</span>
+        <strong :class="pnlClass(Number(result.benchmark.total_return_pct))">
+          {{ result.benchmark.total_return_pct }}%
+        </strong>
+        <span class="tr-num">
+          超额
+          <b :class="pnlClass(Number(result.benchmark.excess_pct))">{{ result.benchmark.excess_pct }}%</b>
+        </span>
+      </div>
+
+      <div v-if="equityPath" class="pb-chart">
+        <svg
+          :viewBox="`0 0 ${equityPath.width} ${equityPath.height}`"
+          class="pb-svg"
+          role="img"
+          aria-label="组合净值曲线"
+        >
+          <polyline
+            :points="equityPath.line"
+            fill="none"
+            :stroke="totalReturn >= 0 ? '#d03050' : '#16804a'"
+            stroke-width="2"
+            stroke-linejoin="round"
+            stroke-linecap="round"
+          />
+        </svg>
+        <div class="pb-chart-foot tr-num">
+          <span>低 {{ decimalLabel(equityPath.min.toFixed(2)) }}</span>
+          <span>高 {{ decimalLabel(equityPath.max.toFixed(2)) }}</span>
+          <span>{{ equityPath.count }} 个估值日</span>
+        </div>
+      </div>
+
+      <div class="table-scroll">
+        <table class="data-table pb-table">
+          <thead>
+            <tr>
+              <th>标的</th>
+              <th>目标权重</th>
+              <th>贡献</th>
+              <th>成交</th>
+              <th>期末市值</th>
+              <th>陈旧估值</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="asset in result.assets" :key="asset.symbol">
+              <td>
+                {{ asset.symbol }}
+                <small>{{ asset.market }} · {{ asset.currency }} · {{ asset.bars }} 根</small>
+              </td>
+              <td class="tr-num">{{ asset.target_weight_pct }}%</td>
+              <td class="tr-num" :class="pnlClass(Number(asset.contribution_pct))">
+                {{ asset.contribution_pct }}%
+              </td>
+              <td class="tr-num">{{ asset.trade_count }} 次</td>
+              <td class="tr-num">{{ decimalLabel(asset.final_value) }}</td>
+              <td class="tr-num">
+                {{ asset.stale_days }} 天
+                <small v-if="asset.max_stale_streak">最长连续 {{ asset.max_stale_streak }}</small>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <details class="tr-disclosure-fold">
+        <summary>口径与限制（{{ result.warnings.length }} 条）</summary>
+        <p>{{ result.lookahead_guard }}</p>
+        <p v-for="warning in result.warnings" :key="warning">{{ warning }}</p>
+      </details>
+    </template>
+    <p v-else class="an-empty">
+      <NIcon :component="LineChart" size="16" />
+      填入 2–8 个标的与目标权重后运行，即可看到组合净值、逐标的贡献与等权买入持有基准。组合回测只读历史日线，不改动账本与预警。
+    </p>
+  </section>
+</template>
+
+<style scoped>
+.pb-card { display: grid; gap: 14px; align-content: start; }
+.pb-legs { display: grid; gap: 8px; }
+.pb-leg-head,
+.pb-leg { display: grid; grid-template-columns: minmax(0, 1fr) 120px 40px; gap: 8px; align-items: center; }
+.pb-leg-head { font-size: 12px; color: var(--tr-text-secondary); }
+.pb-leg-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--tr-text-secondary); }
+.pb-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.pb-field { display: grid; gap: 4px; font-size: 12px; color: var(--tr-text-secondary); min-width: 130px; }
+.pb-field.wide { min-width: 200px; }
+.pb-field.narrow { min-width: 92px; width: 92px; }
+.pb-hint { font-size: 12px; color: var(--tr-warn); }
+.pb-metrics { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.pb-metric { padding: 12px 14px; border-radius: 10px; background: var(--tr-surface-soft); border: 1px solid var(--tr-border); display: grid; gap: 6px; }
+.pb-metric span { font-size: 12px; color: var(--tr-text-secondary); }
+.pb-metric strong { font-size: 18px; font-weight: 700; color: var(--tr-text); }
+.up-txt { color: var(--tr-up) !important; }
+.down-txt { color: var(--tr-down) !important; }
+.pb-facts { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--tr-text-secondary); }
+.pb-benchmark { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; font-size: 13px; color: var(--tr-text-secondary); }
+.pb-benchmark strong { font-size: 16px; }
+.pb-chart { display: grid; gap: 8px; }
+.pb-svg { width: 100%; height: auto; max-height: 170px; background: var(--tr-surface-soft); border: 1px solid var(--tr-border); border-radius: 10px; }
+.pb-chart-foot { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--tr-text-secondary); }
+.pb-table small { display: block; font-size: 11px; color: var(--tr-text-muted); }
+@media (max-width: 1100px) {
+  .pb-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .pb-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .pb-metrics { grid-template-columns: 1fr; }
+  .pb-field, .pb-field.narrow, .pb-field.wide { width: 100%; min-width: 0; }
+  .pb-leg-head { display: none; }
+  .pb-leg { grid-template-columns: 1fr; }
+}
+</style>

@@ -10110,6 +10110,93 @@
         ]
       }
     },
+    "/api/v1/analytics/backtest/portfolio": {
+      "post": {
+        "tags": [
+          "analytics"
+        ],
+        "summary": "Run Portfolio Backtest",
+        "description": "组合级回测：多标的按目标权重分配，定期再平衡，附等权买入持有基准。",
+        "operationId": "run_portfolio_backtest_api_v1_analytics_backtest_portfolio_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortfolioBacktestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioBacktestResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/analytics/backtest/observations": {
       "post": {
         "tags": [
@@ -17858,6 +17945,388 @@
         ],
         "title": "PortfolioAccountUpdate"
       },
+      "PortfolioAssetDTO": {
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "market": {
+            "type": "string",
+            "enum": [
+              "CN",
+              "HK",
+              "US"
+            ],
+            "title": "Market"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "CNY",
+              "HKD",
+              "USD"
+            ],
+            "title": "Currency"
+          },
+          "target_weight_pct": {
+            "type": "string",
+            "title": "Target Weight Pct"
+          },
+          "bars": {
+            "type": "integer",
+            "title": "Bars"
+          },
+          "trade_count": {
+            "type": "integer",
+            "title": "Trade Count"
+          },
+          "contribution_pct": {
+            "type": "string",
+            "title": "Contribution Pct"
+          },
+          "final_value": {
+            "type": "string",
+            "title": "Final Value"
+          },
+          "stale_days": {
+            "type": "integer",
+            "title": "Stale Days"
+          },
+          "max_stale_streak": {
+            "type": "integer",
+            "title": "Max Stale Streak"
+          },
+          "blocked_entries": {
+            "type": "integer",
+            "title": "Blocked Entries"
+          },
+          "blocked_exits": {
+            "type": "integer",
+            "title": "Blocked Exits"
+          },
+          "lot_unaffordable": {
+            "type": "integer",
+            "title": "Lot Unaffordable"
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbol",
+          "market",
+          "currency",
+          "target_weight_pct",
+          "bars",
+          "trade_count",
+          "contribution_pct",
+          "final_value",
+          "stale_days",
+          "max_stale_streak",
+          "blocked_entries",
+          "blocked_exits",
+          "lot_unaffordable"
+        ],
+        "title": "PortfolioAssetDTO"
+      },
+      "PortfolioBacktestRequest": {
+        "properties": {
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "ma_cross",
+              "rsi_reversal"
+            ],
+            "title": "Strategy",
+            "default": "ma_cross"
+          },
+          "symbols": {
+            "items": {
+              "$ref": "#/components/schemas/PortfolioLeg"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "minItems": 2,
+            "title": "Symbols"
+          },
+          "weight_mode": {
+            "type": "string",
+            "enum": [
+              "signal",
+              "static"
+            ],
+            "title": "Weight Mode",
+            "default": "signal"
+          },
+          "rebalance": {
+            "type": "string",
+            "enum": [
+              "none",
+              "weekly",
+              "monthly",
+              "quarterly"
+            ],
+            "title": "Rebalance",
+            "default": "monthly"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 640.0,
+            "minimum": 60.0,
+            "title": "Limit",
+            "default": 400
+          },
+          "adjustment": {
+            "type": "string",
+            "enum": [
+              "raw",
+              "qfq",
+              "hfq"
+            ],
+            "title": "Adjustment",
+            "default": "raw"
+          },
+          "fast": {
+            "type": "integer",
+            "maximum": 60.0,
+            "minimum": 2.0,
+            "title": "Fast",
+            "default": 5
+          },
+          "slow": {
+            "type": "integer",
+            "maximum": 250.0,
+            "minimum": 3.0,
+            "title": "Slow",
+            "default": 20
+          },
+          "rsi_period": {
+            "type": "integer",
+            "maximum": 120.0,
+            "minimum": 2.0,
+            "title": "Rsi Period",
+            "default": 14
+          },
+          "oversold": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 100.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Oversold",
+            "default": "30"
+          },
+          "overbought": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 100.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Overbought",
+            "default": "70"
+          },
+          "fee_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 0.01,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Fee Rate",
+            "default": "0.0003"
+          },
+          "slippage_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 0.02,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Slippage Rate",
+            "default": "0.0005"
+          },
+          "initial_cash": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Initial Cash",
+            "default": "100000"
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbols"
+        ],
+        "title": "PortfolioBacktestRequest"
+      },
+      "PortfolioBacktestResponse": {
+        "properties": {
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "ma_cross",
+              "rsi_reversal"
+            ],
+            "title": "Strategy"
+          },
+          "weight_mode": {
+            "type": "string",
+            "enum": [
+              "signal",
+              "static"
+            ],
+            "title": "Weight Mode"
+          },
+          "rebalance": {
+            "type": "string",
+            "enum": [
+              "none",
+              "weekly",
+              "monthly",
+              "quarterly"
+            ],
+            "title": "Rebalance"
+          },
+          "adjustment": {
+            "type": "string",
+            "enum": [
+              "raw",
+              "qfq",
+              "hfq"
+            ],
+            "title": "Adjustment"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "CNY",
+              "HKD",
+              "USD"
+            ],
+            "title": "Currency"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "trading_days": {
+            "type": "integer",
+            "title": "Trading Days"
+          },
+          "params": {
+            "$ref": "#/components/schemas/BacktestParamsEcho"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/PortfolioMetrics"
+          },
+          "benchmark": {
+            "$ref": "#/components/schemas/PortfolioBenchmark"
+          },
+          "assets": {
+            "items": {
+              "$ref": "#/components/schemas/PortfolioAssetDTO"
+            },
+            "type": "array",
+            "title": "Assets"
+          },
+          "equity": {
+            "items": {
+              "$ref": "#/components/schemas/PortfolioEquityPoint"
+            },
+            "type": "array",
+            "title": "Equity"
+          },
+          "observation_only": {
+            "type": "boolean",
+            "const": true,
+            "title": "Observation Only",
+            "default": true
+          },
+          "lookahead_guard": {
+            "type": "string",
+            "title": "Lookahead Guard"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "strategy",
+          "weight_mode",
+          "rebalance",
+          "adjustment",
+          "currency",
+          "start_date",
+          "end_date",
+          "trading_days",
+          "params",
+          "metrics",
+          "benchmark",
+          "assets",
+          "equity",
+          "lookahead_guard",
+          "warnings"
+        ],
+        "title": "PortfolioBacktestResponse"
+      },
+      "PortfolioBenchmark": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "total_return_pct": {
+            "type": "string",
+            "title": "Total Return Pct"
+          },
+          "excess_pct": {
+            "type": "string",
+            "title": "Excess Pct"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "total_return_pct",
+          "excess_pct"
+        ],
+        "title": "PortfolioBenchmark"
+      },
       "PortfolioCloseAccount": {
         "properties": {
           "account": {
@@ -18828,6 +19297,141 @@
           "page_size"
         ],
         "title": "PortfolioEntryPage"
+      },
+      "PortfolioEquityPoint": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "nav": {
+            "type": "string",
+            "title": "Nav"
+          },
+          "cash": {
+            "type": "string",
+            "title": "Cash"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "nav",
+          "cash"
+        ],
+        "title": "PortfolioEquityPoint"
+      },
+      "PortfolioLeg": {
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 3,
+            "title": "Symbol"
+          },
+          "weight": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Weight"
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbol",
+          "weight"
+        ],
+        "title": "PortfolioLeg"
+      },
+      "PortfolioMetrics": {
+        "properties": {
+          "total_return_pct": {
+            "type": "string",
+            "title": "Total Return Pct"
+          },
+          "annualized_return_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annualized Return Pct"
+          },
+          "max_drawdown_pct": {
+            "type": "string",
+            "title": "Max Drawdown Pct"
+          },
+          "volatility_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volatility Pct"
+          },
+          "sharpe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sharpe"
+          },
+          "turnover_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turnover Pct"
+          },
+          "cash_weight_avg_pct": {
+            "type": "string",
+            "title": "Cash Weight Avg Pct"
+          },
+          "final_equity": {
+            "type": "string",
+            "title": "Final Equity"
+          },
+          "rebalance_count": {
+            "type": "integer",
+            "title": "Rebalance Count"
+          },
+          "skipped_rebalances": {
+            "type": "integer",
+            "title": "Skipped Rebalances"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total_return_pct",
+          "max_drawdown_pct",
+          "cash_weight_avg_pct",
+          "final_equity",
+          "rebalance_count",
+          "skipped_rebalances"
+        ],
+        "title": "PortfolioMetrics"
       },
       "PortfolioPosition": {
         "properties": {
