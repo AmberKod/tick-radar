@@ -6,12 +6,12 @@ import io
 from uuid import UUID, uuid5
 
 from pydantic import ValidationError
-from sqlalchemy import select
 
 from cross_market.modules.portfolio.application.accounts import account
 from cross_market.modules.portfolio.application.ledger import create_entry
 from cross_market.modules.portfolio.application.schemas import PortfolioEntryCreate
-from cross_market.modules.securities.infrastructure.models import Security
+from cross_market.modules.securities.application.schemas import SecurityDTO
+from cross_market.modules.securities.application.service import get_securities_by_symbols
 from cross_market.shared.exceptions import AppError
 
 CSV_HEADERS = (
@@ -54,7 +54,7 @@ def _parse_csv(csv_text: str) -> list[tuple[int, dict[str, str]]]:
     return parsed
 
 
-def _entry_payload(row: dict[str, str], request_id: str, securities: dict[str, Security]):
+def _entry_payload(row: dict[str, str], request_id: str, securities: dict[str, SecurityDTO]):
     kind = row.get("kind", "").upper()
     symbol = row.get("symbol", "").upper()
     security = securities.get(symbol) if symbol else None
@@ -83,12 +83,8 @@ async def preview_import(session, account_id: str, batch_id: str, csv_text: str)
     owner = await account(session, account_id)
     parsed = _parse_csv(csv_text)
     symbols = sorted({row.get("symbol", "").upper() for _, row in parsed if row.get("symbol")})
-    records = (
-        await session.scalars(select(Security).where(Security.symbol.in_(symbols)))
-        if symbols
-        else []
-    )
-    securities = {row.symbol: row for row in records}
+    records = await get_securities_by_symbols(session, symbols) if symbols else {}
+    securities = records
     results = []
     seen_rows: dict[tuple[tuple[str, str], ...], int] = {}
     namespace = UUID(batch_id)

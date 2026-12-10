@@ -32,6 +32,23 @@ async def get_securities(session: AsyncSession, ids: list[str]) -> dict[str, Sec
     return {row.id: SecurityDTO.model_validate(row) for row in rows}
 
 
+async def get_securities_by_symbols(
+    session: AsyncSession, symbols: list[str]
+) -> dict[str, SecurityDTO]:
+    """按 symbol 批量取证券（symbol 升序），供其它模块做「代码 → 证券」解析。
+
+    与 `list_security_symbols` 同一原则：其它模块不要自己拼 `select(Security)`，
+    否则一旦表结构或筛选口径变化，越层依赖会散落在各个模块里。
+    `symbols=[]` 直接返回空字典，不退化成全表查询。
+    """
+    if not symbols:
+        return {}
+    rows = await session.scalars(
+        select(Security).where(Security.symbol.in_(symbols)).order_by(Security.symbol)
+    )
+    return {row.symbol: SecurityDTO.model_validate(row) for row in rows}
+
+
 async def create_security(session, body):
     market = body.symbol.split(":")[0]
     is_exchange = market == "CX"
