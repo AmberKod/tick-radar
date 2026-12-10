@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from cross_market.modules.system.application.schemas import TaskStatus
 
@@ -63,6 +63,31 @@ EXCHANGE_WS_DETAILS = {
 }
 
 
+def _snapshot_detail(state: str, code: object) -> str:
+    """把快照任务的稳定原因码翻译为用户可行动的状态，不透出异常内容。"""
+    code_text = code if isinstance(code, str) else ""
+    if state == "idle":
+        if code_text == "NO_PORTFOLIO":
+            return "尚未创建组合账户；创建账户并录入账本后，自动快照即可开始积累"
+        if code_text == "NOT_A_TRADING_DAY":
+            return "上一自然日三地均非交易日，未生成快照"
+        if code_text == "CALENDAR_UNAVAILABLE":
+            return "交易日历暂不可用；为避免错误日期，未生成快照"
+        if code_text == "OUTSIDE_SNAPSHOT_WINDOW":
+            return "当前不在配置的快照窗口；仅在窗口内冻结当前观察估值，不补造历史"
+        if code_text.startswith("ALREADY_FROZEN:"):
+            return "上一交易日快照已生成；重复扫描不会重复写入"
+    if state == "success" and code_text.startswith("DAILY_SNAPSHOT_FROZEN:"):
+        trade_date = code_text.removeprefix("DAILY_SNAPSHOT_FROZEN:")
+        try:
+            valid_date = date.fromisoformat(trade_date)
+        except ValueError:
+            return SNAPSHOT_DETAILS[state]
+        if valid_date.isoformat() == trade_date:
+            return f"已冻结 {trade_date} 的日终观察快照"
+    return SNAPSHOT_DETAILS.get(state, "日终观察快照任务状态未知")
+
+
 def parse_status(raw, interval: int, name="quote_collector", details=None) -> TaskStatus:
     details = DETAILS if details is None else details
     if raw is None or raw == "":
@@ -76,10 +101,15 @@ def parse_status(raw, interval: int, name="quote_collector", details=None) -> Ta
         state = payload["state"]
         if state not in details or not 0 <= age <= max(120, interval * 4):
             return TaskStatus(name=name, status="stale", detail="任务诊断已过期或时间异常")
+        detail = (
+            _snapshot_detail(state, payload.get("detail"))
+            if name == "daily_snapshot"
+            else details[state]
+        )
         return TaskStatus(
             name=name,
             status=state,
-            detail=details[state],
+            detail=detail,
             checked_at=checked,
             last_success_at=payload.get("last_success_at"),
             symbol_count=payload.get("symbol_count") if name != "schedule_reminder" else None,

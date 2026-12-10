@@ -35,6 +35,7 @@ const taskLabels: Record<string, string> = {
   exchange_ws_collector: 'Bitget 币股 WebSocket 实时推流',
   alert_engine: '预警规则评估引擎',
   notification_dispatcher: '站内通知投递器',
+  daily_snapshot: '组合日终观察快照',
   schedule_reminder: 'A股尾盘定时提醒',
   notification_channel_dispatcher: '外部通知渠道投递器',
 }

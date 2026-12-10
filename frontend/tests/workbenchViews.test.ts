@@ -259,11 +259,16 @@ describe('P0 工作台主视图与正式页面', () => {
     } as never)
     vi.mocked(notificationsApi.testNotification).mockResolvedValue({ id: 'ob-1' } as never)
     const system = useSystemStore()
+    system.status = {
+      tasks: [{ name: 'daily_snapshot', status: 'idle', detail: '尚未创建组合账户；创建账户并录入账本后，自动快照即可开始积累', last_success_at: null, checked_at: '2026-12-10T13:00:00Z', symbol_count: 0 }],
+    } as never
     vi.spyOn(system, 'refresh').mockResolvedValue(undefined)
 
     const wrapper = mount(SettingsPage, { global: { stubs: routerStub } })
     await flushPromises()
     expect(wrapper.text()).toContain('系统设置')
+    expect(wrapper.text()).toContain('组合日终观察快照')
+    expect(wrapper.text()).toContain('尚未创建组合账户')
     expect(wrapper.text()).toContain('已启用 1 个外部通知渠道')
     await wrapper.find('[data-testid="settings-test-notify"]').trigger('click')
     await flushPromises()

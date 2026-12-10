@@ -3,6 +3,8 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import pytest
+
 from cross_market.modules.system.infrastructure.task_status import parse_status, task_statuses
 
 
@@ -24,6 +26,53 @@ def test_task_status_preserves_last_success_but_exposes_partial_failure():
     assert result.symbol_count == 3
 
 
+@pytest.mark.parametrize(
+    ("state", "code", "expected"),
+    [
+        ("idle", "NO_PORTFOLIO", "尚未创建组合账户"),
+        ("idle", "NOT_A_TRADING_DAY", "均非交易日"),
+        ("idle", "CALENDAR_UNAVAILABLE", "交易日历暂不可用"),
+        ("idle", "OUTSIDE_SNAPSHOT_WINDOW", "当前不在配置的快照窗口"),
+        ("idle", "ALREADY_FROZEN:3", "快照已生成"),
+        ("success", "DAILY_SNAPSHOT_FROZEN:2026-12-09", "已冻结 2026-12-09"),
+    ],
+)
+def test_daily_snapshot_status_explains_stable_reason_codes(state, code, expected):
+    raw = json.dumps({"state": state, "checked_at": datetime.now(UTC).isoformat(), "detail": code})
+    result = parse_status(
+        raw,
+        600,
+        name="daily_snapshot",
+        details={
+            "success": "success",
+            "idle": "idle",
+            "partial": "partial",
+            "error": "error",
+        },
+    )
+    assert result.status == state
+    assert expected in result.detail
+
+
+def test_snapshot_status_never_exposes_unknown_error_detail():
+    raw = json.dumps(
+        {"state": "error", "checked_at": datetime.now(UTC).isoformat(), "detail": "password=secret"}
+    )
+    result = parse_status(
+        raw,
+        600,
+        name="daily_snapshot",
+        details={
+            "success": "success",
+            "idle": "idle",
+            "partial": "partial",
+            "error": "error",
+        },
+    )
+    assert result.detail == "日终观察快照冻结失败"
+    assert "secret" not in result.model_dump_json()
+
+
 def test_missing_stale_and_malformed_task_status_are_not_success():
     assert parse_status(None, 30).status == "waiting"
     old = (datetime.now(UTC) - timedelta(minutes=10)).isoformat()
@@ -35,13 +84,20 @@ def test_missing_stale_and_malformed_task_status_are_not_success():
 async def test_task_read_failure_does_not_report_collector_healthy():
     redis = SimpleNamespace(get=AsyncMock(side_effect=ConnectionError("private password")))
     settings = SimpleNamespace(
-        market_observation_enabled=True, quote_refresh_interval_seconds=30, probe_timeout_seconds=1,
+        market_observation_enabled=True,
+        quote_refresh_interval_seconds=30,
+        probe_timeout_seconds=1,
         notification_channels=(),
     )
     tasks = await task_statuses(redis, settings)
     # 未配置凭据时外部渠道任务明确禁用，不读 Redis、不伪装成正常。
     assert [task.status for task in tasks] == [
-        "unknown", "unknown", "unknown", "unknown", "unknown", "disabled",
+        "unknown",
+        "unknown",
+        "unknown",
+        "unknown",
+        "unknown",
+        "disabled",
     ]
     assert [task.name for task in tasks] == [
         "quote_collector",
@@ -57,16 +113,28 @@ async def test_task_read_failure_does_not_report_collector_healthy():
 async def test_new_tasks_default_waiting_and_notifications_remain_enabled():
     redis = SimpleNamespace(get=AsyncMock(return_value=None))
     settings = SimpleNamespace(
-        market_observation_enabled=False, probe_timeout_seconds=1, notification_channels=(),
+        market_observation_enabled=False,
+        probe_timeout_seconds=1,
+        notification_channels=(),
     )
     tasks = await task_statuses(redis, settings)
     assert [task.status for task in tasks] == [
-        "disabled", "disabled", "waiting", "disabled", "waiting", "disabled",
+        "disabled",
+        "disabled",
+        "waiting",
+        "disabled",
+        "waiting",
+        "disabled",
     ]
     settings.market_observation_enabled = True
     tasks = await task_statuses(redis, settings)
     assert [task.status for task in tasks] == [
-        "waiting", "waiting", "waiting", "waiting", "waiting", "disabled",
+        "waiting",
+        "waiting",
+        "waiting",
+        "waiting",
+        "waiting",
+        "disabled",
     ]
     settings.alert_observation_enabled = False
     assert (await task_statuses(redis, settings))[1].status == "disabled"
