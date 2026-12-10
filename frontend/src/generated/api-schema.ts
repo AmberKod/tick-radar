@@ -1637,6 +1637,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analytics/backtest/portfolio/observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Portfolio Observations
+         * @description 组合观察台账，按创建时间倒序。只读历史记录，不重跑回测。
+         */
+        get: operations["list_portfolio_observations_api_v1_analytics_backtest_portfolio_observations_get"];
+        put?: never;
+        /**
+         * Save Portfolio Observation
+         * @description 跑一次组合回测并冻结成观察记录；同一 `request_id` 重复提交返回已有记录。
+         */
+        post: operations["save_portfolio_observation_api_v1_analytics_backtest_portfolio_observations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analytics/backtest/portfolio/observations/{observation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Portfolio Observation */
+        delete: operations["delete_portfolio_observation_api_v1_analytics_backtest_portfolio_observations__observation_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analytics/tail-sessions": {
         parameters: {
             query?: never;
@@ -5109,6 +5150,213 @@ export interface components {
             rebalance_count: number;
             /** Skipped Rebalances */
             skipped_rebalances: number;
+        };
+        /** PortfolioObservationDTO */
+        PortfolioObservationDTO: {
+            /** Id */
+            id: string;
+            /** Request Id */
+            request_id: string;
+            /** Label */
+            label: string;
+            /** Note */
+            note: string;
+            /**
+             * Strategy
+             * @enum {string}
+             */
+            strategy: "ma_cross" | "rsi_reversal";
+            /**
+             * Weight Mode
+             * @enum {string}
+             */
+            weight_mode: "signal" | "static";
+            /**
+             * Rebalance
+             * @enum {string}
+             */
+            rebalance: "none" | "weekly" | "monthly" | "quarterly";
+            /** Adjustment */
+            adjustment: string;
+            /**
+             * Currency
+             * @enum {string}
+             */
+            currency: "CNY" | "HKD" | "USD";
+            /** Legs */
+            legs: components["schemas"]["PortfolioObservationLeg"][];
+            params: components["schemas"]["PortfolioObservationParamsEcho"];
+            metrics: components["schemas"]["PortfolioMetrics"];
+            benchmark: components["schemas"]["PortfolioBenchmark"];
+            /** Assets */
+            assets: components["schemas"]["PortfolioAssetDTO"][];
+            /**
+             * From Date
+             * Format: date
+             */
+            from_date: string;
+            /**
+             * To Date
+             * Format: date
+             */
+            to_date: string;
+            /** Trading Days */
+            trading_days: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Observation Only
+             * @default true
+             * @constant
+             */
+            observation_only: true;
+        };
+        /** PortfolioObservationLeg */
+        PortfolioObservationLeg: {
+            /** Symbol */
+            symbol: string;
+            /** Weight */
+            weight: string;
+        };
+        /** PortfolioObservationListResponse */
+        PortfolioObservationListResponse: {
+            /** Items */
+            items: components["schemas"]["PortfolioObservationDTO"][];
+            /** Total */
+            total: number;
+        };
+        /** PortfolioObservationParamsEcho */
+        PortfolioObservationParamsEcho: {
+            /**
+             * Strategy
+             * @enum {string}
+             */
+            strategy: "ma_cross" | "rsi_reversal";
+            /** Fast */
+            fast: number;
+            /** Slow */
+            slow: number;
+            /** Rsi Period */
+            rsi_period?: number | null;
+            /** Oversold */
+            oversold?: string | null;
+            /** Overbought */
+            overbought?: string | null;
+            /** Fee Rate */
+            fee_rate: string;
+            /** Slippage Rate */
+            slippage_rate: string;
+            /** Initial Cash */
+            initial_cash: string;
+            /** Limit */
+            limit: number;
+            /** Adjustment */
+            adjustment: string;
+            /**
+             * Weight Mode
+             * @enum {string}
+             */
+            weight_mode: "signal" | "static";
+            /**
+             * Rebalance
+             * @enum {string}
+             */
+            rebalance: "none" | "weekly" | "monthly" | "quarterly";
+        };
+        /**
+         * PortfolioObservationSaveRequest
+         * @description 跑一次组合回测并落库；`request_id` 用于幂等，重复提交返回已有记录。
+         */
+        PortfolioObservationSaveRequest: {
+            /**
+             * Strategy
+             * @default ma_cross
+             * @enum {string}
+             */
+            strategy: "ma_cross" | "rsi_reversal";
+            /** Symbols */
+            symbols: components["schemas"]["PortfolioLeg"][];
+            /**
+             * Weight Mode
+             * @default signal
+             * @enum {string}
+             */
+            weight_mode: "signal" | "static";
+            /**
+             * Rebalance
+             * @default monthly
+             * @enum {string}
+             */
+            rebalance: "none" | "weekly" | "monthly" | "quarterly";
+            /**
+             * Limit
+             * @default 400
+             */
+            limit: number;
+            /**
+             * Adjustment
+             * @default raw
+             * @enum {string}
+             */
+            adjustment: "raw" | "qfq" | "hfq";
+            /**
+             * Fast
+             * @default 5
+             */
+            fast: number;
+            /**
+             * Slow
+             * @default 20
+             */
+            slow: number;
+            /**
+             * Rsi Period
+             * @default 14
+             */
+            rsi_period: number;
+            /**
+             * Oversold
+             * @default 30
+             */
+            oversold: number | string;
+            /**
+             * Overbought
+             * @default 70
+             */
+            overbought: number | string;
+            /**
+             * Fee Rate
+             * @default 0.0003
+             */
+            fee_rate: number | string;
+            /**
+             * Slippage Rate
+             * @default 0.0005
+             */
+            slippage_rate: number | string;
+            /**
+             * Initial Cash
+             * @default 100000
+             */
+            initial_cash: number | string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Label
+             * @default
+             */
+            label: string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
         };
         /** PortfolioPosition */
         PortfolioPosition: {
@@ -14746,6 +14994,209 @@ export interface operations {
         };
     };
     delete_backtest_observation_api_v1_analytics_backtest_observations__observation_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                observation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_portfolio_observations_api_v1_analytics_backtest_portfolio_observations_get: {
+        parameters: {
+            query?: {
+                strategy?: ("ma_cross" | "rsi_reversal") | null;
+                rebalance?: ("none" | "weekly" | "monthly" | "quarterly") | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioObservationListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    save_portfolio_observation_api_v1_analytics_backtest_portfolio_observations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortfolioObservationSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioObservationDTO"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_portfolio_observation_api_v1_analytics_backtest_portfolio_observations__observation_id__delete: {
         parameters: {
             query?: never;
             header?: never;

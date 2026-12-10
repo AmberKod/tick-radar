@@ -169,7 +169,7 @@ async def test_mysql_probe_flags_unapplied_migration(tmp_path):
     probes = InfrastructureProbes(engine, None, Settings(probe_timeout_seconds=2))
     status = await probes.mysql_status()
     assert status.status == "unhealthy"
-    assert "期望 0019" in (status.detail or "")
+    assert f"期望 {SCHEMA_REVISION}" in (status.detail or "")
     await engine.dispose()
 
 

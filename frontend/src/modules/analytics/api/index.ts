@@ -42,6 +42,12 @@ export type PortfolioMetrics = components['schemas']['PortfolioMetrics']
 export type PortfolioAsset = components['schemas']['PortfolioAssetDTO']
 export type PortfolioBenchmark = components['schemas']['PortfolioBenchmark']
 export type PortfolioEquityPoint = components['schemas']['PortfolioEquityPoint']
+export type PortfolioObservationSaveRequest =
+  components['schemas']['PortfolioObservationSaveRequest']
+export type PortfolioObservation = components['schemas']['PortfolioObservationDTO']
+export type PortfolioObservationListResponse =
+  components['schemas']['PortfolioObservationListResponse']
+export type PortfolioObservationLeg = components['schemas']['PortfolioObservationLeg']
 
 export const getAnalyticsOverview = (
   baseCurrency: ConsolidatedCurrency,
@@ -139,3 +145,30 @@ export const listObservations = (
 
 export const deleteObservation = (id: string, options?: RequestOptions) =>
   apiDelete(`/analytics/backtest/observations/${encodeURIComponent(id)}`, options)
+
+// 组合观察台账：保存同样会真跑一次组合回测（多标的顺序取数），超时与组合回测对齐。
+export const savePortfolioObservation = (
+  body: PortfolioObservationSaveRequest,
+  options?: RequestOptions,
+) =>
+  apiPost<PortfolioObservation>('/analytics/backtest/portfolio/observations', body, {
+    timeoutMs: 60_000,
+    ...options,
+  })
+
+export const listPortfolioObservations = (
+  params: { rebalance?: string; limit?: number } = {},
+  options?: RequestOptions,
+) => {
+  const query = new URLSearchParams()
+  if (params.rebalance) query.set('rebalance', params.rebalance)
+  if (params.limit) query.set('limit', String(params.limit))
+  const suffix = query.toString()
+  return apiGet<PortfolioObservationListResponse>(
+    `/analytics/backtest/portfolio/observations${suffix ? `?${suffix}` : ''}`,
+    options,
+  )
+}
+
+export const deletePortfolioObservation = (id: string, options?: RequestOptions) =>
+  apiDelete(`/analytics/backtest/portfolio/observations/${encodeURIComponent(id)}`, options)

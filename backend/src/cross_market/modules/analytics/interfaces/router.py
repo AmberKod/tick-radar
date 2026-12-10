@@ -10,6 +10,7 @@ from cross_market.modules.analytics.application import (
     backtest_grid,
     observation,
     portfolio_backtest,
+    portfolio_observation,
     risk,
     risk_contribution,
     risk_stress,
@@ -33,6 +34,11 @@ from cross_market.modules.analytics.application.observation_schemas import (
 from cross_market.modules.analytics.application.portfolio_backtest_schemas import (
     PortfolioBacktestRequest,
     PortfolioBacktestResponse,
+)
+from cross_market.modules.analytics.application.portfolio_observation_schemas import (
+    PortfolioObservationDTO,
+    PortfolioObservationListResponse,
+    PortfolioObservationSaveRequest,
 )
 from cross_market.modules.analytics.application.risk_contribution_schemas import (
     RiskContributionResponse,
@@ -188,6 +194,39 @@ async def list_backtest_observations(
 @router.delete("/backtest/observations/{observation_id}", status_code=204)
 async def delete_backtest_observation(observation_id: str, session: Session):
     await observation.delete_observation(session, observation_id)
+    return Response(status_code=204)
+
+
+@router.post(
+    "/backtest/portfolio/observations", response_model=PortfolioObservationDTO
+)
+async def save_portfolio_observation(
+    request: Request, body: PortfolioObservationSaveRequest, session: Session
+):
+    """跑一次组合回测并冻结成观察记录；同一 `request_id` 重复提交返回已有记录。"""
+    return await portfolio_observation.save_observation(
+        session, request.app.state.history_service, body
+    )
+
+
+@router.get(
+    "/backtest/portfolio/observations", response_model=PortfolioObservationListResponse
+)
+async def list_portfolio_observations(
+    session: Session,
+    strategy: Annotated[Literal["ma_cross", "rsi_reversal"] | None, Query()] = None,
+    rebalance: Annotated[Literal["none", "weekly", "monthly", "quarterly"] | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+):
+    """组合观察台账，按创建时间倒序。只读历史记录，不重跑回测。"""
+    return await portfolio_observation.list_observations(
+        session, strategy=strategy, rebalance=rebalance, limit=limit
+    )
+
+
+@router.delete("/backtest/portfolio/observations/{observation_id}", status_code=204)
+async def delete_portfolio_observation(observation_id: str, session: Session):
+    await portfolio_observation.delete_observation(session, observation_id)
     return Response(status_code=204)
 
 

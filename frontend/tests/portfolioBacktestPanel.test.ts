@@ -6,7 +6,7 @@ import { ApiError } from '../src/shared/api/client'
 
 vi.mock('../src/modules/analytics/api', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/modules/analytics/api')>()
-  return { ...actual, runPortfolioBacktest: vi.fn() }
+  return { ...actual, runPortfolioBacktest: vi.fn(), savePortfolioObservation: vi.fn() }
 })
 
 const fixture = {
@@ -170,6 +170,99 @@ describe('组合回测面板', () => {
     expect(wrapper.text()).toContain('币种不一致')
     expect(wrapper.text()).toContain('PORTFOLIO_CURRENCY_MISMATCH')
     expect(wrapper.find('svg.pb-svg').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('跑出结果后可保存为观察，请求复用本次运行口径并带幂等键', async () => {
+    vi.mocked(analyticsApi.runPortfolioBacktest).mockResolvedValue(fixture as never)
+    vi.mocked(analyticsApi.savePortfolioObservation).mockResolvedValue({
+      id: 'pfo-1',
+      request_id: '00000000-0000-4000-8000-000000000001',
+      label: '等权双标的',
+      note: '',
+      strategy: 'ma_cross',
+      weight_mode: 'signal',
+      rebalance: 'monthly',
+      adjustment: 'raw',
+      currency: 'CNY',
+      legs: [
+        { symbol: 'CN:600519', weight: '0.3' },
+        { symbol: 'CN:601318', weight: '0.3' },
+      ],
+      params: { ...fixture.params, limit: 400, adjustment: 'raw', weight_mode: 'signal', rebalance: 'monthly' },
+      metrics: fixture.metrics,
+      benchmark: fixture.benchmark,
+      assets: fixture.assets,
+      from_date: fixture.start_date,
+      to_date: fixture.end_date,
+      trading_days: fixture.trading_days,
+      created_at: '2026-12-10T15:20:00Z',
+      observation_only: true,
+    } as never)
+
+    const wrapper = mount(PortfolioBacktestPanel)
+    await wrapper.find('[data-testid="portfolio-run"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.find('[data-testid="portfolio-label"] input').setValue('等权双标的')
+    await wrapper.find('[data-testid="portfolio-save"]').trigger('click')
+    await flushPromises()
+
+    const body = vi.mocked(analyticsApi.savePortfolioObservation).mock.calls[0][0]
+    expect(body.symbols).toEqual([
+      { symbol: 'CN:600519', weight: '0.3' },
+      { symbol: 'CN:601318', weight: '0.3' },
+    ])
+    expect(body.rebalance).toBe('monthly')
+    expect(body.limit).toBe(400)
+    expect(body.label).toBe('等权双标的')
+    // 幂等键必须是合法 UUID，否则后端 422。
+    expect(body.request_id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    )
+    expect(wrapper.text()).toContain('已保存组合观察')
+    expect(wrapper.emitted('saved')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('改了权重但没重跑时，保存的仍是上次运行口径并明确提示', async () => {
+    vi.mocked(analyticsApi.runPortfolioBacktest).mockResolvedValue(fixture as never)
+    vi.mocked(analyticsApi.savePortfolioObservation).mockResolvedValue({ id: 'pfo-2' } as never)
+
+    const wrapper = mount(PortfolioBacktestPanel)
+    await wrapper.find('[data-testid="portfolio-run"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.find('[data-testid="portfolio-weight-0"] input').setValue('45')
+    await flushPromises()
+    expect(wrapper.text()).toContain('参数已改动')
+
+    await wrapper.find('[data-testid="portfolio-save"]').trigger('click')
+    await flushPromises()
+
+    // 表单已改成 45%，但屏幕上的结果是 30% 跑出来的，保存必须是 30%。
+    expect(vi.mocked(analyticsApi.savePortfolioObservation).mock.calls[0][0].symbols[0].weight).toBe(
+      '0.3',
+    )
+    wrapper.unmount()
+  })
+
+  it('保存失败时展示服务端原因，不谎报成功', async () => {
+    vi.mocked(analyticsApi.runPortfolioBacktest).mockResolvedValue(fixture as never)
+    vi.mocked(analyticsApi.savePortfolioObservation).mockRejectedValue(
+      new ApiError('历史日线不可用', 422, 'HISTORY_UNAVAILABLE', 'req-13'),
+    )
+
+    const wrapper = mount(PortfolioBacktestPanel)
+    await wrapper.find('[data-testid="portfolio-run"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="portfolio-save"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('保存失败')
+    expect(wrapper.text()).toContain('历史日线不可用')
+    expect(wrapper.text()).not.toContain('已保存组合观察')
+    expect(wrapper.emitted('saved')).toBeUndefined()
     wrapper.unmount()
   })
 })

@@ -10490,6 +10490,304 @@
         }
       }
     },
+    "/api/v1/analytics/backtest/portfolio/observations": {
+      "post": {
+        "tags": [
+          "analytics"
+        ],
+        "summary": "Save Portfolio Observation",
+        "description": "跑一次组合回测并冻结成观察记录；同一 `request_id` 重复提交返回已有记录。",
+        "operationId": "save_portfolio_observation_api_v1_analytics_backtest_portfolio_observations_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortfolioObservationSaveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioObservationDTO"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "analytics"
+        ],
+        "summary": "List Portfolio Observations",
+        "description": "组合观察台账，按创建时间倒序。只读历史记录，不重跑回测。",
+        "operationId": "list_portfolio_observations_api_v1_analytics_backtest_portfolio_observations_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "strategy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "ma_cross",
+                    "rsi_reversal"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Strategy"
+            }
+          },
+          {
+            "name": "rebalance",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "none",
+                    "weekly",
+                    "monthly",
+                    "quarterly"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rebalance"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioObservationListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/analytics/backtest/portfolio/observations/{observation_id}": {
+      "delete": {
+        "tags": [
+          "analytics"
+        ],
+        "summary": "Delete Portfolio Observation",
+        "operationId": "delete_portfolio_observation_api_v1_analytics_backtest_portfolio_observations__observation_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "observation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Observation Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/analytics/tail-sessions": {
       "get": {
         "tags": [
@@ -19432,6 +19730,453 @@
           "skipped_rebalances"
         ],
         "title": "PortfolioMetrics"
+      },
+      "PortfolioObservationDTO": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          },
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "ma_cross",
+              "rsi_reversal"
+            ],
+            "title": "Strategy"
+          },
+          "weight_mode": {
+            "type": "string",
+            "enum": [
+              "signal",
+              "static"
+            ],
+            "title": "Weight Mode"
+          },
+          "rebalance": {
+            "type": "string",
+            "enum": [
+              "none",
+              "weekly",
+              "monthly",
+              "quarterly"
+            ],
+            "title": "Rebalance"
+          },
+          "adjustment": {
+            "type": "string",
+            "title": "Adjustment"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "CNY",
+              "HKD",
+              "USD"
+            ],
+            "title": "Currency"
+          },
+          "legs": {
+            "items": {
+              "$ref": "#/components/schemas/PortfolioObservationLeg"
+            },
+            "type": "array",
+            "title": "Legs"
+          },
+          "params": {
+            "$ref": "#/components/schemas/PortfolioObservationParamsEcho"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/PortfolioMetrics"
+          },
+          "benchmark": {
+            "$ref": "#/components/schemas/PortfolioBenchmark"
+          },
+          "assets": {
+            "items": {
+              "$ref": "#/components/schemas/PortfolioAssetDTO"
+            },
+            "type": "array",
+            "title": "Assets"
+          },
+          "from_date": {
+            "type": "string",
+            "format": "date",
+            "title": "From Date"
+          },
+          "to_date": {
+            "type": "string",
+            "format": "date",
+            "title": "To Date"
+          },
+          "trading_days": {
+            "type": "integer",
+            "title": "Trading Days"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "observation_only": {
+            "type": "boolean",
+            "const": true,
+            "title": "Observation Only",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "request_id",
+          "label",
+          "note",
+          "strategy",
+          "weight_mode",
+          "rebalance",
+          "adjustment",
+          "currency",
+          "legs",
+          "params",
+          "metrics",
+          "benchmark",
+          "assets",
+          "from_date",
+          "to_date",
+          "trading_days",
+          "created_at"
+        ],
+        "title": "PortfolioObservationDTO"
+      },
+      "PortfolioObservationLeg": {
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "weight": {
+            "type": "string",
+            "title": "Weight"
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbol",
+          "weight"
+        ],
+        "title": "PortfolioObservationLeg"
+      },
+      "PortfolioObservationListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PortfolioObservationDTO"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "PortfolioObservationListResponse"
+      },
+      "PortfolioObservationParamsEcho": {
+        "properties": {
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "ma_cross",
+              "rsi_reversal"
+            ],
+            "title": "Strategy"
+          },
+          "fast": {
+            "type": "integer",
+            "title": "Fast"
+          },
+          "slow": {
+            "type": "integer",
+            "title": "Slow"
+          },
+          "rsi_period": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rsi Period"
+          },
+          "oversold": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oversold"
+          },
+          "overbought": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overbought"
+          },
+          "fee_rate": {
+            "type": "string",
+            "title": "Fee Rate"
+          },
+          "slippage_rate": {
+            "type": "string",
+            "title": "Slippage Rate"
+          },
+          "initial_cash": {
+            "type": "string",
+            "title": "Initial Cash"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "adjustment": {
+            "type": "string",
+            "title": "Adjustment"
+          },
+          "weight_mode": {
+            "type": "string",
+            "enum": [
+              "signal",
+              "static"
+            ],
+            "title": "Weight Mode"
+          },
+          "rebalance": {
+            "type": "string",
+            "enum": [
+              "none",
+              "weekly",
+              "monthly",
+              "quarterly"
+            ],
+            "title": "Rebalance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "strategy",
+          "fast",
+          "slow",
+          "fee_rate",
+          "slippage_rate",
+          "initial_cash",
+          "limit",
+          "adjustment",
+          "weight_mode",
+          "rebalance"
+        ],
+        "title": "PortfolioObservationParamsEcho"
+      },
+      "PortfolioObservationSaveRequest": {
+        "properties": {
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "ma_cross",
+              "rsi_reversal"
+            ],
+            "title": "Strategy",
+            "default": "ma_cross"
+          },
+          "symbols": {
+            "items": {
+              "$ref": "#/components/schemas/PortfolioLeg"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "minItems": 2,
+            "title": "Symbols"
+          },
+          "weight_mode": {
+            "type": "string",
+            "enum": [
+              "signal",
+              "static"
+            ],
+            "title": "Weight Mode",
+            "default": "signal"
+          },
+          "rebalance": {
+            "type": "string",
+            "enum": [
+              "none",
+              "weekly",
+              "monthly",
+              "quarterly"
+            ],
+            "title": "Rebalance",
+            "default": "monthly"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 640.0,
+            "minimum": 60.0,
+            "title": "Limit",
+            "default": 400
+          },
+          "adjustment": {
+            "type": "string",
+            "enum": [
+              "raw",
+              "qfq",
+              "hfq"
+            ],
+            "title": "Adjustment",
+            "default": "raw"
+          },
+          "fast": {
+            "type": "integer",
+            "maximum": 60.0,
+            "minimum": 2.0,
+            "title": "Fast",
+            "default": 5
+          },
+          "slow": {
+            "type": "integer",
+            "maximum": 250.0,
+            "minimum": 3.0,
+            "title": "Slow",
+            "default": 20
+          },
+          "rsi_period": {
+            "type": "integer",
+            "maximum": 120.0,
+            "minimum": 2.0,
+            "title": "Rsi Period",
+            "default": 14
+          },
+          "oversold": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 100.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Oversold",
+            "default": "30"
+          },
+          "overbought": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 100.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Overbought",
+            "default": "70"
+          },
+          "fee_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 0.01,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Fee Rate",
+            "default": "0.0003"
+          },
+          "slippage_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 0.02,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Slippage Rate",
+            "default": "0.0005"
+          },
+          "initial_cash": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Initial Cash",
+            "default": "100000"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "Label",
+            "default": ""
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbols",
+          "request_id"
+        ],
+        "title": "PortfolioObservationSaveRequest",
+        "description": "跑一次组合回测并落库；`request_id` 用于幂等，重复提交返回已有记录。"
       },
       "PortfolioPosition": {
         "properties": {

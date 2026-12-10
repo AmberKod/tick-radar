@@ -9,6 +9,7 @@ import type { ConsolidatedCurrency } from '../../portfolio/types/consolidated'
 import { errorMessage } from '../../../shared/api/client'
 import BacktestPanel from '../components/BacktestPanel.vue'
 import PortfolioBacktestPanel from '../components/PortfolioBacktestPanel.vue'
+import PortfolioObservationPanel from '../components/PortfolioObservationPanel.vue'
 import GridPanel from '../components/GridPanel.vue'
 import AttributionPanel from '../components/AttributionPanel.vue'
 import RiskContributionPanel from '../components/RiskContributionPanel.vue'
@@ -509,7 +510,9 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
 
     <BacktestPanel @saved="observationKey += 1" />
 
-    <PortfolioBacktestPanel />
+    <PortfolioBacktestPanel @saved="observationKey += 1" />
+
+    <PortfolioObservationPanel :refresh-key="observationKey" />
 
     <GridPanel />
 

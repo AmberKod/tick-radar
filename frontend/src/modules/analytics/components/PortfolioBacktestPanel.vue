@@ -1,8 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { NButton, NIcon, NInput, NInputNumber, NSelect } from 'naive-ui'
-import { Play, LineChart, Plus, Trash2 } from 'lucide-vue-next'
-import { runPortfolioBacktest, type PortfolioBacktestResponse } from '../api'
+import { Play, LineChart, BookmarkPlus, Plus, Trash2 } from 'lucide-vue-next'
+import {
+  runPortfolioBacktest,
+  savePortfolioObservation,
+  type PortfolioBacktestRequest,
+  type PortfolioBacktestResponse,
+} from '../api'
 import { decimalLabel } from '../../portfolio/composables/format'
 import { ApiError, errorMessage } from '../../../shared/api/client'
 
@@ -49,6 +54,16 @@ const legs = ref<Leg[]>([
 const loading = ref(false)
 const error = ref('')
 const result = ref<PortfolioBacktestResponse | null>(null)
+const label = ref('')
+const saving = ref(false)
+const saveError = ref('')
+const savedHint = ref('')
+
+// 保存的必须是「屏幕上这份结果」的口径，所以记下本次真正发出的请求体，
+// 而不是保存时表单里的现值（否则改完参数没重跑，会把旧结果按新参数存进去）。
+const lastRun = ref<PortfolioBacktestRequest | null>(null)
+
+const emit = defineEmits<{ saved: [] }>()
 
 const totalWeight = computed(() =>
   legs.value.reduce((sum, leg) => sum + (leg.weightPct ?? 0), 0),
@@ -121,9 +136,47 @@ const equityPath = computed(() => {
 
 const pnlClass = (value: number) => (value > 0 ? 'up-txt' : value < 0 ? 'down-txt' : '')
 
+function buildBody(): PortfolioBacktestRequest {
+  return {
+    strategy: strategy.value,
+    symbols: legs.value.map(leg => ({
+      symbol: leg.symbol.trim(),
+      weight: pctToWeight(Number(leg.weightPct)),
+    })),
+    weight_mode: weightMode.value,
+    rebalance: rebalance.value,
+    limit: Number(limit.value),
+    adjustment: 'raw',
+    fast: Number(fast.value),
+    slow: Number(slow.value),
+    rsi_period: Number(rsiPeriod.value),
+    oversold: String(oversold.value),
+    overbought: String(overbought.value),
+    ...COST_DEFAULTS,
+  }
+}
+
+const paramsDrifted = computed(() => {
+  if (!lastRun.value) return false
+  return JSON.stringify(buildBody()) !== JSON.stringify(lastRun.value)
+})
+
+// 幂等键：优先用 Web Crypto，缺失时退化为 RFC 4122 v4 形状的随机串（仅测试/旧环境）。
+function newRequestId(): string {
+  const webCrypto = globalThis.crypto
+  if (webCrypto && typeof webCrypto.randomUUID === 'function') return webCrypto.randomUUID()
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, char => {
+    const random = (Math.random() * 16) | 0
+    const value = char === 'x' ? random : (random & 0x3) | 0x8
+    return value.toString(16)
+  })
+}
+
 async function run() {
   if (loading.value) return
   error.value = ''
+  savedHint.value = ''
+  saveError.value = ''
   const invalid = paramsValid.value
   if (invalid) {
     error.value = invalid
@@ -131,25 +184,12 @@ async function run() {
   }
   loading.value = true
   try {
-    result.value = await runPortfolioBacktest({
-      strategy: strategy.value,
-      symbols: legs.value.map(leg => ({
-        symbol: leg.symbol.trim(),
-        weight: pctToWeight(Number(leg.weightPct)),
-      })),
-      weight_mode: weightMode.value,
-      rebalance: rebalance.value,
-      limit: Number(limit.value),
-      adjustment: 'raw',
-      fast: Number(fast.value),
-      slow: Number(slow.value),
-      rsi_period: Number(rsiPeriod.value),
-      oversold: String(oversold.value),
-      overbought: String(overbought.value),
-      ...COST_DEFAULTS,
-    })
+    const body = buildBody()
+    result.value = await runPortfolioBacktest(body)
+    lastRun.value = body
   } catch (cause) {
     result.value = null
+    lastRun.value = null
     // 组合回测的 422 是业务口径（混币种、样本不足、无共同交易日），
     // 服务端 message 才是有用信息，不能被表单式通用文案覆盖。
     error.value =
@@ -158,6 +198,34 @@ async function run() {
         : errorMessage(cause)
   } finally {
     loading.value = false
+  }
+}
+
+// 保存按「本次运行的口径」落库：请求体直接复用 lastRun，不再从表单现值重新拼。
+async function save() {
+  const run = lastRun.value
+  if (!result.value || !run || saving.value) return
+  saving.value = true
+  saveError.value = ''
+  savedHint.value = ''
+  try {
+    const saved = await savePortfolioObservation({
+      ...run,
+      request_id: newRequestId(),
+      label: label.value.trim(),
+      note: '',
+    })
+    savedHint.value = `已保存组合观察：${saved.legs
+      .map(leg => `${leg.symbol} ${Math.round(Number(leg.weight) * 100)}%`)
+      .join(' / ')}（${saved.from_date} → ${saved.to_date}）`
+    emit('saved')
+  } catch (cause) {
+    saveError.value =
+      cause instanceof ApiError
+        ? `${cause.message}（${cause.code}；请求 ID：${cause.requestId}）`
+        : errorMessage(cause)
+  } finally {
+    saving.value = false
   }
 }
 </script>
@@ -320,6 +388,25 @@ async function run() {
         </span>
       </div>
 
+      <div class="pb-save">
+        <NInput
+          v-model:value="label"
+          size="small"
+          placeholder="观察名（可留空，默认用标的与再平衡频率）"
+          maxlength="80"
+          data-testid="portfolio-label"
+        />
+        <NButton size="small" :loading="saving" data-testid="portfolio-save" @click="save">
+          <template #icon><NIcon :component="BookmarkPlus" /></template>
+          保存为观察
+        </NButton>
+      </div>
+      <p v-if="paramsDrifted" class="pb-hint">
+        参数已改动，但保存的仍是上一次运行的口径；要按新参数存档请先重新运行回测。
+      </p>
+      <p v-if="saveError" role="alert" class="an-error">保存失败：{{ saveError }}</p>
+      <p v-if="savedHint" class="pb-saved" data-testid="portfolio-saved">{{ savedHint }}</p>
+
       <div v-if="equityPath" class="pb-chart">
         <svg
           :viewBox="`0 0 ${equityPath.width} ${equityPath.height}`"
@@ -410,6 +497,9 @@ async function run() {
 .pb-facts { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--tr-text-secondary); }
 .pb-benchmark { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; font-size: 13px; color: var(--tr-text-secondary); }
 .pb-benchmark strong { font-size: 16px; }
+.pb-save { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.pb-save > :first-child { flex: 1 1 220px; min-width: 180px; }
+.pb-saved { font-size: 12px; color: var(--tr-ok, var(--tr-text-secondary)); }
 .pb-chart { display: grid; gap: 8px; }
 .pb-svg { width: 100%; height: auto; max-height: 170px; background: var(--tr-surface-soft); border: 1px solid var(--tr-border); border-radius: 10px; }
 .pb-chart-foot { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--tr-text-secondary); }
