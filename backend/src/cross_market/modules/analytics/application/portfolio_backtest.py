@@ -44,6 +44,47 @@ REBALANCE_LABELS = {
 BENCHMARK_LABEL = "等权买入持有（不再平衡、不计成本）"
 
 
+def metrics_dto(result: engine.Result) -> PortfolioMetrics:
+    """组合指标 → 契约。单次回测与网格寻优共用，避免两处口径漂移。"""
+    return PortfolioMetrics(
+        total_return_pct=fmt_pct(result.total_return_pct),
+        annualized_return_pct=(
+            None
+            if result.annualized_return_pct is None
+            else fmt_pct(result.annualized_return_pct * 100)
+        ),
+        max_drawdown_pct=fmt_pct(result.max_drawdown_pct),
+        volatility_pct=(
+            None if result.volatility_pct is None else fmt_pct(result.volatility_pct)
+        ),
+        sharpe=None if result.sharpe is None else fmt_pct(result.sharpe),
+        turnover_pct=None if result.turnover_pct is None else fmt_pct(result.turnover_pct),
+        cash_weight_avg_pct=fmt_pct(result.cash_weight_avg_pct),
+        final_equity=fmt_money(result.final_equity),
+        rebalance_count=result.rebalance_count,
+        skipped_rebalances=result.skipped_rebalances,
+    )
+
+
+def asset_dto(asset: engine.AssetResult, data) -> PortfolioAssetDTO:
+    return PortfolioAssetDTO(
+        symbol=asset.symbol,
+        strategy=asset.strategy,
+        market=data.market,
+        currency=data.currency,
+        target_weight_pct=fmt_pct(asset.weight * Decimal(100)),
+        bars=asset.bars,
+        trade_count=asset.trade_count,
+        contribution_pct=fmt_pct(asset.contribution_pct),
+        final_value=fmt_money(asset.final_value),
+        stale_days=asset.stale_days,
+        max_stale_streak=asset.max_stale_streak,
+        blocked_entries=asset.blocked_entries,
+        blocked_exits=asset.blocked_exits,
+        lot_unaffordable=asset.lot_unaffordable,
+    )
+
+
 async def run_portfolio_backtest(
     history_service, request: PortfolioBacktestRequest
 ) -> PortfolioBacktestResponse:
@@ -190,49 +231,14 @@ async def run_portfolio_backtest(
             slippage_rate=str(params.slippage_rate),
             initial_cash=fmt_money(params.initial_cash),
         ),
-        metrics=PortfolioMetrics(
-            total_return_pct=fmt_pct(result.total_return_pct),
-            annualized_return_pct=(
-                None
-                if result.annualized_return_pct is None
-                else fmt_pct(result.annualized_return_pct * 100)
-            ),
-            max_drawdown_pct=fmt_pct(result.max_drawdown_pct),
-            volatility_pct=(
-                None if result.volatility_pct is None else fmt_pct(result.volatility_pct)
-            ),
-            sharpe=None if result.sharpe is None else fmt_pct(result.sharpe),
-            turnover_pct=(
-                None if result.turnover_pct is None else fmt_pct(result.turnover_pct)
-            ),
-            cash_weight_avg_pct=fmt_pct(result.cash_weight_avg_pct),
-            final_equity=fmt_money(result.final_equity),
-            rebalance_count=result.rebalance_count,
-            skipped_rebalances=result.skipped_rebalances,
-        ),
+        metrics=metrics_dto(result),
         benchmark=PortfolioBenchmark(
             label=BENCHMARK_LABEL,
             total_return_pct=fmt_pct(benchmark),
             excess_pct=fmt_pct(result.total_return_pct - benchmark),
         ),
         assets=[
-            PortfolioAssetDTO(
-                symbol=asset.symbol,
-                strategy=asset.strategy,
-                market=by_symbol[asset.symbol].market,
-                currency=by_symbol[asset.symbol].currency,
-                target_weight_pct=fmt_pct(asset.weight * Decimal(100)),
-                bars=asset.bars,
-                trade_count=asset.trade_count,
-                contribution_pct=fmt_pct(asset.contribution_pct),
-                final_value=fmt_money(asset.final_value),
-                stale_days=asset.stale_days,
-                max_stale_streak=asset.max_stale_streak,
-                blocked_entries=asset.blocked_entries,
-                blocked_exits=asset.blocked_exits,
-                lot_unaffordable=asset.lot_unaffordable,
-            )
-            for asset in result.assets
+            asset_dto(asset, by_symbol[asset.symbol]) for asset in result.assets
         ],
         equity=[
             PortfolioEquityPoint(

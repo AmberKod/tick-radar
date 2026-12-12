@@ -19,7 +19,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Literal
+from typing import Literal, Protocol
 
 from cross_market.modules.analytics.domain import backtest as engine
 from cross_market.modules.analytics.domain.formatting import fmt_pct
@@ -28,6 +28,19 @@ RankBy = Literal["total_return", "sharpe", "calmar"]
 
 MAX_COMBINATIONS = 120
 MAX_AXIS_VALUES = 20
+
+
+class Rankable(Protocol):
+    """排序只需要这几个指标，单票 `Result` 与组合 `Result` 都满足。
+
+    用结构协议而不是把两边的 Result 合并：两个引擎的结果字段含义不同
+    （组合有现金占比、跳过再平衡等），只在排序这一个动作上取交集。
+    """
+
+    total_return_pct: Decimal
+    annualized_return_pct: Decimal | None
+    max_drawdown_pct: Decimal
+    sharpe: Decimal | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,14 +100,14 @@ def rsi_combinations(
     return accepted, rejected
 
 
-def calmar(result: engine.Result) -> Decimal | None:
+def calmar(result: Rankable) -> Decimal | None:
     """年化收益 / 最大回撤（百分数）。回撤为 0 或年化不可得时返回 None，不编造数字。"""
     if result.annualized_return_pct is None or result.max_drawdown_pct <= 0:
         return None
     return result.annualized_return_pct / result.max_drawdown_pct
 
 
-def rank_value(result: engine.Result, rank_by: RankBy) -> Decimal | None:
+def rank_value(result: Rankable, rank_by: RankBy) -> Decimal | None:
     if rank_by == "total_return":
         return result.total_return_pct
     if rank_by == "sharpe":
@@ -102,7 +115,7 @@ def rank_value(result: engine.Result, rank_by: RankBy) -> Decimal | None:
     return calmar(result)
 
 
-def sort_key(result: engine.Result, params: engine.Params, rank_by: RankBy):
+def sort_key(result: Rankable, params: engine.Params, rank_by: RankBy):
     """降序排名；指标不可得（None）一律排到末尾，再按参数升序保证结果确定。
 
     None 不能当成 0：夏普算不出来（样本太少或零方差）不等于「夏普最差」，

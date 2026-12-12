@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { NButton, NIcon, NInput, NInputNumber, NSelect } from 'naive-ui'
-import { Play, LineChart, BookmarkPlus, Plus, Trash2 } from 'lucide-vue-next'
+import { Play, LineChart, BookmarkPlus, Plus, Trash2, ShieldCheck } from 'lucide-vue-next'
 import {
   runPortfolioBacktest,
+  runPortfolioGrid,
   savePortfolioObservation,
   type PortfolioBacktestRequest,
   type PortfolioBacktestResponse,
+  type PortfolioGridParams,
+  type PortfolioGridRequest,
+  type PortfolioGridResponse,
 } from '../api'
 import { decimalLabel } from '../../portfolio/composables/format'
 import { ApiError, errorMessage } from '../../../shared/api/client'
@@ -158,15 +162,20 @@ const equityPath = computed(() => {
 
 const pnlClass = (value: number) => (value > 0 ? 'up-txt' : value < 0 ? 'down-txt' : '')
 
+// 标的与权重是回测与样本外验证共用的同一份配置，抽出来避免两处各拼一份而悄悄漂移。
+function legPayload() {
+  return legs.value.map(leg => ({
+    symbol: leg.symbol.trim(),
+    weight: pctToWeight(Number(leg.weightPct)),
+    // 空串表示跟随默认，契约里用 null 表达（服务端按「未指定」处理）。
+    strategy: leg.strategy || null,
+  }))
+}
+
 function buildBody(): PortfolioBacktestRequest {
   return {
     strategy: strategy.value,
-    symbols: legs.value.map(leg => ({
-      symbol: leg.symbol.trim(),
-      weight: pctToWeight(Number(leg.weightPct)),
-      // 空串表示跟随默认，契约里用 null 表达（服务端按「未指定」处理）。
-      strategy: leg.strategy || null,
-    })),
+    symbols: legPayload(),
     weight_mode: weightMode.value,
     rebalance: rebalance.value,
     limit: Number(limit.value),
@@ -252,6 +261,141 @@ async function save() {
     saving.value = false
   }
 }
+
+// ---------- 样本外验证 ----------
+const splitPct = ref<number | null>(70)
+const rankBy = ref<'total_return' | 'sharpe' | 'calmar'>('total_return')
+const topN = ref<number | null>(5)
+const fastList = ref('3,5,10,20')
+const slowList = ref('20,30,60')
+const rsiList = ref('7,14,21')
+const oversoldList = ref('20,30')
+const overboughtList = ref('70,80')
+const gridLoading = ref(false)
+const gridError = ref('')
+const gridResult = ref<PortfolioGridResponse | null>(null)
+// 与「保存为观察」同样的道理：结果对应的是上一次真正发出的请求，不是表单现值。
+const lastGridBody = ref<PortfolioGridRequest | null>(null)
+
+const MAX_COMBINATIONS = 120
+
+const RANK_OPTIONS = [
+  { label: '样本内总收益', value: 'total_return' },
+  { label: '样本内夏普', value: 'sharpe' },
+  { label: '样本内 Calmar（年化/回撤）', value: 'calmar' },
+]
+
+const VERDICT_LABELS: Record<string, string> = {
+  positive: '样本外为正且跑赢等权基准',
+  weaker: '样本外为正但跑输等权基准',
+  negative: '样本外亏损',
+}
+
+// 逗号/空格分隔的整数列表；有任何一项不是整数就返回 null，由调用方给出提示。
+function parseInts(raw: string): number[] | null {
+  const parts = raw.split(/[,，\s]+/).filter(Boolean)
+  if (!parts.length) return null
+  const values = parts.map(Number)
+  return values.every(value => Number.isInteger(value)) ? values : null
+}
+
+function gridBody(): PortfolioGridRequest | null {
+  // 名字不能叫 fast/slow：外层已有同名的单值 ref，遮蔽后会取错值。
+  const fastValues = parseInts(fastList.value)
+  const slowValues = parseInts(slowList.value)
+  const periodValues = parseInts(rsiList.value)
+  const lowValues = parseInts(oversoldList.value)
+  const highValues = parseInts(overboughtList.value)
+  if (usedStrategies.value.includes('ma_cross') && (!fastValues || !slowValues)) return null
+  if (usedStrategies.value.includes('rsi_reversal') && (!periodValues || !lowValues || !highValues))
+    return null
+  return {
+    strategy: strategy.value,
+    symbols: legPayload(),
+    weight_mode: weightMode.value,
+    rebalance: rebalance.value,
+    limit: Number(limit.value),
+    adjustment: 'raw',
+    fast_values: fastValues ?? [Number(fast.value)],
+    slow_values: slowValues ?? [Number(slow.value)],
+    rsi_period_values: periodValues ?? [Number(rsiPeriod.value)],
+    oversold_values: (lowValues ?? [Number(oversold.value)]).map(String),
+    overbought_values: (highValues ?? [Number(overbought.value)]).map(String),
+    split_ratio: (Number(splitPct.value ?? 70) / 100).toFixed(2),
+    rank_by: rankBy.value,
+    top_n: Number(topN.value ?? 5),
+    ...COST_DEFAULTS,
+  }
+}
+
+// 组合数按「实际用到的策略」相乘，与后端同一口径；超上限就本地拦住，不发注定 422 的请求。
+const gridComboCount = computed(() => {
+  const fast = parseInts(fastList.value)?.length ?? 0
+  const slow = parseInts(slowList.value)?.length ?? 0
+  const periods = parseInts(rsiList.value)?.length ?? 0
+  const low = parseInts(oversoldList.value)?.length ?? 0
+  const high = parseInts(overboughtList.value)?.length ?? 0
+  let total = 1
+  if (usedStrategies.value.includes('ma_cross')) total *= fast * slow
+  if (usedStrategies.value.includes('rsi_reversal')) total *= periods * low * high
+  return total
+})
+
+const gridTooLarge = computed(() => gridComboCount.value > MAX_COMBINATIONS)
+
+const gridDrifted = computed(() => {
+  if (!lastGridBody.value) return false
+  return JSON.stringify(gridBody()) !== JSON.stringify(lastGridBody.value)
+})
+
+async function runGrid() {
+  if (gridLoading.value) return
+  gridError.value = ''
+  const invalid = paramsValid.value
+  if (invalid) {
+    gridError.value = invalid
+    return
+  }
+  const body = gridBody()
+  if (!body) {
+    gridError.value = '窗口候选需为逗号分隔的整数，例如 3,5,10,20'
+    return
+  }
+  const pct = Number(splitPct.value ?? 0)
+  if (!(pct > 40 && pct < 90)) {
+    gridError.value = '样本内占比需在 40%–90% 之间'
+    return
+  }
+  if (gridTooLarge.value) {
+    gridError.value = `参数组合数 ${gridComboCount.value} 超过上限 ${MAX_COMBINATIONS}，请减少候选值`
+    return
+  }
+  gridLoading.value = true
+  try {
+    gridResult.value = await runPortfolioGrid(body)
+    lastGridBody.value = body
+  } catch (cause) {
+    gridResult.value = null
+    lastGridBody.value = null
+    gridError.value =
+      cause instanceof ApiError
+        ? `${cause.message}（${cause.code}；请求 ID：${cause.requestId}）`
+        : errorMessage(cause)
+  } finally {
+    gridLoading.value = false
+  }
+}
+
+function gridParamsText(params: PortfolioGridParams) {
+  const parts: string[] = []
+  if (params.fast != null && params.slow != null) parts.push(`MA ${params.fast}/${params.slow}`)
+  if (params.rsi_period != null)
+    parts.push(`RSI ${params.rsi_period}（${params.oversold}/${params.overbought}）`)
+  return parts.join(' · ') || '—'
+}
+
+const verdictClass = (verdict: string) =>
+  verdict === 'positive' ? 'up-txt' : verdict === 'negative' ? 'down-txt' : 'warn-txt'
 </script>
 
 <template>
@@ -514,6 +658,176 @@ async function save() {
       <NIcon :component="LineChart" size="16" />
       填入 2–8 个标的与目标权重后运行，即可看到组合净值、逐标的贡献与等权买入持有基准。组合回测只读历史日线，不改动账本与预警。
     </p>
+
+    <details class="pb-grid" data-testid="portfolio-grid-section">
+      <summary>样本外验证：切分历史，样本内选参、样本外检验</summary>
+      <p class="pb-grid-note">
+        用当前标的与权重，在样本内搜索参数、<strong>只按样本内指标排序</strong>，
+        再把选出的前几组拿到没参与挑选的样本外段重跑。切点按各标的共同可交易日取，
+        样本外资金从切点重新起算。再平衡频率与权重模式不参与寻优。
+      </p>
+      <div class="pb-form">
+        <label class="pb-field narrow">
+          <span>样本内占比 %</span>
+          <NInputNumber
+            v-model:value="splitPct"
+            :min="45"
+            :max="85"
+            :step="5"
+            size="small"
+            data-testid="portfolio-grid-split"
+          />
+        </label>
+        <label class="pb-field wide">
+          <span>排序依据</span>
+          <NSelect
+            v-model:value="rankBy"
+            size="small"
+            :options="RANK_OPTIONS"
+            data-testid="portfolio-grid-rank"
+          />
+        </label>
+        <label class="pb-field narrow">
+          <span>保留前 N</span>
+          <NInputNumber
+            v-model:value="topN"
+            :min="1"
+            :max="20"
+            size="small"
+            data-testid="portfolio-grid-topn"
+          />
+        </label>
+        <template v-if="usedStrategies.includes('ma_cross')">
+          <label class="pb-field">
+            <span>快线候选</span>
+            <NInput v-model:value="fastList" size="small" placeholder="3,5,10,20" data-testid="portfolio-grid-fast" />
+          </label>
+          <label class="pb-field">
+            <span>慢线候选</span>
+            <NInput v-model:value="slowList" size="small" placeholder="20,30,60" data-testid="portfolio-grid-slow" />
+          </label>
+        </template>
+        <template v-if="usedStrategies.includes('rsi_reversal')">
+          <label class="pb-field">
+            <span>RSI 周期候选</span>
+            <NInput v-model:value="rsiList" size="small" placeholder="7,14,21" data-testid="portfolio-grid-rsi" />
+          </label>
+          <label class="pb-field narrow">
+            <span>超卖候选</span>
+            <NInput v-model:value="oversoldList" size="small" data-testid="portfolio-grid-oversold" />
+          </label>
+          <label class="pb-field narrow">
+            <span>超买候选</span>
+            <NInput v-model:value="overboughtList" size="small" data-testid="portfolio-grid-overbought" />
+          </label>
+        </template>
+        <NButton
+          type="primary"
+          size="small"
+          :loading="gridLoading"
+          :disabled="gridTooLarge"
+          data-testid="portfolio-grid-run"
+          @click="runGrid"
+        >
+          <template #icon><NIcon :component="ShieldCheck" /></template>
+          运行样本外验证
+        </NButton>
+      </div>
+      <p
+        class="pb-hint"
+        :class="gridTooLarge ? 'down-txt' : ''"
+        data-testid="portfolio-grid-combos"
+      >
+        预计 {{ gridComboCount }} 组参数（上限 {{ MAX_COMBINATIONS
+        }}{{ gridTooLarge ? '，请减少候选值' : '' }}）
+      </p>
+
+      <p v-if="gridError" role="alert" class="an-error">样本外验证失败：{{ gridError }}</p>
+
+      <template v-if="gridResult">
+        <div class="pb-facts tr-num">
+          <span>
+            样本内 {{ gridResult.split.in_sample_from }} → {{ gridResult.split.in_sample_to }}
+            （{{ gridResult.split.in_sample_bars }} 天）
+          </span>
+          <span>
+            样本外 {{ gridResult.split.out_sample_from }} → {{ gridResult.split.out_sample_to }}
+            （{{ gridResult.split.out_sample_bars }} 天）
+          </span>
+          <span>评估 {{ gridResult.grid.evaluated }} 组 / 剔除 {{ gridResult.grid.rejected }} 组</span>
+        </div>
+
+        <div class="pb-benchmark">
+          <span>{{ gridResult.benchmark.note }}</span>
+          <span class="tr-num">样本内 <b>{{ gridResult.benchmark.in_sample_return_pct }}%</b></span>
+          <span class="tr-num">样本外 <b>{{ gridResult.benchmark.out_sample_return_pct }}%</b></span>
+        </div>
+
+        <p
+          class="pb-verdict"
+          :class="verdictClass(gridResult.verdict)"
+          data-testid="portfolio-grid-verdict"
+        >
+          最优参数 {{ gridParamsText(gridResult.best.params) }}：样本内
+          {{ gridResult.best.in_sample.total_return_pct }}% → 样本外
+          {{ gridResult.best.out_sample.total_return_pct }}% ·
+          {{ VERDICT_LABELS[gridResult.verdict] }}
+        </p>
+
+        <p class="pb-grid-note tr-num" data-testid="portfolio-grid-contrib">
+          样本外逐标的贡献：
+          <span
+            v-for="asset in gridResult.best_out_sample_assets"
+            :key="asset.symbol"
+            :class="pnlClass(Number(asset.contribution_pct))"
+          >
+            {{ asset.symbol }} {{ asset.contribution_pct }}%
+          </span>
+        </p>
+
+        <div class="table-scroll">
+          <table class="data-table pb-table">
+            <thead>
+              <tr>
+                <th>排名</th>
+                <th>参数</th>
+                <th>样本内</th>
+                <th>样本外</th>
+                <th>衰减</th>
+                <th>样本外超额</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in gridResult.candidates" :key="item.rank">
+                <td class="tr-num">{{ item.rank }}</td>
+                <td>{{ gridParamsText(item.params) }}</td>
+                <td class="tr-num" :class="pnlClass(Number(item.in_sample.total_return_pct))">
+                  {{ item.in_sample.total_return_pct }}%
+                  <small>回撤 {{ item.in_sample.max_drawdown_pct }}%</small>
+                </td>
+                <td class="tr-num" :class="pnlClass(Number(item.out_sample.total_return_pct))">
+                  {{ item.out_sample.total_return_pct }}%
+                  <small>回撤 {{ item.out_sample.max_drawdown_pct }}%</small>
+                </td>
+                <td class="tr-num">{{ item.return_decay_pct }}%</td>
+                <td class="tr-num" :class="pnlClass(Number(item.out_sample_excess_pct))">
+                  {{ item.out_sample_excess_pct }}%
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p v-if="gridDrifted" class="pb-hint">
+          配置已改动，下方结果对应上一次验证的配置；要按新配置验证请重新运行。
+        </p>
+
+        <details class="tr-disclosure-fold">
+          <summary>样本外口径与限制（{{ gridResult.warnings.length }} 条）</summary>
+          <p v-for="warning in gridResult.warnings" :key="warning">{{ warning }}</p>
+        </details>
+      </template>
+    </details>
   </section>
 </template>
 
@@ -545,6 +859,11 @@ async function save() {
 .pb-svg { width: 100%; height: auto; max-height: 170px; background: var(--tr-surface-soft); border: 1px solid var(--tr-border); border-radius: 10px; }
 .pb-chart-foot { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--tr-text-secondary); }
 .pb-table small { display: block; font-size: 11px; color: var(--tr-text-muted); }
+.pb-grid { display: grid; gap: 10px; padding: 12px 14px; border-radius: 10px; border: 1px dashed var(--tr-border); }
+.pb-grid > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--tr-text); }
+.pb-grid-note { font-size: 12px; color: var(--tr-text-secondary); display: flex; flex-wrap: wrap; gap: 8px; }
+.pb-verdict { font-size: 13px; font-weight: 600; }
+.warn-txt { color: var(--tr-warn) !important; }
 @media (max-width: 1100px) {
   .pb-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

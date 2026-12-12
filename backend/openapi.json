@@ -10197,6 +10197,93 @@
         ]
       }
     },
+    "/api/v1/analytics/backtest/portfolio/grid": {
+      "post": {
+        "tags": [
+          "analytics"
+        ],
+        "summary": "Run Portfolio Backtest Grid",
+        "description": "组合层参数网格寻优 + 样本外验证：切点按共同可交易日，样本内选参、样本外检验。",
+        "operationId": "run_portfolio_backtest_grid_api_v1_analytics_backtest_portfolio_grid_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortfolioGridRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioGridResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/analytics/backtest/observations": {
       "post": {
         "tags": [
@@ -19628,6 +19715,443 @@
           "cash"
         ],
         "title": "PortfolioEquityPoint"
+      },
+      "PortfolioGridBenchmark": {
+        "properties": {
+          "in_sample_return_pct": {
+            "type": "string",
+            "title": "In Sample Return Pct"
+          },
+          "out_sample_return_pct": {
+            "type": "string",
+            "title": "Out Sample Return Pct"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "in_sample_return_pct",
+          "out_sample_return_pct",
+          "note"
+        ],
+        "title": "PortfolioGridBenchmark"
+      },
+      "PortfolioGridCandidate": {
+        "properties": {
+          "rank": {
+            "type": "integer",
+            "title": "Rank"
+          },
+          "params": {
+            "$ref": "#/components/schemas/GridParams"
+          },
+          "in_sample": {
+            "$ref": "#/components/schemas/PortfolioMetrics"
+          },
+          "out_sample": {
+            "$ref": "#/components/schemas/PortfolioMetrics"
+          },
+          "return_decay_pct": {
+            "type": "string",
+            "title": "Return Decay Pct"
+          },
+          "out_sample_excess_pct": {
+            "type": "string",
+            "title": "Out Sample Excess Pct"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rank",
+          "params",
+          "in_sample",
+          "out_sample",
+          "return_decay_pct",
+          "out_sample_excess_pct"
+        ],
+        "title": "PortfolioGridCandidate"
+      },
+      "PortfolioGridRequest": {
+        "properties": {
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "ma_cross",
+              "rsi_reversal"
+            ],
+            "title": "Strategy",
+            "default": "ma_cross"
+          },
+          "symbols": {
+            "items": {
+              "$ref": "#/components/schemas/PortfolioLeg"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "minItems": 2,
+            "title": "Symbols"
+          },
+          "weight_mode": {
+            "type": "string",
+            "enum": [
+              "signal",
+              "static"
+            ],
+            "title": "Weight Mode",
+            "default": "signal"
+          },
+          "rebalance": {
+            "type": "string",
+            "enum": [
+              "none",
+              "weekly",
+              "monthly",
+              "quarterly"
+            ],
+            "title": "Rebalance",
+            "default": "monthly"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 640.0,
+            "minimum": 120.0,
+            "title": "Limit",
+            "default": 400
+          },
+          "adjustment": {
+            "type": "string",
+            "enum": [
+              "raw",
+              "qfq",
+              "hfq"
+            ],
+            "title": "Adjustment",
+            "default": "raw"
+          },
+          "fast_values": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Fast Values"
+          },
+          "slow_values": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Slow Values"
+          },
+          "rsi_period_values": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Rsi Period Values"
+          },
+          "oversold_values": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Oversold Values"
+          },
+          "overbought_values": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Overbought Values"
+          },
+          "split_ratio": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 0.9,
+                "exclusiveMinimum": 0.4
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Split Ratio",
+            "default": "0.7"
+          },
+          "rank_by": {
+            "type": "string",
+            "enum": [
+              "total_return",
+              "sharpe",
+              "calmar"
+            ],
+            "title": "Rank By",
+            "default": "total_return"
+          },
+          "top_n": {
+            "type": "integer",
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Top N",
+            "default": 10
+          },
+          "fee_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 0.01,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Fee Rate",
+            "default": "0.0003"
+          },
+          "slippage_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 0.02,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Slippage Rate",
+            "default": "0.0005"
+          },
+          "initial_cash": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Initial Cash",
+            "default": "100000"
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbols"
+        ],
+        "title": "PortfolioGridRequest"
+      },
+      "PortfolioGridResponse": {
+        "properties": {
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "ma_cross",
+              "rsi_reversal"
+            ],
+            "title": "Strategy"
+          },
+          "weight_mode": {
+            "type": "string",
+            "enum": [
+              "signal",
+              "static"
+            ],
+            "title": "Weight Mode"
+          },
+          "rebalance": {
+            "type": "string",
+            "enum": [
+              "none",
+              "weekly",
+              "monthly",
+              "quarterly"
+            ],
+            "title": "Rebalance"
+          },
+          "adjustment": {
+            "type": "string",
+            "enum": [
+              "raw",
+              "qfq",
+              "hfq"
+            ],
+            "title": "Adjustment"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "CNY",
+              "HKD",
+              "USD"
+            ],
+            "title": "Currency"
+          },
+          "from_date": {
+            "type": "string",
+            "format": "date",
+            "title": "From Date"
+          },
+          "to_date": {
+            "type": "string",
+            "format": "date",
+            "title": "To Date"
+          },
+          "trading_days": {
+            "type": "integer",
+            "title": "Trading Days"
+          },
+          "split": {
+            "$ref": "#/components/schemas/GridSplit"
+          },
+          "grid": {
+            "$ref": "#/components/schemas/PortfolioGridSummary"
+          },
+          "benchmark": {
+            "$ref": "#/components/schemas/PortfolioGridBenchmark"
+          },
+          "best": {
+            "$ref": "#/components/schemas/PortfolioGridCandidate"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/PortfolioGridCandidate"
+            },
+            "type": "array",
+            "title": "Candidates"
+          },
+          "best_out_sample_assets": {
+            "items": {
+              "$ref": "#/components/schemas/PortfolioAssetDTO"
+            },
+            "type": "array",
+            "title": "Best Out Sample Assets"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "positive",
+              "weaker",
+              "negative"
+            ],
+            "title": "Verdict"
+          },
+          "observation_only": {
+            "type": "boolean",
+            "const": true,
+            "title": "Observation Only",
+            "default": true
+          },
+          "lookahead_guard": {
+            "type": "string",
+            "title": "Lookahead Guard"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "strategy",
+          "weight_mode",
+          "rebalance",
+          "adjustment",
+          "currency",
+          "from_date",
+          "to_date",
+          "trading_days",
+          "split",
+          "grid",
+          "benchmark",
+          "best",
+          "candidates",
+          "best_out_sample_assets",
+          "verdict",
+          "lookahead_guard",
+          "warnings"
+        ],
+        "title": "PortfolioGridResponse"
+      },
+      "PortfolioGridSummary": {
+        "properties": {
+          "combinations": {
+            "type": "integer",
+            "title": "Combinations"
+          },
+          "rejected": {
+            "type": "integer",
+            "title": "Rejected"
+          },
+          "rejected_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Rejected Reasons"
+          },
+          "evaluated": {
+            "type": "integer",
+            "title": "Evaluated"
+          },
+          "rank_by": {
+            "type": "string",
+            "enum": [
+              "total_return",
+              "sharpe",
+              "calmar"
+            ],
+            "title": "Rank By"
+          },
+          "top_n": {
+            "type": "integer",
+            "title": "Top N"
+          },
+          "strategies": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "ma_cross",
+                "rsi_reversal"
+              ]
+            },
+            "type": "array",
+            "title": "Strategies"
+          }
+        },
+        "type": "object",
+        "required": [
+          "combinations",
+          "rejected",
+          "rejected_reasons",
+          "evaluated",
+          "rank_by",
+          "top_n",
+          "strategies"
+        ],
+        "title": "PortfolioGridSummary"
       },
       "PortfolioLeg": {
         "properties": {

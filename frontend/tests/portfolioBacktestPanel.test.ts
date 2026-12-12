@@ -7,7 +7,12 @@ import { ApiError } from '../src/shared/api/client'
 
 vi.mock('../src/modules/analytics/api', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/modules/analytics/api')>()
-  return { ...actual, runPortfolioBacktest: vi.fn(), savePortfolioObservation: vi.fn() }
+  return {
+    ...actual,
+    runPortfolioBacktest: vi.fn(),
+    runPortfolioGrid: vi.fn(),
+    savePortfolioObservation: vi.fn(),
+  }
 })
 
 const fixture = {
@@ -92,6 +97,71 @@ const fixture = {
 }
 
 beforeEach(() => vi.resetAllMocks())
+
+const gridFixture = {
+  strategy: 'ma_cross',
+  weight_mode: 'signal',
+  rebalance: 'monthly',
+  adjustment: 'raw',
+  currency: 'CNY',
+  from_date: '2024-12-02',
+  to_date: '2026-11-28',
+  trading_days: 240,
+  split: {
+    ratio_pct: '70.00',
+    in_sample_bars: 168,
+    out_sample_bars: 72,
+    in_sample_from: '2024-12-02',
+    in_sample_to: '2026-06-01',
+    out_sample_from: '2026-06-02',
+    out_sample_to: '2026-11-28',
+  },
+  grid: {
+    combinations: 12,
+    rejected: 1,
+    rejected_reasons: ['快线窗口必须小于慢线窗口'],
+    evaluated: 11,
+    rank_by: 'total_return',
+    top_n: 5,
+    strategies: ['ma_cross'],
+  },
+  benchmark: {
+    in_sample_return_pct: '22.00',
+    out_sample_return_pct: '4.10',
+    note: '等权买入持有：区间起点等权建仓、区间末收盘卖出，不再平衡、不计成本。',
+  },
+  best: {
+    rank: 1,
+    params: { strategy: 'ma_cross', fast: 5, slow: 20, rsi_period: null, oversold: null, overbought: null },
+    in_sample: fixture.metrics,
+    out_sample: { ...fixture.metrics, total_return_pct: '6.20' },
+    return_decay_pct: '12.22',
+    out_sample_excess_pct: '2.10',
+  },
+  candidates: [
+    {
+      rank: 1,
+      params: { strategy: 'ma_cross', fast: 5, slow: 20, rsi_period: null, oversold: null, overbought: null },
+      in_sample: fixture.metrics,
+      out_sample: { ...fixture.metrics, total_return_pct: '6.20' },
+      return_decay_pct: '12.22',
+      out_sample_excess_pct: '2.10',
+    },
+    {
+      rank: 2,
+      params: { strategy: 'ma_cross', fast: 10, slow: 60, rsi_period: null, oversold: null, overbought: null },
+      in_sample: { ...fixture.metrics, total_return_pct: '15.00' },
+      out_sample: { ...fixture.metrics, total_return_pct: '-3.40' },
+      return_decay_pct: '18.40',
+      out_sample_excess_pct: '-7.50',
+    },
+  ],
+  best_out_sample_assets: fixture.assets,
+  verdict: 'positive',
+  observation_only: true,
+  lookahead_guard: '信号取自第 t 根收盘，成交在第 t+1 根开盘',
+  warnings: ['样本内共评估 11 组参数，排序只使用样本内指标；样本外段未参与选参。'],
+}
 
 // Naive UI 的下拉不是原生 select，直接改 DOM 不会触发 v-model；
 // 按 data-testid 找到组件实例、发 update:value 才是它真实的受控路径。
@@ -337,6 +407,73 @@ describe('组合回测面板', () => {
     await flushPromises()
     const body = vi.mocked(analyticsApi.runPortfolioBacktest).mock.calls[0][0]
     expect(body.strategy).toBe('rsi_reversal')
+    wrapper.unmount()
+  })
+
+  it('样本外验证按当前标的与权重发起请求，并展示最优参数、判定与逐标的贡献', async () => {
+    vi.mocked(analyticsApi.runPortfolioGrid).mockResolvedValue(gridFixture as never)
+    const wrapper = mount(PortfolioBacktestPanel)
+
+    await wrapper.find('[data-testid="portfolio-grid-run"]').trigger('click')
+    await flushPromises()
+
+    const body = vi.mocked(analyticsApi.runPortfolioGrid).mock.calls[0][0]
+    expect(body.symbols).toEqual([
+      { symbol: 'CN:600519', weight: '0.3', strategy: null },
+      { symbol: 'CN:601318', weight: '0.3', strategy: null },
+    ])
+    expect(body.split_ratio).toBe('0.70')
+    expect(body.fast_values).toEqual([3, 5, 10, 20])
+    expect(body.slow_values).toEqual([20, 30, 60])
+    expect(body.rank_by).toBe('total_return')
+    expect(body.top_n).toBe(5)
+
+    const text = wrapper.text()
+    expect(text).toContain('样本内 2024-12-02 → 2026-06-01')
+    expect(text).toContain('样本外 2026-06-02 → 2026-11-28')
+    expect(text).toContain('最优参数 MA 5/20')
+    expect(text).toContain('样本外为正且跑赢等权基准')
+    // 样本外逐标的贡献：用来判断是不是靠某一个标的撑起来的。
+    expect(wrapper.find('[data-testid="portfolio-grid-contrib"]').text()).toContain('CN:601318')
+    expect(wrapper.findAll('.pb-grid .pb-table tbody tr')).toHaveLength(2)
+    wrapper.unmount()
+  })
+
+  it('候选值相乘超过上限时本地拦截，不发请求', async () => {
+    const wrapper = mount(PortfolioBacktestPanel)
+    const fifteen = '1,2,3,4,5,6,7,8,9,10,11,12,13,14,15'
+    const ten = '1,2,3,4,5,6,7,8,9,10'
+    await wrapper.find('[data-testid="portfolio-grid-fast"] input').setValue(fifteen)
+    await wrapper.find('[data-testid="portfolio-grid-slow"] input').setValue(ten)
+    await flushPromises()
+
+    // 15 × 10 = 150 > 120：按钮直接禁用，并说明原因。
+    expect(wrapper.find('[data-testid="portfolio-grid-combos"]').text()).toContain('请减少候选值')
+    expect(
+      wrapper.find('[data-testid="portfolio-grid-run"]').attributes('disabled'),
+    ).toBeDefined()
+    expect(analyticsApi.runPortfolioGrid).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('样本外验证失败时展示服务端原因，不保留旧结果', async () => {
+    vi.mocked(analyticsApi.runPortfolioGrid).mockRejectedValue(
+      new ApiError(
+        '样本内段只有 50 个共同可交易日，无法覆盖该网格最长的指标预热（62 根）',
+        422,
+        'PORTFOLIO_GRID_SAMPLE_INSUFFICIENT',
+        'req-31',
+      ),
+    )
+    const wrapper = mount(PortfolioBacktestPanel)
+    await wrapper.find('[data-testid="portfolio-grid-run"]').trigger('click')
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('样本外验证失败')
+    expect(text).toContain('指标预热')
+    expect(text).toContain('PORTFOLIO_GRID_SAMPLE_INSUFFICIENT')
+    expect(wrapper.find('[data-testid="portfolio-grid-verdict"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

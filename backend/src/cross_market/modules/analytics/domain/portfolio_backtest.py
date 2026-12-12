@@ -268,6 +268,7 @@ def run(
     *,
     weight_mode: str = WEIGHT_MODE_SIGNAL,
     rebalance: str = REBALANCE_MONTHLY,
+    start: date | None = None,
 ) -> Result:
     """跑组合回测。
 
@@ -275,6 +276,10 @@ def run(
     （资金回到现金）；`weight_mode="static"`：始终按目标权重持有，不看信号。
     `rebalance="none"` 只建仓一次，之后权重随价格漂移。
     每个标的可以带自己的 `strategy`（异构组合），未指定则跟随 `params.strategy`。
+
+    `start` 用于样本外验证：**指标仍按全段预热**（信号不会因为切点而重新变冷），
+    但资金从 `start` 之后第一个「各标的均可交易」的日期重新起算，不继承切点前的盈亏。
+    与单票引擎的 `trade_start_index` 是同一套语义。
     """
     if weight_mode not in WEIGHT_MODES:
         raise ValueError(f"不支持的权重模式：{weight_mode}")
@@ -301,8 +306,16 @@ def run(
         if not tradable:
             raise ValueError("各标的之间没有共同可交易日，无法构建组合回测")
 
-        initial = tradable[0]
-        if weight_mode == WEIGHT_MODE_SIGNAL:
+        if start is not None:
+            window = [day for day in tradable if day >= start]
+            if len(window) < 2:
+                raise ValueError("样本外区间的共同可交易日不足 2 个，无法评估")
+            # 只交易不预热：指标用全段数据算，所以不需要再等预热交集。
+            tradable = window
+            initial = tradable[0]
+        else:
+            initial = tradable[0]
+        if weight_mode == WEIGHT_MODE_SIGNAL and start is None:
             # 信号驱动的组合必须等**所有**标的指标预热完成才建仓：否则首期全员无信号，
             # 组合会以全现金空转一段，看起来像「策略不交易」，实际是预热没算进去。
             # 注意 `position - 1` 必须显式判非负，否则会取到序列末尾的信号（未来函数）。
@@ -506,16 +519,25 @@ def run(
         )
 
 
-def benchmark_buy_and_hold(assets: tuple[AssetSpec, ...], params: SignalParams) -> Decimal:
+def benchmark_buy_and_hold(
+    assets: tuple[AssetSpec, ...], params: SignalParams, start: date | None = None
+) -> Decimal:
     """等权买入持有基准：首日等权建仓、此后不再平衡、不计任何成本。
 
     复用同一个引擎而不是另写一条估值路径，保证基准与组合在**同一批 Bar、
     同一个起始日、同一套估值口径**下比较，否则超额收益没有意义。
+    `start` 与组合回测同义：样本外段的基准也从切点重新起算。
     """
     count = Decimal(len(assets))
     # 用 replace 只改权重，保留各标的自己的策略：基准虽然不看信号，但配置要与组合一致，
     # 否则「同一批 Bar、同一套口径」这句话就不成立了。
     equal = tuple(replace(asset, weight=Decimal(1) / count) for asset in assets)
     free = replace(params, fee_rate=Decimal(0), slippage_rate=Decimal(0))
-    result = run(equal, free, weight_mode=WEIGHT_MODE_STATIC, rebalance=REBALANCE_NONE)
+    result = run(
+        equal,
+        free,
+        weight_mode=WEIGHT_MODE_STATIC,
+        rebalance=REBALANCE_NONE,
+        start=start,
+    )
     return result.total_return_pct

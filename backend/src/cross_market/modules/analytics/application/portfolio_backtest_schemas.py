@@ -38,6 +38,19 @@ class PortfolioLeg(BaseModel):
         return value.strip().upper()
 
 
+def check_leg_weights(legs: list[PortfolioLeg]) -> None:
+    """标的不得重复、目标权重合计不得超过 100%。单次回测与网格寻优共用。"""
+    seen: set[str] = set()
+    total = Decimal(0)
+    for leg in legs:
+        if leg.symbol in seen:
+            raise ValueError(f"标的 {leg.symbol} 重复出现，同一标的只能有一个目标权重")
+        seen.add(leg.symbol)
+        total += leg.weight
+    if total > Decimal(1):
+        raise ValueError("目标权重合计不能超过 1（差额留作现金）")
+
+
 class PortfolioBacktestRequest(BaseModel):
     strategy: StrategyKey = "ma_cross"
     # 每个标的都要单独取一次历史日线，条数上限压住单次请求的取数耗时。
@@ -57,15 +70,7 @@ class PortfolioBacktestRequest(BaseModel):
 
     @model_validator(mode="after")
     def _legs(self) -> "PortfolioBacktestRequest":
-        seen: set[str] = set()
-        total = Decimal(0)
-        for leg in self.symbols:
-            if leg.symbol in seen:
-                raise ValueError(f"标的 {leg.symbol} 重复出现，同一标的只能有一个目标权重")
-            seen.add(leg.symbol)
-            total += leg.weight
-        if total > Decimal(1):
-            raise ValueError("目标权重合计不能超过 1（差额留作现金）")
+        check_leg_weights(self.symbols)
         return self
 
     @model_validator(mode="after")

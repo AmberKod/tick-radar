@@ -24,12 +24,25 @@ from cross_market.modules.market_data.application.history_schemas import History
 Verdict = Literal["positive", "weaker", "negative"]
 
 
-def _unique_in_range(values: list[int], low: int, high: int, label: str) -> list[int]:
+def unique_int_in_range(values: list[int], low: int, high: int, label: str) -> list[int]:
     """去重并保序，同时逐项校验范围；空列表视为参数缺失。"""
     cleaned: list[int] = []
     for value in values:
         if value < low or value > high:
             raise ValueError(f"{label}取值需在 {low}–{high} 之间，收到 {value}")
+        if value not in cleaned:
+            cleaned.append(value)
+    if not cleaned:
+        raise ValueError(f"{label}至少需要一个取值")
+    return cleaned
+
+
+def unique_thresholds(values: list[Decimal], label: str = "RSI 阈值") -> list[Decimal]:
+    """RSI 阈值去重并校验 0–100；开区间，端点没有意义。"""
+    cleaned: list[Decimal] = []
+    for value in values:
+        if not (Decimal(0) < value < Decimal(100)):
+            raise ValueError(f"{label}需在 0–100 之间，收到 {value}")
         if value not in cleaned:
             cleaned.append(value)
     if not cleaned:
@@ -58,30 +71,22 @@ class BacktestGridRequest(BaseModel):
     @field_validator("fast_values")
     @classmethod
     def _fast(cls, values: list[int]) -> list[int]:
-        return _unique_in_range(values, 2, 60, "快线窗口")
+        return unique_int_in_range(values, 2, 60, "快线窗口")
 
     @field_validator("slow_values")
     @classmethod
     def _slow(cls, values: list[int]) -> list[int]:
-        return _unique_in_range(values, 3, 250, "慢线窗口")
+        return unique_int_in_range(values, 3, 250, "慢线窗口")
 
     @field_validator("rsi_period_values")
     @classmethod
     def _period(cls, values: list[int]) -> list[int]:
-        return _unique_in_range(values, 2, 120, "RSI 周期")
+        return unique_int_in_range(values, 2, 120, "RSI 周期")
 
     @field_validator("oversold_values", "overbought_values")
     @classmethod
     def _thresholds(cls, values: list[Decimal]) -> list[Decimal]:
-        cleaned: list[Decimal] = []
-        for value in values:
-            if not (Decimal(0) < value < Decimal(100)):
-                raise ValueError(f"RSI 阈值需在 0–100 之间，收到 {value}")
-            if value not in cleaned:
-                cleaned.append(value)
-        if not cleaned:
-            raise ValueError("RSI 阈值至少需要一个取值")
-        return cleaned
+        return unique_thresholds(values)
 
     @model_validator(mode="after")
     def _combination_budget(self) -> "BacktestGridRequest":

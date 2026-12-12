@@ -48,6 +48,11 @@ export type PortfolioObservation = components['schemas']['PortfolioObservationDT
 export type PortfolioObservationListResponse =
   components['schemas']['PortfolioObservationListResponse']
 export type PortfolioObservationLeg = components['schemas']['PortfolioObservationLeg']
+export type PortfolioGridRequest = components['schemas']['PortfolioGridRequest']
+export type PortfolioGridResponse = components['schemas']['PortfolioGridResponse']
+export type PortfolioGridCandidate = components['schemas']['PortfolioGridCandidate']
+export type PortfolioGridSplit = components['schemas']['GridSplit']
+export type PortfolioGridParams = components['schemas']['GridParams']
 
 export const getAnalyticsOverview = (
   baseCurrency: ConsolidatedCurrency,
@@ -84,6 +89,13 @@ export const runBacktestGrid = (body: BacktestGridRequest, options?: RequestOpti
 export const runPortfolioBacktest = (body: PortfolioBacktestRequest, options?: RequestOptions) =>
   apiPost<PortfolioBacktestResponse>('/analytics/backtest/portfolio', body, {
     timeoutMs: 60_000,
+    ...options,
+  })
+
+// 组合网格寻优：逐标的取数 + 上百组参数跑两段，超时上限再放宽。
+export const runPortfolioGrid = (body: PortfolioGridRequest, options?: RequestOptions) =>
+  apiPost<PortfolioGridResponse>('/analytics/backtest/portfolio/grid', body, {
+    timeoutMs: 90_000,
     ...options,
   })
 
