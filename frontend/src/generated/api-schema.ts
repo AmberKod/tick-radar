@@ -1010,6 +1010,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/portfolio/snapshots/backfill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Backfill */
+        post: operations["backfill_api_v1_portfolio_snapshots_backfill_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/portfolio/snapshots/returns/analysis": {
         parameters: {
             query?: never;
@@ -4586,9 +4603,9 @@ export interface components {
             /**
              * Kind
              * @default MANUAL_OBSERVATION
-             * @constant
+             * @enum {string}
              */
-            kind: "MANUAL_OBSERVATION";
+            kind: "MANUAL_OBSERVATION" | "HISTORICAL_CLOSE_BACKFILL";
             /**
              * Generated At
              * Format: date-time
@@ -7049,6 +7066,30 @@ export interface components {
             /** Auth Method */
             auth_method?: ("session" | "token") | null;
         };
+        /** SnapshotBackfillCreate */
+        SnapshotBackfillCreate: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Base Currency
+             * @default CNY
+             * @enum {string}
+             */
+            base_currency: "CNY" | "HKD" | "USD";
+            /**
+             * Trade Date
+             * Format: date
+             */
+            trade_date: string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
         /** SnapshotComparison */
         SnapshotComparison: {
             /** Previous Snapshot Id */
@@ -7124,6 +7165,12 @@ export interface components {
              * @enum {string}
              */
             base_currency: "CNY" | "HKD" | "USD";
+            /**
+             * Kind
+             * @default MANUAL_OBSERVATION
+             * @enum {string}
+             */
+            kind: "MANUAL_OBSERVATION" | "HISTORICAL_CLOSE_BACKFILL";
             /**
              * Generated At
              * Format: date-time
@@ -12457,6 +12504,75 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["SnapshotCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObservationSnapshot"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    backfill_api_v1_portfolio_snapshots_backfill_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SnapshotBackfillCreate"];
             };
         };
         responses: {

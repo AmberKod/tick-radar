@@ -55,15 +55,32 @@ def usable_rates(response, checked_at):
     return batch.eur_rates
 
 
-async def value_portfolio(session, quote_service, base_currency="CNY"):
+async def value_portfolio(
+    session,
+    quote_service,
+    base_currency="CNY",
+    *,
+    native_summaries=None,
+    checked_at=None,
+    supplied_snapshot=None,
+):
+    """统一估值。
+
+    默认按当前账本与当前报价估值；历史补录会传入**已按目标日期重放**的账户摘要、
+    历史收盘价快照与结算时点，其余口径（完整性、换算、逐账户明细）完全复用。
+    """
     if base_currency not in CURRENCIES:
         raise AppError(422, "BASE_CURRENCY_INVALID", "估值币种须为 CNY、HKD 或 USD")
     # 所有账本查询使用同一请求事务；MySQL REPEATABLE READ 保持双端划转一致。
     owners = (await accounts.list_accounts(session))["items"]
-    native = [
-        PortfolioSummary.model_validate(await summary.summary(session, owner.id))
-        for owner in owners
-    ]
+    native = (
+        list(native_summaries)
+        if native_summaries is not None
+        else [
+            PortfolioSummary.model_validate(await summary.summary(session, owner.id))
+            for owner in owners
+        ]
+    )
     reference = await fx.latest(session)
     symbols = list(
         dict.fromkeys(
@@ -78,13 +95,15 @@ async def value_portfolio(session, quote_service, base_currency="CNY"):
     if len(symbols) > 50:
         warnings.append("组合超出50个去重标的快照覆盖上限，未覆盖持仓不计完整总额")
     quotes = []
-    if covered_symbols:
+    if supplied_snapshot is not None:
+        quotes = [item for item in supplied_snapshot.quotes if item.symbol in covered_symbols]
+    elif covered_symbols:
         try:
             snapshot = await quote_service.snapshot(covered_symbols)
             quotes = [item for item in snapshot.quotes if item.symbol in covered_symbols]
         except Exception:
             warnings.append("报价缓存暂不可用；原币现金仍可查看，持仓估值缺失")
-    checked_at = datetime.now(UTC)
+    checked_at = checked_at or datetime.now(UTC)
     snapshot = QuotesResponse(quotes=quotes, checked_at=checked_at)
     reference.checked_at = checked_at
     if reference.batch is not None:

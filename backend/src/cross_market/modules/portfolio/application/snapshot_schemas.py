@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, Field
@@ -14,6 +15,14 @@ from cross_market.shared.identifiers import EntityId
 class SnapshotCreate(StrictModel):
     request_id: EntityId
     base_currency: Currency = "CNY"
+    note: str = Field(default="", strict=True, max_length=300)
+
+
+class SnapshotBackfillCreate(StrictModel):
+    request_id: EntityId
+    base_currency: Currency = "CNY"
+    # 目标交易日：必须已收市、且不早于该币种最新一条快照。
+    trade_date: date
     note: str = Field(default="", strict=True, max_length=300)
 
 
@@ -44,7 +53,8 @@ class ObservationSnapshot(BaseModel):
     id: str
     request_id: str
     base_currency: Currency
-    kind: Literal["MANUAL_OBSERVATION"] = "MANUAL_OBSERVATION"
+    # MANUAL_OBSERVATION 为现时估值；HISTORICAL_CLOSE_BACKFILL 为按历史收盘价补录。
+    kind: Literal["MANUAL_OBSERVATION", "HISTORICAL_CLOSE_BACKFILL"] = "MANUAL_OBSERVATION"
     generated_at: AwareDatetime
     note: str
     valuation: ConsolidatedValuationResponse
@@ -56,6 +66,7 @@ class ObservationSnapshot(BaseModel):
 class SnapshotListItem(BaseModel):
     id: str
     base_currency: Currency
+    kind: Literal["MANUAL_OBSERVATION", "HISTORICAL_CLOSE_BACKFILL"] = "MANUAL_OBSERVATION"
     generated_at: AwareDatetime
     note: str
     complete: bool

@@ -6370,6 +6370,92 @@
         }
       }
     },
+    "/api/v1/portfolio/snapshots/backfill": {
+      "post": {
+        "tags": [
+          "portfolio"
+        ],
+        "summary": "Backfill",
+        "operationId": "backfill_api_v1_portfolio_snapshots_backfill_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SnapshotBackfillCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObservationSnapshot"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/portfolio/snapshots/returns/analysis": {
       "get": {
         "tags": [
@@ -18478,7 +18564,10 @@
           },
           "kind": {
             "type": "string",
-            "const": "MANUAL_OBSERVATION",
+            "enum": [
+              "MANUAL_OBSERVATION",
+              "HISTORICAL_CLOSE_BACKFILL"
+            ],
             "title": "Kind",
             "default": "MANUAL_OBSERVATION"
           },
@@ -24477,6 +24566,43 @@
         "type": "object",
         "title": "SessionStatus"
       },
+      "SnapshotBackfillCreate": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
+          },
+          "base_currency": {
+            "type": "string",
+            "enum": [
+              "CNY",
+              "HKD",
+              "USD"
+            ],
+            "title": "Base Currency",
+            "default": "CNY"
+          },
+          "trade_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Trade Date"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "request_id",
+          "trade_date"
+        ],
+        "title": "SnapshotBackfillCreate"
+      },
       "SnapshotComparison": {
         "properties": {
           "previous_snapshot_id": {
@@ -24667,6 +24793,15 @@
               "USD"
             ],
             "title": "Base Currency"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "MANUAL_OBSERVATION",
+              "HISTORICAL_CLOSE_BACKFILL"
+            ],
+            "title": "Kind",
+            "default": "MANUAL_OBSERVATION"
           },
           "generated_at": {
             "type": "string",

@@ -2,10 +2,11 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 
-from cross_market.modules.portfolio.application import returns, snapshots
+from cross_market.modules.portfolio.application import historical_snapshot, returns, snapshots
 from cross_market.modules.portfolio.application.snapshot_schemas import (
     ObservationSnapshot,
     PortfolioReturns,
+    SnapshotBackfillCreate,
     SnapshotCreate,
     SnapshotPage,
 )
@@ -26,6 +27,16 @@ Session = Annotated[Any, Depends(get_session, scope="function")]
 @router.post("", response_model=ObservationSnapshot, status_code=201)
 async def create(body: SnapshotCreate, request: Request, session: Session):
     return await snapshots.create_snapshot(session, body, request.app.state.quote_service)
+
+
+@router.post("/backfill", response_model=ObservationSnapshot, status_code=201)
+async def backfill(body: SnapshotBackfillCreate, request: Request, session: Session):
+    return await historical_snapshot.backfill_snapshot(
+        session,
+        body,
+        request.app.state.market_calendar,
+        request.app.state.history_service,
+    )
 
 
 @router.get("", response_model=SnapshotPage)

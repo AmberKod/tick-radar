@@ -38,7 +38,9 @@ def _event(row: Entry) -> FrozenFactEvent:
     )
 
 
-async def get_as_of(session, account_id: str, body: AsOfRequest) -> AsOfResponse:
+async def get_as_of(
+    session, account_id: str, body: AsOfRequest, *, ignore_creation_time: bool = False
+) -> AsOfResponse:
     now = datetime.now(UTC)
     try:
         cutoff = utc(body.cutoff)
@@ -51,7 +53,8 @@ async def get_as_of(session, account_id: str, body: AsOfRequest) -> AsOfResponse
         )
 
     owner = await account(session, account_id)
-    if utc(owner.created_at) > known_at:
+    # 历史快照补录按账本事实重放：账户录入时间晚于估值时点，不代表当时账本里没有这些事实。
+    if not ignore_creation_time and utc(owner.created_at) > known_at:
         raise AppError(409, "ACCOUNT_NOT_YET_RECORDED", "账户在知悉截止时尚未录入")
     try:
         rows = await entries(session, account_id)

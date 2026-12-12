@@ -7,7 +7,7 @@ import { snapshotStatusLabel, useSnapshots } from '../src/modules/portfolio/comp
 import * as api from '../src/modules/portfolio/api/snapshots'
 import { useAuthStore } from '../src/modules/auth'
 import { ApiError } from '../src/shared/api/client'
-vi.mock('../src/modules/portfolio/api/snapshots', () => ({ getSnapshots: vi.fn(), getSnapshot: vi.fn(), createSnapshot: vi.fn(), archiveFxReference: vi.fn(), getPortfolioReturns: vi.fn() }))
+vi.mock('../src/modules/portfolio/api/snapshots', () => ({ getSnapshots: vi.fn(), getSnapshot: vi.fn(), createSnapshot: vi.fn(), archiveFxReference: vi.fn(), getPortfolioReturns: vi.fn(), backfillSnapshot: vi.fn() }))
 const cast = (value: unknown) => value as never
 const batch = { id: 'batch', source: 'FRANKFURTER_ECB_REFERENCE', source_url: '测试来源', reference_date: '2026-01-01', pivot_currency: 'EUR', eur_rates: { CNY: '8', HKD: '9', USD: '1' }, fetched_at: '2026-01-01T00:00:00Z' }
 const snapshot = (status = 'FIRST_SNAPSHOT') => ({ id: 'snapshot', request_id: 'request', base_currency: 'CNY', kind: 'MANUAL_OBSERVATION', generated_at: '2026-01-02T00:00:00Z', note: '', payload_sha256: 'hash', warnings: [], valuation: { base_currency: 'CNY', checked_at: '2026-01-02T00:00:00Z', observation_only: true, complete: false, net_asset_value: null, cash_balance: null, market_value: null, known_net_asset_value: '12345678901234567.12345678', known_cash_balance: '12345678901234567.12345678', known_market_value: '0', total_accounts: 0, valued_accounts: 0, accounts: [], warnings: [], fx: { batch, status: 'REFERENCE', age_days: 1, checked_at: '2026-01-02T00:00:00Z', observation_only: true, warnings: [] } }, comparison: { status, previous_snapshot_id: null, external_net_flow: null, interval_pnl: null, flows: [], missing_fx_dates: [], warnings: [] } })
@@ -20,6 +20,7 @@ beforeEach(() => {
   vi.mocked(api.createSnapshot).mockResolvedValue(cast(snapshot()))
   vi.mocked(api.archiveFxReference).mockResolvedValue(cast({ requested_date: '2026-01-01', batch, checked_at: '2026-01-02T00:00:00Z', observation_only: true, warnings: [] }))
   vi.mocked(api.getPortfolioReturns).mockResolvedValue(cast({ base_currency: 'CNY', snapshot_count: 0, twr_status: 'NO_SNAPSHOTS', twr_cumulative: null, mwr_status: 'NO_SNAPSHOTS', mwr_annualized: null, mwr_from: null, mwr_to: null, periods: [], warnings: [] }))
+  vi.mocked(api.backfillSnapshot).mockResolvedValue(cast({ ...snapshot('COMPARABLE'), kind: 'HISTORICAL_CLOSE_BACKFILL', valuation: { ...snapshot().valuation, complete: true, net_asset_value: '11200', cash_balance: '10000', market_value: '1200' } }))
 })
 describe('观察快照', () => {
   it('收益分析不把无快照呈现为0收益，并标注覆盖不足', async () => {
@@ -159,5 +160,22 @@ describe('观察快照', () => {
     await state.archiveReference(); expect(state.cooldown.value).toBe(60)
     await state.archiveReference(); expect(api.archiveFxReference).toHaveBeenCalledTimes(2)
     host.unmount()
+  })
+
+  it('按历史收盘价补录快照：提交日期与备注并回显区间差额', async () => {
+    const wrapper = mount(SnapshotsPanel); await flushPromises()
+    await wrapper.get('[aria-label="补录交易日"]').setValue('2026-01-05')
+    await wrapper.get('[aria-label="补录备注"]').setValue('补昨天')
+    await wrapper.get('[data-testid="backfill-form"]').trigger('submit')
+    await flushPromises()
+    const body = vi.mocked(api.backfillSnapshot).mock.calls[0]![0]
+    expect(body.base_currency).toBe('CNY')
+    expect(body.trade_date).toBe('2026-01-05')
+    expect(body.note).toBe('补昨天')
+    expect(body.request_id).toMatch(/-/)
+    const result = wrapper.get('[data-testid="backfill-result"]')
+    expect(result.text()).toContain('11,200')
+    expect(result.text()).toContain('与前一快照差额')
+    wrapper.unmount()
   })
 })

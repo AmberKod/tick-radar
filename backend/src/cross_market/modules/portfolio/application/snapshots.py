@@ -67,6 +67,19 @@ def _hash(value) -> str:
     return sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def request_hash(value) -> str:
+    """请求摘要：现时快照与历史补录共用同一规范化口径。"""
+    return _hash(value)
+
+
+def decode_snapshot(row: ObservationSnapshotRow) -> ObservationSnapshot:
+    return _decode(row)
+
+
+async def latest_row(session: AsyncSession, base_currency: Currency):
+    return await session.scalar(_by_currency(base_currency).limit(1))
+
+
 def _payload_hash(payload: dict) -> str:
     return _hash({key: value for key, value in payload.items() if key != "payload_sha256"})
 
@@ -234,21 +247,19 @@ async def _compare(
         )
 
 
-async def create_snapshot(
-    session: AsyncSession, body: SnapshotCreate, quote_service
+async def record_snapshot(
+    session: AsyncSession,
+    *,
+    request_id: str,
+    request_hash: str,
+    base_currency: Currency,
+    valuation: ConsolidatedValuationResponse,
+    note: str,
+    kind: str = "MANUAL_OBSERVATION",
+    warnings: tuple[str, ...] = (),
 ) -> ObservationSnapshot:
-    await lock_snapshot_writes(session)
-    request_hash = _hash(body.model_dump(mode="json"))
-    existing = await session.scalar(
-        select(ObservationSnapshotRow).where(ObservationSnapshotRow.request_id == body.request_id)
-    )
-    if existing is not None:
-        if existing.request_hash != request_hash:
-            raise AppError(409, "IDEMPOTENCY_CONFLICT", "请求标识已用于不同的观察快照请求")
-        return _decode(existing)
-
-    previous_row = await session.scalar(_by_currency(body.base_currency).limit(1))
-    valuation = await consolidated.value_portfolio(session, quote_service, body.base_currency)
+    """写入一条观察快照；现时快照与历史补录共用同一套区间比较与账本前缀摘要。"""
+    previous_row = await session.scalar(_by_currency(base_currency).limit(1))
     generated_at = utc(valuation.checked_at)
     # 账本的 DATETIME 按 UTC 存放，所有查询沿用估值事务的同一读视图。
     entries = list(
@@ -261,14 +272,15 @@ async def create_snapshot(
     comparison = await _compare(session, valuation, entries, previous_row)
     snapshot = ObservationSnapshot(
         id=str(uuid4()),
-        request_id=body.request_id,
-        base_currency=body.base_currency,
+        request_id=request_id,
+        base_currency=base_currency,
+        kind=kind,
         generated_at=generated_at,
-        note=body.note,
+        note=note,
         valuation=valuation,
         comparison=comparison,
         payload_sha256="",
-        warnings=[OBSERVATION_WARNING],
+        warnings=list(dict.fromkeys([OBSERVATION_WARNING, *warnings])),
     )
     payload = snapshot.model_dump(mode="json")
     snapshot.payload_sha256 = payload["payload_sha256"] = _payload_hash(payload)
@@ -289,6 +301,29 @@ async def create_snapshot(
     return snapshot
 
 
+async def create_snapshot(
+    session: AsyncSession, body: SnapshotCreate, quote_service
+) -> ObservationSnapshot:
+    await lock_snapshot_writes(session)
+    request_hash = _hash(body.model_dump(mode="json"))
+    existing = await session.scalar(
+        select(ObservationSnapshotRow).where(ObservationSnapshotRow.request_id == body.request_id)
+    )
+    if existing is not None:
+        if existing.request_hash != request_hash:
+            raise AppError(409, "IDEMPOTENCY_CONFLICT", "请求标识已用于不同的观察快照请求")
+        return _decode(existing)
+    valuation = await consolidated.value_portfolio(session, quote_service, body.base_currency)
+    return await record_snapshot(
+        session,
+        request_id=body.request_id,
+        request_hash=request_hash,
+        base_currency=body.base_currency,
+        valuation=valuation,
+        note=body.note,
+    )
+
+
 async def list_snapshots(
     session: AsyncSession, base_currency: Currency = "CNY", page: int = 1, page_size: int = 20
 ) -> SnapshotPage:
@@ -307,6 +342,7 @@ async def list_snapshots(
             SnapshotListItem(
                 id=snapshot.id,
                 base_currency=snapshot.base_currency,
+                kind=snapshot.kind,
                 generated_at=snapshot.generated_at,
                 note=snapshot.note,
                 complete=snapshot.valuation.complete,

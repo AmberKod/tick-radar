@@ -1,13 +1,30 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { errorMessage } from '../../../shared/api/client'
-import { getPortfolioReturns } from '../api/snapshots'
+import { backfillSnapshot, getPortfolioReturns } from '../api/snapshots'
 import { useSnapshots, snapshotStatusLabel } from '../composables/useSnapshots'
 import { beijingTime, decimalLabel } from '../composables/format'
 import type { ConsolidatedCurrency } from '../types/consolidated'
 const emit = defineEmits<{ busy: [value: boolean] }>()
 const state = useSnapshots()
 const { baseCurrency, list, detail, loading, detailBusy, saving, uncertain, busy, error, detailError, createError, note, confirmation, referenceDate, archiveBusy, archiveError, archiveResult, cooldown } = state
+const backfillDate = ref(''), backfillNote = ref(''), backfillBusy = ref(false), backfillError = ref('')
+const backfillResult = ref<import('../types/snapshots').ObservationSnapshot | null>(null)
+async function submitBackfill() {
+  backfillError.value = ''
+  backfillBusy.value = true
+  emit('busy', true)
+  try {
+    backfillResult.value = await backfillSnapshot({
+      request_id: crypto.randomUUID(),
+      base_currency: baseCurrency.value,
+      trade_date: backfillDate.value,
+      note: backfillNote.value.slice(0, 300),
+    })
+    await state.load()
+    await loadReturns()
+  } catch (cause) { backfillError.value = errorMessage(cause) } finally { backfillBusy.value = false; emit('busy', false) }
+}
 const returnsData = ref<import('../types/snapshots').PortfolioReturns | null>(null)
 const returnsLoading = ref(false), returnsError = ref('')
 let returnsController: AbortController | null = null
@@ -55,6 +72,14 @@ onBeforeUnmount(() => returnsController?.abort())
       <button :disabled="busy" type="submit">生成当前观察快照</button>
     </form>
     <p v-if="createError" role="alert" class="portfolio-error">{{ createError }}</p>
+    <form class="portfolio-form" data-testid="backfill-form" @submit.prevent="submitBackfill">
+      <p class="muted">按某个已收市交易日的收盘价补录一条快照：用当日账本重放加当日不复权收盘估值，让净值序列在建仓当天就能起步。只能追加在该币种最新快照之后；不做历史汇率换算，跨币种账户会被拒绝。</p>
+      <label>补录交易日<input v-model="backfillDate" aria-label="补录交易日" type="date" :disabled="busy || backfillBusy" required /></label>
+      <label>补录备注（最多300字）<textarea v-model="backfillNote" aria-label="补录备注" maxlength="300" :disabled="busy || backfillBusy" /></label>
+      <button :disabled="busy || backfillBusy || !backfillDate" type="submit">{{ backfillBusy ? '正在补录…' : '按历史收盘价补录快照' }}</button>
+    </form>
+    <p v-if="backfillError" role="alert" class="portfolio-error">{{ backfillError }}</p>
+    <p v-if="backfillResult" data-testid="backfill-result">已补录 {{ beijingTime(backfillResult.generated_at) }} 的快照：净资产 {{ backfillResult.valuation.complete ? decimalLabel(backfillResult.valuation.net_asset_value) : '未覆盖' }}，{{ backfillResult.comparison.status === 'COMPARABLE' ? `与前一快照差额 ${signed(backfillResult.comparison.interval_pnl)}` : '为该币种首条快照' }}。</p>
     <div v-if="confirmation" class="portfolio-confirm">
       <strong>确认生成当前观察快照 · {{ confirmation.base_currency }}</strong>
       <p>确认后按服务端当前时间创建，不可指定历史时刻。报价来自不同市场的异步观察数据，汇率采用已归档日参考，并非实际成交汇率。冻结后历史快照不回写。</p>
@@ -70,7 +95,7 @@ onBeforeUnmount(() => returnsController?.abort())
       <div class="portfolio-scroll">
         <table>
           <thead><tr><th>生成时间（北京时间）</th><th>净资产总额</th><th>比较状态 / 区间差额</th><th>备注</th><th>详情</th></tr></thead><tbody>
-            <tr v-for="item in list.items" :key="item.id"><td>{{ beijingTime(item.generated_at) }}<small>{{ item.id }}</small></td><td>{{ item.base_currency }} {{ item.complete ? decimalLabel(item.net_asset_value) : '未覆盖' }}<small v-if="!item.complete">已覆盖资产小计（非总资产） {{ decimalLabel(item.known_net_asset_value) }}</small></td><td>{{ snapshotStatusLabel(item.comparison_status) }}<small>{{ item.comparison_status === 'COMPARABLE' ? signed(item.interval_pnl) : '暂无可比差额' }}</small></td><td>{{ item.note || '无' }}</td><td><button :disabled="busy" @click="state.selectSnapshot(item.id)">查看冻结详情</button></td></tr>
+            <tr v-for="item in list.items" :key="item.id"><td>{{ beijingTime(item.generated_at) }}<small>{{ item.kind === 'HISTORICAL_CLOSE_BACKFILL' ? '历史收盘补录' : '现时估值' }}</small><small>{{ item.id }}</small></td><td>{{ item.base_currency }} {{ item.complete ? decimalLabel(item.net_asset_value) : '未覆盖' }}<small v-if="!item.complete">已覆盖资产小计（非总资产） {{ decimalLabel(item.known_net_asset_value) }}</small></td><td>{{ snapshotStatusLabel(item.comparison_status) }}<small>{{ item.comparison_status === 'COMPARABLE' ? signed(item.interval_pnl) : '暂无可比差额' }}</small></td><td>{{ item.note || '无' }}</td><td><button :disabled="busy" @click="state.selectSnapshot(item.id)">查看冻结详情</button></td></tr>
           </tbody>
         </table>
       </div>
