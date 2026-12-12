@@ -28,6 +28,9 @@ MAX_LEGS = 8
 class PortfolioLeg(BaseModel):
     symbol: str = Field(min_length=3, max_length=40)
     weight: Decimal = Field(gt=0, le=1)
+    # 该标的自己的策略；留空则跟随请求级 `strategy`。异构组合（A 跑均线、B 跑 RSI）
+    # 就是靠这一项，参数（均线窗口 / RSI 周期）仍是全局一套。
+    strategy: StrategyKey | None = None
 
     @field_validator("symbol")
     @classmethod
@@ -67,16 +70,19 @@ class PortfolioBacktestRequest(BaseModel):
 
     @model_validator(mode="after")
     def _strategy_params(self) -> "PortfolioBacktestRequest":
-        if self.strategy == "ma_cross":
-            if self.fast >= self.slow:
-                raise ValueError("快线窗口必须小于慢线窗口")
-            if self.slow + 2 > self.limit:
-                raise ValueError("样本上限必须大于慢线窗口 + 2")
-            return self
-        if self.oversold >= self.overbought:
-            raise ValueError("RSI 超卖阈值必须小于超买阈值")
-        if self.rsi_period + 2 > self.limit:
-            raise ValueError("样本上限必须大于 RSI 周期 + 2")
+        # 异构组合下各标的可能用不同策略，而参数只有一套：只校验**实际用到**的策略，
+        # 未用到的策略参数是死配置，不该挡住整个请求。
+        for strategy in sorted({leg.strategy or self.strategy for leg in self.symbols}):
+            if strategy == "ma_cross":
+                if self.fast >= self.slow:
+                    raise ValueError("快线窗口必须小于慢线窗口")
+                if self.slow + 2 > self.limit:
+                    raise ValueError("样本上限必须大于慢线窗口 + 2")
+                continue
+            if self.oversold >= self.overbought:
+                raise ValueError("RSI 超卖阈值必须小于超买阈值")
+            if self.rsi_period + 2 > self.limit:
+                raise ValueError("样本上限必须大于 RSI 周期 + 2")
         return self
 
 
@@ -95,6 +101,8 @@ class PortfolioMetrics(BaseModel):
 
 class PortfolioAssetDTO(BaseModel):
     symbol: str
+    # 该标的实际生效的策略（已解析请求级默认值），异构组合下各标的可能不同。
+    strategy: StrategyKey
     market: Literal["CN", "HK", "US"]
     currency: Literal["CNY", "HKD", "USD"]
     target_weight_pct: str
@@ -122,6 +130,8 @@ class PortfolioEquityPoint(BaseModel):
 
 
 class PortfolioBacktestResponse(BaseModel):
+    # 请求级**默认**策略；每个标的实际生效的策略见 `assets[].strategy`
+    # （异构组合下各标的可能不同，不能用这个字段代替逐标的策略）。
     strategy: StrategyKey
     weight_mode: WeightMode
     rebalance: RebalanceKey

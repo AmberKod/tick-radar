@@ -36,6 +36,18 @@
 `contribution_i = (累计卖出净额_i + 期末市值_i - 累计买入成本_i) / 初始资金`
 逐标的贡献之和**恒等于**组合总收益率——因为现金变动恰好等于各标的现金流之和。
 这条恒等式在测试里被断言，任何「贡献算错」都会立刻暴露。
+
+逐标的策略（异构组合）
+----------------------
+`AssetSpec.strategy` 为 `None` 时跟随组合默认策略 `params.strategy`，否则用该标的
+自己的信号构建器：A 跑均线、B 跑 RSI 是允许的。三条边界写死：
+
+- **参数仍是全局一套**：`fast/slow` 与 `rsi_period/oversold/overbought` 只有一组，
+  异构组合不能给 A 设 5/20、给 B 设 10/60。要比较不同参数请分别建组合。
+- **样本长度按各自策略校验**：均线标的要 `slow + 2` 根，RSI 标的要 `rsi_period + 2` 根，
+  不能拿均线的门槛去要求 RSI 标的（反之亦然）。
+- **预热取交集**：信号驱动模式下必须等**每个**标的按其自身策略预热完成才建仓，
+  否则先预热好的标的会独自吃满首期资金，悄悄偏离目标权重。
 """
 
 from __future__ import annotations
@@ -48,6 +60,7 @@ from cross_market.modules.analytics.domain.backtest import (
     NO_RULES,
     SHARE_Q,
     SIGNAL_BUILDERS,
+    STRATEGY_MA_CROSS,
     Bar,
     MarketRules,
     _annualized,
@@ -79,11 +92,15 @@ class AssetSpec:
     weight: Decimal
     bars: tuple[Bar, ...]
     rules: MarketRules = NO_RULES
+    # 该标的使用的策略；None 表示跟随组合默认策略（`params.strategy`）。
+    strategy: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class AssetResult:
     symbol: str
+    # 该标的**实际生效**的策略（已解析默认值），不是 `None`。
+    strategy: str
     weight: Decimal
     bars: int
     trade_count: int
@@ -150,6 +167,37 @@ def _rebalance_dates(tradable: list[date], initial: date, rebalance: str) -> lis
     return dates
 
 
+def _strategy_of(asset: AssetSpec, params: SignalParams) -> str:
+    """该标的实际生效的策略：显式指定优先，否则跟随组合默认。"""
+    return asset.strategy or params.strategy
+
+
+def _warmup_bars(strategy: str, params: SignalParams) -> int:
+    """该策略需要多少根日线才能产出第一个非空信号（与单票引擎口径一致）。"""
+    if strategy == STRATEGY_MA_CROSS:
+        return params.slow + 2
+    return params.rsi_period + 2
+
+
+def _check_params(strategy: str, params: SignalParams) -> None:
+    """只校验**实际用到**的策略参数。
+
+    异构组合里没用到的策略，其参数是死配置，不该拿它挡住整个请求。
+    """
+    if strategy not in SIGNAL_BUILDERS:
+        raise ValueError(f"不支持的回测策略：{strategy}")
+    if strategy == STRATEGY_MA_CROSS:
+        if params.fast < 1 or params.slow < 2:
+            raise ValueError("均线窗口必须为正整数，且慢线至少 2 根")
+        if params.fast >= params.slow:
+            raise ValueError("快线窗口必须小于慢线窗口")
+        return
+    if params.rsi_period < 2:
+        raise ValueError("RSI 周期至少 2 根")
+    if not (Decimal(0) < params.oversold < params.overbought < Decimal(100)):
+        raise ValueError("RSI 阈值必须满足 0 < 超卖 < 超买 < 100")
+
+
 def _validate(assets: tuple[AssetSpec, ...], params: SignalParams) -> None:
     if not assets:
         raise ValueError("组合回测至少需要一个标的")
@@ -159,6 +207,9 @@ def _validate(assets: tuple[AssetSpec, ...], params: SignalParams) -> None:
         raise ValueError("初始资金必须为正数")
     if params.fee_rate < 0 or params.slippage_rate < 0:
         raise ValueError("费率与滑点不能为负")
+
+    for strategy in sorted({_strategy_of(asset, params) for asset in assets}):
+        _check_params(strategy, params)
 
     seen: set[str] = set()
     total = Decimal(0)
@@ -180,20 +231,8 @@ def _validate(assets: tuple[AssetSpec, ...], params: SignalParams) -> None:
     if total > Decimal(1):
         raise ValueError(f"目标权重合计 {total} 超过 100%，差额必须留作现金")
 
-    if params.strategy == "ma_cross":
-        if params.fast < 1 or params.slow < 2:
-            raise ValueError("均线窗口必须为正整数，且慢线至少 2 根")
-        if params.fast >= params.slow:
-            raise ValueError("快线窗口必须小于慢线窗口")
-        need = params.slow + 2
-    else:
-        if params.rsi_period < 2:
-            raise ValueError("RSI 周期至少 2 根")
-        if not (Decimal(0) < params.oversold < params.overbought < Decimal(100)):
-            raise ValueError("RSI 阈值必须满足 0 < 超卖 < 超买 < 100")
-        need = params.rsi_period + 2
-
     for asset in assets:
+        need = _warmup_bars(_strategy_of(asset, params), params)
         if len(asset.bars) < need:
             raise ValueError(
                 f"{asset.symbol} 样本不足：至少需要 {need} 根日线，当前 {len(asset.bars)} 根"
@@ -235,6 +274,7 @@ def run(
     `weight_mode="signal"`：信号为真的标的按其目标权重持有，信号为假的标的权重归零
     （资金回到现金）；`weight_mode="static"`：始终按目标权重持有，不看信号。
     `rebalance="none"` 只建仓一次，之后权重随价格漂移。
+    每个标的可以带自己的 `strategy`（异构组合），未指定则跟随 `params.strategy`。
     """
     if weight_mode not in WEIGHT_MODES:
         raise ValueError(f"不支持的权重模式：{weight_mode}")
@@ -245,8 +285,10 @@ def run(
     with localcontext() as ctx:
         ctx.prec = 28
         count = len(assets)
+        strategies = [_strategy_of(asset, params) for asset in assets]
         signals = [
-            SIGNAL_BUILDERS[params.strategy](list(asset.bars), params) for asset in assets
+            SIGNAL_BUILDERS[strategies[slot]](list(asset.bars), params)
+            for slot, asset in enumerate(assets)
         ]
         index_of = [{bar.date: index for index, bar in enumerate(asset.bars)} for asset in assets]
         union = sorted({bar.date for asset in assets for bar in asset.bars})
@@ -419,6 +461,7 @@ def run(
         asset_results = [
             AssetResult(
                 symbol=asset.symbol,
+                strategy=strategies[slot],
                 weight=asset.weight,
                 bars=len(asset.bars),
                 trade_count=trade_count[slot],
@@ -470,15 +513,9 @@ def benchmark_buy_and_hold(assets: tuple[AssetSpec, ...], params: SignalParams) 
     同一个起始日、同一套估值口径**下比较，否则超额收益没有意义。
     """
     count = Decimal(len(assets))
-    equal = tuple(
-        AssetSpec(
-            symbol=asset.symbol,
-            weight=Decimal(1) / count,
-            bars=asset.bars,
-            rules=asset.rules,
-        )
-        for asset in assets
-    )
+    # 用 replace 只改权重，保留各标的自己的策略：基准虽然不看信号，但配置要与组合一致，
+    # 否则「同一批 Bar、同一套口径」这句话就不成立了。
+    equal = tuple(replace(asset, weight=Decimal(1) / count) for asset in assets)
     free = replace(params, fee_rate=Decimal(0), slippage_rate=Decimal(0))
     result = run(equal, free, weight_mode=WEIGHT_MODE_STATIC, rebalance=REBALANCE_NONE)
     return result.total_return_pct

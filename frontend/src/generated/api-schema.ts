@@ -4545,6 +4545,11 @@ export interface components {
             /** Symbol */
             symbol: string;
             /**
+             * Strategy
+             * @enum {string}
+             */
+            strategy: "ma_cross" | "rsi_reversal";
+            /**
              * Market
              * @enum {string}
              */
@@ -5127,6 +5132,8 @@ export interface components {
             symbol: string;
             /** Weight */
             weight: number | string;
+            /** Strategy */
+            strategy?: ("ma_cross" | "rsi_reversal") | null;
         };
         /** PortfolioMetrics */
         PortfolioMetrics: {
@@ -5220,6 +5227,11 @@ export interface components {
             symbol: string;
             /** Weight */
             weight: string;
+            /**
+             * Strategy
+             * @enum {string}
+             */
+            strategy: "ma_cross" | "rsi_reversal";
         };
         /** PortfolioObservationListResponse */
         PortfolioObservationListResponse: {

@@ -18249,6 +18249,14 @@
             "type": "string",
             "title": "Symbol"
           },
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "ma_cross",
+              "rsi_reversal"
+            ],
+            "title": "Strategy"
+          },
           "market": {
             "type": "string",
             "enum": [
@@ -18311,6 +18319,7 @@
         "type": "object",
         "required": [
           "symbol",
+          "strategy",
           "market",
           "currency",
           "target_weight_pct",
@@ -19640,6 +19649,21 @@
               }
             ],
             "title": "Weight"
+          },
+          "strategy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ma_cross",
+                  "rsi_reversal"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strategy"
           }
         },
         "type": "object",
@@ -19869,12 +19893,21 @@
           "weight": {
             "type": "string",
             "title": "Weight"
+          },
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "ma_cross",
+              "rsi_reversal"
+            ],
+            "title": "Strategy"
           }
         },
         "type": "object",
         "required": [
           "symbol",
-          "weight"
+          "weight",
+          "strategy"
         ],
         "title": "PortfolioObservationLeg"
       },

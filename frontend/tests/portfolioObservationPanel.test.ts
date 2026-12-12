@@ -38,8 +38,8 @@ function row(overrides: Record<string, unknown> = {}) {
     adjustment: 'raw',
     currency: 'CNY',
     legs: [
-      { symbol: 'CN:600519', weight: '0.3' },
-      { symbol: 'CN:601318', weight: '0.3' },
+      { symbol: 'CN:600519', weight: '0.3', strategy: 'ma_cross' },
+      { symbol: 'CN:601318', weight: '0.3', strategy: 'ma_cross' },
     ],
     params: {
       strategy: 'ma_cross',
@@ -62,7 +62,10 @@ function row(overrides: Record<string, unknown> = {}) {
       total_return_pct: '15.10',
       excess_pct: '3.32',
     },
-    assets: [],
+    assets: [
+      { symbol: 'CN:600519', strategy: 'ma_cross' },
+      { symbol: 'CN:601318', strategy: 'ma_cross' },
+    ],
     from_date: '2025-12-01',
     to_date: '2026-11-28',
     trading_days: 240,
@@ -106,6 +109,36 @@ describe('组合观察台账', () => {
     expect(text).toContain('每月')
     expect(text).toContain('每季度')
     expect(wrapper.find('[data-testid="portfolio-observation-row-pfo-2"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('异构组合按标的标出各自的策略，口径栏不冒充单一策略', async () => {
+    vi.mocked(analyticsApi.listPortfolioObservations).mockResolvedValue({
+      items: [
+        row({
+          id: 'pfo-3',
+          label: '',
+          legs: [
+            { symbol: 'CN:600519', weight: '0.3', strategy: 'ma_cross' },
+            { symbol: 'CN:601318', weight: '0.3', strategy: 'rsi_reversal' },
+          ],
+          assets: [
+            { symbol: 'CN:600519', strategy: 'ma_cross' },
+            { symbol: 'CN:601318', strategy: 'rsi_reversal' },
+          ],
+        }),
+      ],
+      total: 1,
+    } as never)
+
+    const wrapper = mount(PortfolioObservationPanel)
+    await flushPromises()
+
+    const text = wrapper.text()
+    // 口径栏列出实际用到的两种策略，而不是只显示记录级默认策略。
+    expect(text).toContain('均线交叉 + RSI 反转')
+    // 单独指定策略的标的必须被标出来，否则看不出这是异构组合。
+    expect(text).toContain('CN:601318 30%（RSI 反转）')
     wrapper.unmount()
   })
 

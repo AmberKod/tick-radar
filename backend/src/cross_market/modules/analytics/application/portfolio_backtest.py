@@ -78,6 +78,8 @@ async def run_portfolio_backtest(
             weight=leg.weight,
             bars=tuple(bars),
             rules=single.rules_for_symbol(data.symbol),
+            # 显式指定优先，None 表示跟随请求级默认策略（由引擎解析）。
+            strategy=leg.strategy,
         )
         for leg, data, bars in loaded
     )
@@ -91,8 +93,27 @@ async def run_portfolio_backtest(
     benchmark = engine.benchmark_buy_and_hold(assets, params)
     by_symbol = {data.symbol: data for _, data, _ in loaded}
 
+    # 逐标的策略：mixed 时不能说「策略为 X」，否则会把异构组合说成单策略组合。
+    effective = {asset.symbol: asset.strategy for asset in result.assets}
+    used = sorted(set(effective.values()))
+    if len(used) == 1:
+        strategy_line = f"策略为「{STRATEGY_LABELS[used[0]]}」"
+        if used[0] != request.strategy:
+            strategy_line += (
+                f"（组合默认策略为「{STRATEGY_LABELS[request.strategy]}」，"
+                "本组合所有标的都单独指定了策略）"
+            )
+    else:
+        detail = "、".join(
+            f"{symbol}={STRATEGY_LABELS[strategy]}" for symbol, strategy in effective.items()
+        )
+        strategy_line = (
+            f"各标的策略不同（{detail}），组合默认策略为「"
+            f"{STRATEGY_LABELS[request.strategy]}」，未显式指定的标的沿用默认"
+        )
+
     warnings = [
-        f"策略为「{STRATEGY_LABELS[request.strategy]}」，权重模式为「"
+        f"{strategy_line}，权重模式为「"
         f"{WEIGHT_MODE_LABELS[request.weight_mode]}」，再平衡频率为「"
         f"{REBALANCE_LABELS[request.rebalance]}」。",
         f"复权口径为「{ADJUSTMENT_LABELS[request.adjustment]}」，不同口径的结果不可直接比较。",
@@ -106,6 +127,12 @@ async def run_portfolio_backtest(
         "历史日线来自公开行情接口，展示与缓存授权尚未核实，结果仅供本地研究。",
         "回测不构成投资建议，历史表现不代表未来收益。",
     ]
+
+    if len(used) > 1:
+        warnings.append(
+            "异构组合的指标参数只有一套（均线快慢线、RSI 周期与阈值），"
+            "无法给不同标的设不同窗口；要比较不同参数请分别建组合。"
+        )
 
     for asset in result.assets:
         warnings.extend(
@@ -191,6 +218,7 @@ async def run_portfolio_backtest(
         assets=[
             PortfolioAssetDTO(
                 symbol=asset.symbol,
+                strategy=asset.strategy,
                 market=by_symbol[asset.symbol].market,
                 currency=by_symbol[asset.symbol].currency,
                 target_weight_pct=fmt_pct(asset.weight * Decimal(100)),

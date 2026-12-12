@@ -24,6 +24,17 @@ const STRATEGY_OPTIONS: { label: string; value: StrategyKey }[] = [
   { label: 'RSI 超卖反转', value: 'rsi_reversal' },
 ]
 
+const STRATEGY_SHORT: Record<StrategyKey, string> = {
+  ma_cross: '均线交叉',
+  rsi_reversal: 'RSI 反转',
+}
+
+// 空串表示「跟随默认策略」：让默认策略只有一个来源，避免默认与逐标的各存一份而互相漂移。
+const LEG_STRATEGY_OPTIONS: { label: string; value: StrategyKey | '' }[] = [
+  { label: '跟随默认', value: '' },
+  ...STRATEGY_OPTIONS,
+]
+
 const WEIGHT_MODE_OPTIONS: { label: string; value: WeightMode }[] = [
   { label: '信号驱动（信号为假则持有现金）', value: 'signal' },
   { label: '固定权重（不看信号）', value: 'static' },
@@ -36,7 +47,7 @@ const REBALANCE_OPTIONS: { label: string; value: RebalanceKey }[] = [
   { label: '每季度再平衡', value: 'quarterly' },
 ]
 
-type Leg = { symbol: string; weightPct: number | null }
+type Leg = { symbol: string; weightPct: number | null; strategy: StrategyKey | '' }
 
 const strategy = ref<StrategyKey>('ma_cross')
 const weightMode = ref<WeightMode>('signal')
@@ -48,8 +59,8 @@ const rsiPeriod = ref<number | null>(14)
 const oversold = ref<number | null>(30)
 const overbought = ref<number | null>(70)
 const legs = ref<Leg[]>([
-  { symbol: 'CN:600519', weightPct: 30 },
-  { symbol: 'CN:601318', weightPct: 30 },
+  { symbol: 'CN:600519', weightPct: 30, strategy: '' },
+  { symbol: 'CN:601318', weightPct: 30, strategy: '' },
 ])
 const loading = ref(false)
 const error = ref('')
@@ -69,6 +80,16 @@ const totalWeight = computed(() =>
   legs.value.reduce((sum, leg) => sum + (leg.weightPct ?? 0), 0),
 )
 
+// 实际会跑到的策略集合：默认策略 + 各标的的显式选择。参数校验与字段展示都跟着它走，
+// 否则「只跑 RSI 的组合」会被非法的均线窗口挡住，或者反过来漏校验。
+const usedStrategies = computed<StrategyKey[]>(() => {
+  const set = new Set<StrategyKey>()
+  for (const leg of legs.value) set.add(leg.strategy || strategy.value)
+  return [...set]
+})
+
+const mixedStrategies = computed(() => usedStrategies.value.length > 1)
+
 const paramsValid = computed(() => {
   const filled = legs.value.filter(leg => leg.symbol.trim())
   if (filled.length < 2) return '组合至少需要 2 个标的'
@@ -78,7 +99,7 @@ const paramsValid = computed(() => {
   if (totalWeight.value > 100) return `目标权重合计 ${totalWeight.value}%，不能超过 100%（差额留作现金）`
   const l = limit.value
   if (l == null || !Number.isInteger(l) || l < 60 || l > 640) return '样本上限需为 60–640 的整数'
-  if (strategy.value === 'ma_cross') {
+  if (usedStrategies.value.includes('ma_cross')) {
     const f = fast.value
     const s = slow.value
     if (f == null || s == null || !Number.isInteger(f) || !Number.isInteger(s))
@@ -86,16 +107,17 @@ const paramsValid = computed(() => {
     if (f < 2 || s < 3) return '快线至少 2 根、慢线至少 3 根'
     if (f >= s) return '快线窗口必须小于慢线窗口'
     if (s + 2 > l) return '样本上限必须大于慢线窗口 + 2'
-    return ''
   }
-  const period = rsiPeriod.value
-  const low = oversold.value
-  const high = overbought.value
-  if (period == null || low == null || high == null) return 'RSI 周期与阈值必须填写'
-  if (!Number.isInteger(period) || period < 2 || period > 120) return 'RSI 周期需在 2–120 之间'
-  if (low <= 0 || high >= 100) return 'RSI 阈值需在 0–100 之间'
-  if (low >= high) return '超卖阈值必须小于超买阈值'
-  if (period + 2 > l) return '样本上限必须大于 RSI 周期 + 2'
+  if (usedStrategies.value.includes('rsi_reversal')) {
+    const period = rsiPeriod.value
+    const low = oversold.value
+    const high = overbought.value
+    if (period == null || low == null || high == null) return 'RSI 周期与阈值必须填写'
+    if (!Number.isInteger(period) || period < 2 || period > 120) return 'RSI 周期需在 2–120 之间'
+    if (low <= 0 || high >= 100) return 'RSI 阈值需在 0–100 之间'
+    if (low >= high) return '超卖阈值必须小于超买阈值'
+    if (period + 2 > l) return '样本上限必须大于 RSI 周期 + 2'
+  }
   return ''
 })
 
@@ -106,7 +128,7 @@ function pctToWeight(pct: number): string {
 
 function addLeg() {
   if (legs.value.length >= MAX_LEGS) return
-  legs.value.push({ symbol: '', weightPct: 10 })
+  legs.value.push({ symbol: '', weightPct: 10, strategy: '' })
 }
 
 function removeLeg(index: number) {
@@ -142,6 +164,8 @@ function buildBody(): PortfolioBacktestRequest {
     symbols: legs.value.map(leg => ({
       symbol: leg.symbol.trim(),
       weight: pctToWeight(Number(leg.weightPct)),
+      // 空串表示跟随默认，契约里用 null 表达（服务端按「未指定」处理）。
+      strategy: leg.strategy || null,
     })),
     weight_mode: weightMode.value,
     rebalance: rebalance.value,
@@ -237,6 +261,7 @@ async function save() {
         <h2>组合回测（多标的 · 再平衡）</h2>
         <p class="an-sub">
           按目标权重分配资金、定期把漂移的权重拉回目标；信号为假的标的权重归零、资金回现金。
+          每个标的可以单独选策略（A 跑均线、B 跑 RSI），但均线窗口与 RSI 参数仍是同一套。
           再平衡只在所有标的当日均可交易时发生，缺 Bar 不交易、估值沿用最后收盘。
           费率 0.03% · 滑点 0.05% · 初始资金 10 万
         </p>
@@ -248,6 +273,7 @@ async function save() {
       <div class="pb-leg-head tr-num">
         <span>标的</span>
         <span>目标权重 %</span>
+        <span>策略</span>
         <span />
       </div>
       <div v-for="(leg, index) in legs" :key="index" class="pb-leg">
@@ -264,6 +290,12 @@ async function save() {
           :max="100"
           :step="1"
           :data-testid="`portfolio-weight-${index}`"
+        />
+        <NSelect
+          v-model:value="leg.strategy"
+          size="small"
+          :options="LEG_STRATEGY_OPTIONS"
+          :data-testid="`portfolio-leg-strategy-${index}`"
         />
         <NButton
           size="small"
@@ -284,11 +316,15 @@ async function save() {
           权重合计 {{ totalWeight }}%，其余 {{ Math.max(0, 100 - totalWeight) }}% 留作现金
         </span>
       </div>
+      <p v-if="mixedStrategies" class="pb-hint" data-testid="portfolio-mixed-hint">
+        本组合会同时用到 {{ usedStrategies.map(key => STRATEGY_SHORT[key]).join(' 与 ') }}：
+        信号驱动模式下要等每个标的按各自策略预热完成才建仓。
+      </p>
     </div>
 
     <div class="pb-form">
       <label class="pb-field">
-        <span>策略</span>
+        <span>默认策略</span>
         <NSelect v-model:value="strategy" size="small" :options="STRATEGY_OPTIONS" data-testid="portfolio-strategy" />
       </label>
       <label class="pb-field wide">
@@ -303,7 +339,7 @@ async function save() {
         <span>样本上限</span>
         <NInputNumber v-model:value="limit" :min="60" :max="640" :step="10" size="small" data-testid="portfolio-limit" />
       </label>
-      <template v-if="strategy === 'ma_cross'">
+      <template v-if="usedStrategies.includes('ma_cross')">
         <label class="pb-field narrow">
           <span>快线</span>
           <NInputNumber v-model:value="fast" :min="2" :max="60" size="small" data-testid="portfolio-fast" />
@@ -313,7 +349,7 @@ async function save() {
           <NInputNumber v-model:value="slow" :min="3" :max="250" size="small" data-testid="portfolio-slow" />
         </label>
       </template>
-      <template v-else>
+      <template v-if="usedStrategies.includes('rsi_reversal')">
         <label class="pb-field narrow">
           <span>RSI 周期</span>
           <NInputNumber v-model:value="rsiPeriod" :min="2" :max="120" size="small" data-testid="portfolio-rsi-period" />
@@ -435,6 +471,7 @@ async function save() {
           <thead>
             <tr>
               <th>标的</th>
+              <th>策略</th>
               <th>目标权重</th>
               <th>贡献</th>
               <th>成交</th>
@@ -447,6 +484,10 @@ async function save() {
               <td>
                 {{ asset.symbol }}
                 <small>{{ asset.market }} · {{ asset.currency }} · {{ asset.bars }} 根</small>
+              </td>
+              <td>
+                {{ STRATEGY_SHORT[asset.strategy] }}
+                <small v-if="asset.strategy !== result.strategy">单独指定</small>
               </td>
               <td class="tr-num">{{ asset.target_weight_pct }}%</td>
               <td class="tr-num" :class="pnlClass(Number(asset.contribution_pct))">
@@ -480,7 +521,7 @@ async function save() {
 .pb-card { display: grid; gap: 14px; align-content: start; }
 .pb-legs { display: grid; gap: 8px; }
 .pb-leg-head,
-.pb-leg { display: grid; grid-template-columns: minmax(0, 1fr) 120px 40px; gap: 8px; align-items: center; }
+.pb-leg { display: grid; grid-template-columns: minmax(0, 1fr) 110px 130px 40px; gap: 8px; align-items: center; }
 .pb-leg-head { font-size: 12px; color: var(--tr-text-secondary); }
 .pb-leg-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--tr-text-secondary); }
 .pb-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }

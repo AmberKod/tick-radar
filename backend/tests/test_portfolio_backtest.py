@@ -21,6 +21,8 @@ from cross_market.shared.config import Settings
 from cross_market.shared.exceptions import AppError
 
 JAN = [date(2026, 1, 5 + index) for index in range(5)]
+# 异构策略要等两个策略各自预热完成才建仓，5 根不够留出「建仓后还有行情」的空间。
+JAN7 = [date(2026, 1, 5 + index) for index in range(7)]
 FEB = [date(2026, 2, 2 + index) for index in range(5)]
 
 
@@ -52,8 +54,10 @@ def _params(**overrides) -> single.Params:
     return single.Params(**base)
 
 
-def _spec(symbol: str, weight: str, bars: tuple[engine.Bar, ...]) -> engine.AssetSpec:
-    return engine.AssetSpec(symbol=symbol, weight=Decimal(weight), bars=bars)
+def _spec(
+    symbol: str, weight: str, bars: tuple[engine.Bar, ...], strategy: str | None = None
+) -> engine.AssetSpec:
+    return engine.AssetSpec(symbol=symbol, weight=Decimal(weight), bars=bars, strategy=strategy)
 
 
 def test_static_weights_hold_through_price_move():
@@ -244,6 +248,107 @@ def test_rejects_unknown_mode_and_frequency():
         engine.run(specs, _params(), weight_mode="static", rebalance="hourly")
 
 
+def test_per_leg_strategy_is_resolved_and_reported():
+    """A 跑均线、B 跑 RSI：单调上涨时均线持仓、RSI 触顶不持仓，两者结果必须分开。"""
+    rising = _bars([(JAN7[index], str(10 + index), str(10 + index)) for index in range(7)])
+    params = _params(rsi_period=2)
+
+    mixed = engine.run(
+        (
+            _spec("CN:600000", "0.5", rising, strategy="ma_cross"),
+            _spec("CN:600001", "0.5", rising, strategy="rsi_reversal"),
+        ),
+        params,
+        weight_mode="signal",
+        rebalance="none",
+    )
+    uniform = engine.run(
+        (
+            _spec("CN:600000", "0.5", rising),
+            _spec("CN:600001", "0.5", rising),
+        ),
+        params,
+        weight_mode="signal",
+        rebalance="none",
+    )
+
+    # 逐标的回报实际生效的策略，而不是笼统的 params.strategy。
+    assert [asset.strategy for asset in mixed.assets] == ["ma_cross", "rsi_reversal"]
+    assert [asset.strategy for asset in uniform.assets] == ["ma_cross", "ma_cross"]
+    # RSI 在单调上涨里一路超买，从不持仓，因此贡献恒为 0、成交 0 次。
+    assert mixed.assets[1].trade_count == 0
+    assert mixed.assets[1].contribution_pct == 0
+    assert mixed.assets[0].contribution_pct > 0
+    assert mixed.total_return_pct < uniform.total_return_pct
+    # 一半资金空转：混合组合的平均现金占比必须明显高于全均线组合。
+    assert mixed.cash_weight_avg_pct > uniform.cash_weight_avg_pct
+
+
+def test_per_leg_strategy_uses_its_own_sample_requirement():
+    """样本门槛按标的自己的策略算：RSI 周期 6 要 8 根，不能被均线的 5 根放行。"""
+    short = _bars([(JAN[index], str(10 + index), str(10 + index)) for index in range(5)])
+    long = _bars([(JAN[index], str(10 + index), str(10 + index)) for index in range(5)])
+    params = _params(rsi_period=6)
+
+    # 全部跟随默认（均线，slow=3 → 需 5 根）：5 根刚好够。
+    engine.run(
+        (_spec("CN:600000", "0.5", short), _spec("CN:600001", "0.5", long)),
+        params,
+        weight_mode="static",
+        rebalance="none",
+    )
+
+    with pytest.raises(ValueError, match="至少需要 8 根"):
+        engine.run(
+            (
+                _spec("CN:600000", "0.5", short),
+                _spec("CN:600001", "0.5", long, strategy="rsi_reversal"),
+            ),
+            params,
+            weight_mode="static",
+            rebalance="none",
+        )
+
+
+def test_unused_strategy_params_do_not_block_the_run():
+    """默认策略是均线、但所有标的都显式跑 RSI 时，非法的均线窗口不该挡住请求。"""
+    rising = _bars([(JAN[index], str(10 + index), str(10 + index)) for index in range(5)])
+    params = _params(fast=9, slow=3, rsi_period=2)
+
+    result = engine.run(
+        (
+            _spec("CN:600000", "0.5", rising, strategy="rsi_reversal"),
+            _spec("CN:600001", "0.5", rising, strategy="rsi_reversal"),
+        ),
+        params,
+        weight_mode="signal",
+        rebalance="none",
+    )
+
+    assert [asset.strategy for asset in result.assets] == ["rsi_reversal", "rsi_reversal"]
+    # 反过来：一旦真的用到均线，非法窗口必须立刻被拒。
+    with pytest.raises(ValueError, match="快线窗口必须小于慢线窗口"):
+        engine.run(
+            (
+                _spec("CN:600000", "0.5", rising),
+                _spec("CN:600001", "0.5", rising, strategy="rsi_reversal"),
+            ),
+            params,
+            weight_mode="signal",
+            rebalance="none",
+        )
+
+
+def test_benchmark_keeps_per_leg_strategy():
+    """基准不看信号，但配置要与组合一致（同一批 Bar、同一套标的）。"""
+    rising = _bars([(JAN[index], str(10 + index), str(10 + index)) for index in range(5)])
+    assets = (
+        _spec("CN:600000", "0.5", rising, strategy="ma_cross"),
+        _spec("CN:600001", "0.5", rising, strategy="rsi_reversal"),
+    )
+    assert engine.benchmark_buy_and_hold(assets, _params(rsi_period=2)) is not None
+
+
 def test_request_rejects_weight_sum_over_one_and_duplicates():
     with pytest.raises(ValidationError, match="超过 1"):
         PortfolioBacktestRequest(
@@ -269,6 +374,41 @@ def test_request_normalizes_symbol_case():
         ]
     )
     assert [leg.symbol for leg in request.symbols] == ["CN:600000", "CN:600001"]
+
+
+def test_request_validates_only_the_strategies_in_use():
+    """参数校验跟着「实际用到的策略」走：用不到的策略参数是死配置，不该拦住请求。"""
+    # 默认均线、窗口非法，但两个标的都显式跑 RSI：允许。
+    PortfolioBacktestRequest(
+        symbols=[
+            {"symbol": "CN:600000", "weight": "0.5", "strategy": "rsi_reversal"},
+            {"symbol": "CN:600001", "weight": "0.5", "strategy": "rsi_reversal"},
+        ],
+        fast=30,
+        slow=20,
+        rsi_period=6,
+        limit=60,
+    )
+    # 一旦有标的真的用均线，非法窗口必须报错。
+    with pytest.raises(ValidationError, match="快线窗口必须小于慢线窗口"):
+        PortfolioBacktestRequest(
+            symbols=[
+                {"symbol": "CN:600000", "weight": "0.5"},
+                {"symbol": "CN:600001", "weight": "0.5", "strategy": "rsi_reversal"},
+            ],
+            fast=30,
+            slow=20,
+        )
+    # RSI 阈值同理：只有用到 RSI 的标的才受这条约束。
+    with pytest.raises(ValidationError, match="超卖阈值必须小于超买阈值"):
+        PortfolioBacktestRequest(
+            symbols=[
+                {"symbol": "CN:600000", "weight": "0.5", "strategy": "rsi_reversal"},
+                {"symbol": "CN:600001", "weight": "0.5"},
+            ],
+            oversold="80",
+            overbought="70",
+        )
 
 
 class _FakeHistory:
@@ -341,6 +481,35 @@ async def test_service_assembles_contract_with_benchmark_and_warnings():
     joined = " ".join(response.warnings)
     assert "不构成投资建议" in joined
     assert "再平衡只在所有标的当日均可交易的日期发生" in joined
+
+
+async def test_service_reports_mixed_strategies_per_leg():
+    """异构组合：逐标的回报策略、并在口径里说清「参数只有一套」。"""
+    rising = [(JAN[index], str(10 + index), str(10 + index)) for index in range(5)]
+    fake = _FakeHistory({"CN:600000": rising, "CN:600001": rising})
+    request = PortfolioBacktestRequest(
+        symbols=[
+            {"symbol": "CN:600000", "weight": "0.5", "strategy": "ma_cross"},
+            {"symbol": "CN:600001", "weight": "0.5", "strategy": "rsi_reversal"},
+        ],
+        limit=60,
+        fast=2,
+        slow=3,
+        rsi_period=2,
+        weight_mode="signal",
+        rebalance="none",
+        fee_rate="0",
+        slippage_rate="0",
+    )
+
+    response = await service.run_portfolio_backtest(fake, request)
+
+    assert [asset.strategy for asset in response.assets] == ["ma_cross", "rsi_reversal"]
+    # 记录级字段仍是请求的默认策略，逐标的以 assets[].strategy 为准。
+    assert response.strategy == "ma_cross"
+    joined = " ".join(response.warnings)
+    assert "各标的策略不同" in joined
+    assert "参数只有一套" in joined
 
 
 async def test_service_rejects_mixed_currencies():

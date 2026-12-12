@@ -13,6 +13,9 @@ from alembic.config import Config
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from cross_market.apps.api.main import create_app
+from cross_market.modules.analytics.infrastructure.portfolio_observation_models import (
+    PortfolioBacktestObservation,
+)
 from cross_market.shared.config import Settings
 from cross_market.shared.exceptions import AppError
 
@@ -125,10 +128,10 @@ async def test_save_freezes_legs_metrics_and_benchmark(pfo_db_url):
         assert body["rebalance"] == "none"
         assert body["currency"] == "CNY"
         assert body["observation_only"] is True
-        # 冻结的是目标权重原值，不是期末漂移后的实际权重。
+        # 冻结的是目标权重原值，不是期末漂移后的实际权重；策略一并冻结，异构组合才复现得出来。
         assert body["legs"] == [
-            {"symbol": "CN:600519", "weight": "0.5"},
-            {"symbol": "CN:000001", "weight": "0.5"},
+            {"symbol": "CN:600519", "weight": "0.5", "strategy": "ma_cross"},
+            {"symbol": "CN:000001", "weight": "0.5", "strategy": "ma_cross"},
         ]
         # 逐标的明细与基准必须一起冻结，否则台账无法回答「这两条记录差在哪」。
         assert [asset["target_weight_pct"] for asset in body["assets"]] == ["50.00", "50.00"]
@@ -138,6 +141,62 @@ async def test_save_freezes_legs_metrics_and_benchmark(pfo_db_url):
         assert body["params"]["limit"] == 60
         assert body["params"]["adjustment"] == "raw"
         assert isinstance(body["metrics"]["total_return_pct"], str)
+
+
+@pytest.mark.asyncio
+async def test_heterogeneous_strategies_are_frozen_per_leg(pfo_db_url):
+    """A 跑均线、B 跑 RSI：逐标的策略必须随权重一起冻结，否则这条记录复现不出来。"""
+    app = _app(pfo_db_url, _FakeHistory())
+    async with _client(app) as client:
+        res = await client.post(
+            "/api/v1/analytics/backtest/portfolio/observations",
+            json=_payload(
+                symbols=[
+                    {"symbol": "CN:600519", "weight": "0.5", "strategy": "ma_cross"},
+                    {"symbol": "CN:000001", "weight": "0.5", "strategy": "rsi_reversal"},
+                ],
+                rsi_period=2,
+            ),
+            headers=HEADERS,
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert [leg["strategy"] for leg in body["legs"]] == ["ma_cross", "rsi_reversal"]
+        assert [asset["strategy"] for asset in body["assets"]] == ["ma_cross", "rsi_reversal"]
+        # 记录级 strategy 仍是默认策略，逐标的以 legs/assets 为准。
+        assert body["strategy"] == "ma_cross"
+
+
+@pytest.mark.asyncio
+async def test_legacy_rows_without_per_leg_strategy_are_backfilled(pfo_db_url):
+    """0020 落库的旧记录没有逐标的策略，读取时用记录级策略等价补齐。"""
+    app = _app(pfo_db_url, _FakeHistory())
+    async with _client(app) as client:
+        saved = (
+            await client.post(
+                "/api/v1/analytics/backtest/portfolio/observations",
+                json=_payload(),
+                headers=HEADERS,
+            )
+        ).json()
+
+        async with app.state.session_factory() as session:
+            row = await session.get(PortfolioBacktestObservation, saved["id"])
+            row.legs = [{k: v for k, v in leg.items() if k != "strategy"} for leg in row.legs]
+            row.assets = [
+                {k: v for k, v in asset.items() if k != "strategy"} for asset in row.assets
+            ]
+            await session.commit()
+
+        listed = (
+            await client.get(
+                "/api/v1/analytics/backtest/portfolio/observations", headers=HEADERS
+            )
+        ).json()
+
+    item = listed["items"][0]
+    assert [leg["strategy"] for leg in item["legs"]] == ["ma_cross", "ma_cross"]
+    assert [asset["strategy"] for asset in item["assets"]] == ["ma_cross", "ma_cross"]
 
 
 @pytest.mark.asyncio

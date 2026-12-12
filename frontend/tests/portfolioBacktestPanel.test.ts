@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { NSelect } from 'naive-ui'
 import PortfolioBacktestPanel from '../src/modules/analytics/components/PortfolioBacktestPanel.vue'
 import * as analyticsApi from '../src/modules/analytics/api'
 import { ApiError } from '../src/shared/api/client'
@@ -49,6 +50,7 @@ const fixture = {
   assets: [
     {
       symbol: 'CN:600519',
+      strategy: 'ma_cross',
       market: 'CN',
       currency: 'CNY',
       target_weight_pct: '30.00',
@@ -64,6 +66,7 @@ const fixture = {
     },
     {
       symbol: 'CN:601318',
+      strategy: 'ma_cross',
       market: 'CN',
       currency: 'CNY',
       target_weight_pct: '30.00',
@@ -90,6 +93,16 @@ const fixture = {
 
 beforeEach(() => vi.resetAllMocks())
 
+// Naive UI 的下拉不是原生 select，直接改 DOM 不会触发 v-model；
+// 按 data-testid 找到组件实例、发 update:value 才是它真实的受控路径。
+function selectByTestId(wrapper: VueWrapper, testId: string) {
+  const found = wrapper
+    .findAllComponents(NSelect)
+    .find(item => item.attributes('data-testid') === testId)
+  if (!found) throw new Error(`未找到下拉：${testId}`)
+  return found
+}
+
 describe('组合回测面板', () => {
   it('按默认两个标的发起请求并渲染指标、基准与逐标的贡献', async () => {
     vi.mocked(analyticsApi.runPortfolioBacktest).mockResolvedValue(fixture as never)
@@ -100,8 +113,8 @@ describe('组合回测面板', () => {
     const body = vi.mocked(analyticsApi.runPortfolioBacktest).mock.calls[0][0]
     // 权重必须以小数发出（30% → "0.3"），否则后端会按 30 倍权重拒绝。
     expect(body.symbols).toEqual([
-      { symbol: 'CN:600519', weight: '0.3' },
-      { symbol: 'CN:601318', weight: '0.3' },
+      { symbol: 'CN:600519', weight: '0.3', strategy: null },
+      { symbol: 'CN:601318', weight: '0.3', strategy: null },
     ])
     expect(body.weight_mode).toBe('signal')
     expect(body.rebalance).toBe('monthly')
@@ -186,8 +199,8 @@ describe('组合回测面板', () => {
       adjustment: 'raw',
       currency: 'CNY',
       legs: [
-        { symbol: 'CN:600519', weight: '0.3' },
-        { symbol: 'CN:601318', weight: '0.3' },
+        { symbol: 'CN:600519', weight: '0.3', strategy: 'ma_cross' },
+        { symbol: 'CN:601318', weight: '0.3', strategy: 'ma_cross' },
       ],
       params: { ...fixture.params, limit: 400, adjustment: 'raw', weight_mode: 'signal', rebalance: 'monthly' },
       metrics: fixture.metrics,
@@ -210,8 +223,8 @@ describe('组合回测面板', () => {
 
     const body = vi.mocked(analyticsApi.savePortfolioObservation).mock.calls[0][0]
     expect(body.symbols).toEqual([
-      { symbol: 'CN:600519', weight: '0.3' },
-      { symbol: 'CN:601318', weight: '0.3' },
+      { symbol: 'CN:600519', weight: '0.3', strategy: null },
+      { symbol: 'CN:601318', weight: '0.3', strategy: null },
     ])
     expect(body.rebalance).toBe('monthly')
     expect(body.limit).toBe(400)
@@ -263,6 +276,67 @@ describe('组合回测面板', () => {
     expect(wrapper.text()).toContain('历史日线不可用')
     expect(wrapper.text()).not.toContain('已保存组合观察')
     expect(wrapper.emitted('saved')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('逐标的策略随请求下发，未指定时发 null 表示跟随默认', async () => {
+    vi.mocked(analyticsApi.runPortfolioBacktest).mockResolvedValue(fixture as never)
+    const wrapper = mount(PortfolioBacktestPanel)
+
+    selectByTestId(wrapper, 'portfolio-leg-strategy-1').vm.$emit('update:value', 'rsi_reversal')
+    await flushPromises()
+
+    // 默认策略是均线，但组合里真的会跑 RSI：RSI 参数区必须出现，且给出异构提示。
+    expect(wrapper.find('[data-testid="portfolio-rsi-period"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="portfolio-mixed-hint"]').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="portfolio-run"]').trigger('click')
+    await flushPromises()
+
+    const body = vi.mocked(analyticsApi.runPortfolioBacktest).mock.calls[0][0]
+    expect(body.symbols).toEqual([
+      { symbol: 'CN:600519', weight: '0.3', strategy: null },
+      { symbol: 'CN:601318', weight: '0.3', strategy: 'rsi_reversal' },
+    ])
+    wrapper.unmount()
+  })
+
+  it('逐标的策略不同时，结果表按标的显示各自策略', async () => {
+    const mixed = {
+      ...fixture,
+      assets: [fixture.assets[0], { ...fixture.assets[1], strategy: 'rsi_reversal' }],
+    }
+    vi.mocked(analyticsApi.runPortfolioBacktest).mockResolvedValue(mixed as never)
+
+    const wrapper = mount(PortfolioBacktestPanel)
+    await wrapper.find('[data-testid="portfolio-run"]').trigger('click')
+    await flushPromises()
+
+    const rows = wrapper.findAll('.pb-table tbody tr')
+    expect(rows[0].text()).toContain('均线交叉')
+    expect(rows[0].text()).not.toContain('单独指定')
+    expect(rows[1].text()).toContain('RSI 反转')
+    expect(rows[1].text()).toContain('单独指定')
+    wrapper.unmount()
+  })
+
+  it('切换默认策略时参数区跟着换，未用到的策略参数不参与校验', async () => {
+    vi.mocked(analyticsApi.runPortfolioBacktest).mockResolvedValue(fixture as never)
+    const wrapper = mount(PortfolioBacktestPanel)
+
+    expect(wrapper.find('[data-testid="portfolio-fast"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="portfolio-rsi-period"]').exists()).toBe(false)
+
+    selectByTestId(wrapper, 'portfolio-strategy').vm.$emit('update:value', 'rsi_reversal')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="portfolio-fast"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="portfolio-rsi-period"]').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="portfolio-run"]').trigger('click')
+    await flushPromises()
+    const body = vi.mocked(analyticsApi.runPortfolioBacktest).mock.calls[0][0]
+    expect(body.strategy).toBe('rsi_reversal')
     wrapper.unmount()
   })
 })

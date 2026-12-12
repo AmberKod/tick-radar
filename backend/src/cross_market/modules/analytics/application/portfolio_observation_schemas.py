@@ -37,6 +37,9 @@ class PortfolioObservationLeg(BaseModel):
     symbol: str
     # 冻结的是**目标权重**（小数），不是期末漂移后的实际权重。
     weight: str
+    # 该标的实际生效的策略。0020 之前的记录没有这一项，读取时用记录级策略补齐
+    # （当时所有标的都只能跟随记录级策略，补齐是等价还原，不是猜测）。
+    strategy: StrategyKey
 
 
 class PortfolioObservationParamsEcho(BacktestParamsEcho):
@@ -51,6 +54,7 @@ class PortfolioObservationDTO(BaseModel):
     request_id: str
     label: str
     note: str
+    # 记录级**默认**策略（逐标的策略见 `legs[].strategy` / `assets[].strategy`）。
     strategy: StrategyKey
     weight_mode: WeightMode
     rebalance: RebalanceKey

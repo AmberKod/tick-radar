@@ -41,6 +41,10 @@ from cross_market.shared.exceptions import AppError
 
 
 def _dto(row: PortfolioBacktestObservation) -> PortfolioObservationDTO:
+    # 0020 落库的记录没有逐标的策略字段（当时所有标的只能跟随记录级策略），
+    # 读取时用记录级策略补齐：这是等价还原，不是猜测。
+    legs = [{"strategy": row.strategy, **leg} for leg in row.legs]
+    assets = [{"strategy": row.strategy, **asset} for asset in row.assets]
     return PortfolioObservationDTO(
         id=row.id,
         request_id=row.request_id,
@@ -51,11 +55,11 @@ def _dto(row: PortfolioBacktestObservation) -> PortfolioObservationDTO:
         rebalance=row.rebalance,
         adjustment=row.adjustment,
         currency=row.currency,
-        legs=[PortfolioObservationLeg.model_validate(leg) for leg in row.legs],
+        legs=[PortfolioObservationLeg.model_validate(leg) for leg in legs],
         params=PortfolioObservationParamsEcho.model_validate(row.params),
         metrics=PortfolioMetrics.model_validate(row.metrics),
         benchmark=PortfolioBenchmark.model_validate(row.benchmark),
-        assets=[PortfolioAssetDTO.model_validate(asset) for asset in row.assets],
+        assets=[PortfolioAssetDTO.model_validate(asset) for asset in assets],
         from_date=row.from_date,
         to_date=row.to_date,
         trading_days=row.trading_days,
@@ -90,9 +94,10 @@ async def save_observation(session, history_service, body: PortfolioObservationS
         rebalance=result.rebalance,
         adjustment=result.adjustment,
         currency=result.currency,
-        # 存请求里的目标权重原值，不用期末权重或百分比反算，避免精度与口径漂移。
+        # 存请求里的目标权重原值，不用期末权重或百分比反算，避免精度与口径漂移；
+        # 策略存**实际生效**的那一个，异构组合才复现得出来。
         legs=[
-            {"symbol": asset.symbol, "weight": str(leg.weight)}
+            {"symbol": asset.symbol, "weight": str(leg.weight), "strategy": asset.strategy}
             for leg, asset in zip(request.symbols, result.assets, strict=True)
         ],
         params=PortfolioObservationParamsEcho(

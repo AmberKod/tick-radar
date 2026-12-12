@@ -57,11 +57,27 @@ const pnlClass = (raw: string | null | undefined) => {
 const fmtTime = (raw: string) => raw.replace('T', ' ').slice(0, 16)
 
 // 组合的「配置」是标的与权重的一组，必须完整显示，否则两条记录看起来一模一样。
+// 异构组合还要标出哪些标的单独指定了策略，否则「均线 + RSI」看起来像纯均线。
 const describeLegs = (item: PortfolioObservation) =>
-  item.legs.map(leg => `${leg.symbol} ${Math.round(Number(leg.weight) * 100)}%`).join(' / ')
+  item.legs
+    .map(leg => {
+      const base = `${leg.symbol} ${Math.round(Number(leg.weight) * 100)}%`
+      return leg.strategy && leg.strategy !== item.strategy
+        ? `${base}（${STRATEGY_LABELS[leg.strategy] ?? leg.strategy}）`
+        : base
+    })
+    .join(' / ')
+
+// 逐标的策略可能不同，口径栏不能用记录级的默认策略冒充整体策略。
+const itemStrategyLabel = (item: PortfolioObservation) => {
+  const names = [...new Set(item.assets.map(asset => asset.strategy))]
+  // 明细缺失时退回记录级策略，避免口径栏整列空白。
+  if (!names.length) names.push(item.strategy)
+  return names.map(name => STRATEGY_LABELS[name] ?? name).join(' + ')
+}
 
 const describe = (item: PortfolioObservation) =>
-  item.label.trim() || `${STRATEGY_LABELS[item.strategy] ?? item.strategy} · ${describeLegs(item)}`
+  item.label.trim() || `${itemStrategyLabel(item)} · ${describeLegs(item)}`
 
 async function load() {
   if (loading.value) return
@@ -162,7 +178,7 @@ watch(() => props.refreshKey, load)
               <small>{{ describeLegs(item) }}</small>
             </td>
             <td class="tr-num">
-              {{ STRATEGY_LABELS[item.strategy] ?? item.strategy }} ·
+              {{ itemStrategyLabel(item) }} ·
               {{ WEIGHT_MODE_LABELS[item.weight_mode] ?? item.weight_mode }}
               <small>
                 {{ REBALANCE_LABELS[item.rebalance] ?? item.rebalance }} ·
