@@ -2,13 +2,13 @@ import json
 from datetime import UTC, datetime
 from decimal import Decimal
 from hashlib import sha256
-from uuid import uuid4
+from uuid import UUID, uuid4, uuid5
 
 from sqlalchemy import func, select
 
 from cross_market.modules.portfolio.application.accounts import account
 from cross_market.modules.portfolio.application.replay import entries, fact, rebuild
-from cross_market.modules.portfolio.application.schemas import PortfolioEntry
+from cross_market.modules.portfolio.application.schemas import PortfolioEntry, PortfolioEntryCreate
 from cross_market.modules.portfolio.domain.replay import ReplayError, amounts, formatted
 from cross_market.modules.portfolio.infrastructure.models import CashTransaction, Entry
 from cross_market.modules.securities.application.service import get_securities, get_security
@@ -187,4 +187,35 @@ async def list_ledger(session, account_id, page=1, page_size=20):
         "total": total,
         "page": page,
         "page_size": page_size,
+    }
+
+
+def batch_request_id(batch: str, index: int) -> str:
+    """批量入口按序号派生请求ID：整批重放必然命中同一批事实，不用客户端逐行造ID。"""
+    return str(uuid5(UUID(batch), f"batch:{index}"))
+
+
+async def create_batch(session, account_id, body):
+    # 先锁账户再派生请求ID：账户不存在或已停用时立刻失败，不留半批。
+    await account(session, account_id, lock=True)
+    ids = [batch_request_id(body.request_id, index) for index in range(len(body.entries))]
+    existing = list(
+        await session.scalars(
+            select(Entry).where(Entry.account_id == account_id, Entry.request_id.in_(ids))
+        )
+    )
+    created = []
+    for index, item in enumerate(body.entries):
+        created.append(
+            await create_entry(
+                session,
+                account_id,
+                PortfolioEntryCreate(request_id=ids[index], **item.model_dump()),
+            )
+        )
+    return {
+        "account_id": account_id,
+        "count": len(created),
+        "replayed": bool(existing),
+        "entries": created,
     }

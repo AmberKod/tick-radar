@@ -18,6 +18,8 @@ from cross_market.modules.portfolio.application.schemas import (
     PortfolioAccountCreate,
     PortfolioAccountList,
     PortfolioAccountUpdate,
+    PortfolioBatchCreate,
+    PortfolioBatchResult,
     PortfolioCsvImportPreview,
     PortfolioCsvImportRequest,
     PortfolioCsvImportResult,
@@ -80,6 +82,17 @@ async def list_ledger(
 @router.post("/accounts/{account_id}/entries", response_model=PortfolioEntry, status_code=201)
 async def create_entry(account_id: EntityId, body: PortfolioEntryCreate, session: Session):
     return await ledger.create_entry(session, account_id, body)
+
+
+@router.post(
+    "/accounts/{account_id}/entries/batch",
+    response_model=PortfolioBatchResult,
+    status_code=201,
+)
+async def create_batch_entries(
+    account_id: EntityId, body: PortfolioBatchCreate, session: Session
+):
+    return await ledger.create_batch(session, account_id, body)
 
 
 @router.post(

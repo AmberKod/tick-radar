@@ -71,8 +71,9 @@ class PortfolioAccountList(StrictModel):
     items: list[PortfolioAccount]
 
 
-class PortfolioEntryCreate(StrictModel):
-    request_id: EntityId
+class EntryFields(StrictModel):
+    """单笔流水的全部业务字段；单笔与批量入口共用同一套校验，避免两份实现漂移。"""
+
     kind: Kind
     occurred_at: AwareDatetime
     security_id: EntityId | None = None
@@ -116,6 +117,31 @@ class PortfolioEntryCreate(StrictModel):
             valid = self.security_id is None and a > 0 and q == p == f == t == 0
         if not valid:
             raise ValueError("流水字段与类型不匹配")
+        return self
+
+
+class PortfolioEntryCreate(EntryFields):
+    # 单笔入口由调用方自带请求ID；批量入口的请求ID由服务端按序号派生。
+    request_id: EntityId
+
+
+MAX_BATCH_ENTRIES = 50
+
+
+class PortfolioBatchCreate(StrictModel):
+    request_id: EntityId
+    entries: list[EntryFields] = Field(min_length=1, max_length=MAX_BATCH_ENTRIES)
+
+    @model_validator(mode="after")
+    def distinct(self):
+        seen: set[str] = set()
+        for index, item in enumerate(self.entries, start=1):
+            key = item.model_dump_json()
+            if key in seen:
+                raise ValueError(
+                    f"第{index}行与前面某行完全重复；如为不同流水，请修正发生时间或备注"
+                )
+            seen.add(key)
         return self
 
 
@@ -177,6 +203,13 @@ class PortfolioEntryPage(StrictModel):
     total: int
     page: int
     page_size: int
+
+
+class PortfolioBatchResult(StrictModel):
+    account_id: str
+    count: int
+    replayed: bool
+    entries: list[PortfolioEntry]
 
 
 class PortfolioPosition(StrictModel):

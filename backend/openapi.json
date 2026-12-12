@@ -5219,6 +5219,104 @@
         }
       }
     },
+    "/api/v1/portfolio/accounts/{account_id}/entries/batch": {
+      "post": {
+        "tags": [
+          "portfolio"
+        ],
+        "summary": "Create Batch Entries",
+        "operationId": "create_batch_entries_api_v1_portfolio_accounts__account_id__entries_batch_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortfolioBatchCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioBatchResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/portfolio/accounts/{account_id}/entries/import/preview": {
       "post": {
         "tags": [
@@ -14823,6 +14921,103 @@
         ],
         "title": "DrawdownSummary"
       },
+      "EntryFields": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "DEPOSIT",
+              "WITHDRAWAL",
+              "BUY",
+              "SELL",
+              "DIVIDEND",
+              "FEE",
+              "SPLIT"
+            ],
+            "title": "Kind"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At"
+          },
+          "security_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security Id"
+          },
+          "quantity": {
+            "type": "string",
+            "title": "Quantity",
+            "default": "0.00000000"
+          },
+          "price": {
+            "type": "string",
+            "title": "Price",
+            "default": "0.00000000"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount",
+            "default": "0.00000000"
+          },
+          "fee": {
+            "type": "string",
+            "title": "Fee",
+            "default": "0.00000000"
+          },
+          "tax": {
+            "type": "string",
+            "title": "Tax",
+            "default": "0.00000000"
+          },
+          "split_new_shares": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[1-9][0-9]{0,8}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Split New Shares"
+          },
+          "split_old_shares": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[1-9][0-9]{0,8}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Split Old Shares"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "occurred_at"
+        ],
+        "title": "EntryFields",
+        "description": "单笔流水的全部业务字段；单笔与批量入口共用同一套校验，避免两份实现漂移。"
+      },
       "ErrorResponse": {
         "properties": {
           "code": {
@@ -18899,6 +19094,63 @@
         ],
         "title": "PortfolioBacktestResponse"
       },
+      "PortfolioBatchCreate": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/EntryFields"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Entries"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "request_id",
+          "entries"
+        ],
+        "title": "PortfolioBatchCreate"
+      },
+      "PortfolioBatchResult": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "replayed": {
+            "type": "boolean",
+            "title": "Replayed"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/PortfolioEntry"
+            },
+            "type": "array",
+            "title": "Entries"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "account_id",
+          "count",
+          "replayed",
+          "entries"
+        ],
+        "title": "PortfolioBatchResult"
+      },
       "PortfolioBenchmark": {
         "properties": {
           "label": {
@@ -19761,11 +20013,6 @@
       },
       "PortfolioEntryCreate": {
         "properties": {
-          "request_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Request Id"
-          },
           "kind": {
             "type": "string",
             "enum": [
@@ -19850,14 +20097,19 @@
             "maxLength": 2000,
             "title": "Note",
             "default": ""
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "request_id",
           "kind",
-          "occurred_at"
+          "occurred_at",
+          "request_id"
         ],
         "title": "PortfolioEntryCreate"
       },

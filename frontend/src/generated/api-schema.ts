@@ -822,6 +822,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/portfolio/accounts/{account_id}/entries/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Batch Entries */
+        post: operations["create_batch_entries_api_v1_portfolio_accounts__account_id__entries_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/portfolio/accounts/{account_id}/entries/import/preview": {
         parameters: {
             query?: never;
@@ -3100,6 +3117,58 @@ export interface components {
             /** Points */
             points?: components["schemas"]["DrawdownPoint"][];
         };
+        /**
+         * EntryFields
+         * @description 单笔流水的全部业务字段；单笔与批量入口共用同一套校验，避免两份实现漂移。
+         */
+        EntryFields: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "DEPOSIT" | "WITHDRAWAL" | "BUY" | "SELL" | "DIVIDEND" | "FEE" | "SPLIT";
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Security Id */
+            security_id?: string | null;
+            /**
+             * Quantity
+             * @default 0.00000000
+             */
+            quantity: string;
+            /**
+             * Price
+             * @default 0.00000000
+             */
+            price: string;
+            /**
+             * Amount
+             * @default 0.00000000
+             */
+            amount: string;
+            /**
+             * Fee
+             * @default 0.00000000
+             */
+            fee: string;
+            /**
+             * Tax
+             * @default 0.00000000
+             */
+            tax: string;
+            /** Split New Shares */
+            split_new_shares?: string | null;
+            /** Split Old Shares */
+            split_old_shares?: string | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
         /** ErrorResponse */
         ErrorResponse: {
             /** Code */
@@ -4791,6 +4860,27 @@ export interface components {
             /** Warnings */
             warnings: string[];
         };
+        /** PortfolioBatchCreate */
+        PortfolioBatchCreate: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /** Entries */
+            entries: components["schemas"]["EntryFields"][];
+        };
+        /** PortfolioBatchResult */
+        PortfolioBatchResult: {
+            /** Account Id */
+            account_id: string;
+            /** Count */
+            count: number;
+            /** Replayed */
+            replayed: boolean;
+            /** Entries */
+            entries: components["schemas"]["PortfolioEntry"][];
+        };
         /** PortfolioBenchmark */
         PortfolioBenchmark: {
             /** Label */
@@ -5132,11 +5222,6 @@ export interface components {
         /** PortfolioEntryCreate */
         PortfolioEntryCreate: {
             /**
-             * Request Id
-             * Format: uuid
-             */
-            request_id: string;
-            /**
              * Kind
              * @enum {string}
              */
@@ -5182,6 +5267,11 @@ export interface components {
              * @default
              */
             note: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
         };
         /** PortfolioEntryPage */
         PortfolioEntryPage: {
@@ -11540,6 +11630,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PortfolioEntry"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_batch_entries_api_v1_portfolio_accounts__account_id__entries_batch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortfolioBatchCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioBatchResult"];
                 };
             };
             /** @description Unauthorized */

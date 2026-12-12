@@ -14,7 +14,7 @@ import * as api from '../src/modules/portfolio/api'
 import { ApiError } from '../src/shared/api/client'
 import type { PortfolioAccount, PortfolioEntry, PortfolioSummary } from '../src/modules/portfolio/types'
 import type { SecurityDTO } from '../src/modules/securities'
-vi.mock('../src/modules/portfolio/api', () => ({ getAccounts: vi.fn(), createAccount: vi.fn(), updateAccount: vi.fn(), getSummary: vi.fn(), getLedger: vi.fn(), getValuation: vi.fn(), createEntry: vi.fn(), reverseEntry: vi.fn(), previewCsvImport: vi.fn(), commitCsvImport: vi.fn(), createOpening: vi.fn() }))
+vi.mock('../src/modules/portfolio/api', () => ({ getAccounts: vi.fn(), createAccount: vi.fn(), updateAccount: vi.fn(), getSummary: vi.fn(), getLedger: vi.fn(), getValuation: vi.fn(), createEntry: vi.fn(), reverseEntry: vi.fn(), previewCsvImport: vi.fn(), commitCsvImport: vi.fn(), createOpening: vi.fn(), createBatchEntries: vi.fn() }))
 const account: PortfolioAccount = { id: 'a', name: '测试人民币', currency: 'CNY', is_active: true, created_at: '', updated_at: '' }
 const second: PortfolioAccount = { ...account, id: 'b', name: '另一账户' }
 const security: SecurityDTO = { id: 'security', symbol: 'sh600000', name: '合成证券', currency: 'CNY', market: 'CN', exchange: 'SSE', security_type: 'STOCK', status: 'ACTIVE', source: 'TENCENT_LOOKUP', asset_class: 'EQUITY', venue_symbol: null, underlying_symbol: null, settle_asset: null, created_at: '', updated_at: '' }
