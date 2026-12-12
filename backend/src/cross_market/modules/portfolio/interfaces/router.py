@@ -2,7 +2,17 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Response
 
-from cross_market.modules.portfolio.application import accounts, csv_import, ledger, summary
+from cross_market.modules.portfolio.application import (
+    accounts,
+    csv_import,
+    ledger,
+    opening,
+    summary,
+)
+from cross_market.modules.portfolio.application.opening_schemas import (
+    PortfolioOpeningCreate,
+    PortfolioOpeningResult,
+)
 from cross_market.modules.portfolio.application.schemas import (
     PortfolioAccount,
     PortfolioAccountCreate,
@@ -87,6 +97,17 @@ async def commit_csv_import(
     account_id: EntityId, body: PortfolioCsvImportRequest, session: Session
 ):
     return await csv_import.commit_import(session, account_id, body.batch_id, body.csv_text)
+
+
+@router.post(
+    "/accounts/{account_id}/opening",
+    response_model=PortfolioOpeningResult,
+    status_code=201,
+)
+async def create_opening(
+    account_id: EntityId, body: PortfolioOpeningCreate, session: Session
+):
+    return await opening.create_opening(session, account_id, body)
 
 
 @router.post(

@@ -1,0 +1,82 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import OpeningPanel from '../src/modules/portfolio/components/OpeningPanel.vue'
+import { openingPayload, openingPreview, newOpeningRow } from '../src/modules/portfolio/composables/openingDraft'
+import * as api from '../src/modules/portfolio/api'
+import type { SecurityDTO } from '../src/modules/securities'
+import type { PortfolioAccount, PortfolioOpeningResult } from '../src/modules/portfolio/types'
+
+vi.mock('../src/modules/portfolio/api', () => ({ createOpening: vi.fn() }))
+
+const account: PortfolioAccount = { id: 'a', name: '测试人民币', currency: 'CNY', is_active: true, created_at: '', updated_at: '' }
+const maotai: SecurityDTO = { id: 's1', symbol: 'CN:600519', name: '贵州茅台', currency: 'CNY', market: 'CN', exchange: 'SSE', security_type: 'STOCK', status: 'ACTIVE', source: 'MANUAL', asset_class: 'EQUITY', venue_symbol: null, underlying_symbol: null, settle_asset: null, created_at: '', updated_at: '' }
+const pingan: SecurityDTO = { ...maotai, id: 's2', symbol: 'CN:601318', name: '中国平安' }
+const apple: SecurityDTO = { ...maotai, id: 's3', symbol: 'US:AAPL', name: '苹果', currency: 'USD', market: 'US', exchange: 'NASDAQ' }
+const searchStub = { data: () => ({ a: maotai, b: pingan, c: apple }), template: '<div><button data-testid="pick-a" @click="$emit(\'select\', a)" /><button data-testid="pick-b" @click="$emit(\'select\', b)" /><button data-testid="pick-c" @click="$emit(\'select\', c)" /></div>' }
+const result: PortfolioOpeningResult = {
+  account_id: 'a', currency: 'CNY', replayed: false, occurred_at: '2026-01-01T10:00:00Z', position_count: 1,
+  cost_total: '1000.00000000', fee_total: '5.00000000', cash: '10.00000000', deposit_total: '1015.00000000',
+  deposit: { id: 'e1', account_id: 'a', sequence: 1, request_id: 'r', kind: 'DEPOSIT', occurred_at: '2026-01-01T10:00:00Z', security_id: null, symbol: null, security_name: null, currency: 'CNY', quantity: '0', price: '0', amount: '1015', fee: '0', tax: '0', gross_amount: '1015', cash_delta: '1015', status: 'ACTIVE', reversal_of_id: null, reversed_by_id: null, note: '', created_at: '' },
+  positions: [{ security_id: 's1', symbol: 'CN:600519', security_name: '贵州茅台', entry_id: 'e2', quantity: '100.00000000', price: '10.00000000', fee: '5.00000000', tax: '0.00000000', cost: '1005.00000000' }],
+}
+
+function setup() {
+  return mount(OpeningPanel, { props: { account, busy: false }, global: { stubs: { SecuritySearch: searchStub } } })
+}
+
+beforeEach(() => vi.resetAllMocks())
+
+describe('期初建仓', () => {
+  it('添加标的、按成本价加费用加现金反推入金金额并提交', async () => {
+    vi.mocked(api.createOpening).mockResolvedValue(result)
+    const wrapper = setup()
+    await wrapper.get('[data-testid="pick-a"]').trigger('click')
+    await wrapper.get('[aria-label="数量1"]').setValue('100')
+    await wrapper.get('[aria-label="成本价1"]').setValue('10')
+    await wrapper.get('[aria-label="手续费1"]').setValue('5')
+    await wrapper.get('[aria-label="期初现金"]').setValue('10')
+    expect(wrapper.text()).toContain('1,015')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    const body = vi.mocked(api.createOpening).mock.calls[0]!
+    expect(body[0]).toBe('a')
+    expect(body[1].cash).toBe('10')
+    expect(body[1].positions).toEqual([{ security_id: 's1', quantity: '100', price: '10', fee: '5', tax: '0' }])
+    expect(body[1].occurred_at).toMatch(/Z$/)
+    expect(wrapper.get('[data-testid="opening-result"]').text()).toContain('1,015')
+    expect(wrapper.findAll('[data-testid="opening-row-0"]')).toHaveLength(0)
+    expect(wrapper.emitted('changed')).toHaveLength(1)
+  })
+
+  it('沪深非整数股与币种不一致都在本地拦下，不发请求', async () => {
+    const wrapper = setup()
+    await wrapper.get('[data-testid="pick-a"]').trigger('click')
+    await wrapper.get('[aria-label="数量1"]').setValue('100.5')
+    await wrapper.get('[aria-label="成本价1"]').setValue('10')
+    expect(wrapper.text()).toContain('沪深京和港股数量须为整数股/份')
+    await wrapper.get('[aria-label="数量1"]').setValue('100')
+    await wrapper.get('[data-testid="pick-c"]').trigger('click')
+    expect(wrapper.text()).toContain('证券币种为USD，与账户币种CNY不一致')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.createOpening).not.toHaveBeenCalled()
+  })
+
+  it('同一标的重复加入直接提示，不产生两行', async () => {
+    const wrapper = setup()
+    await wrapper.get('[data-testid="pick-a"]').trigger('click')
+    await wrapper.get('[data-testid="pick-a"]').trigger('click')
+    expect(wrapper.text()).toContain('已在清单中')
+    expect(wrapper.findAll('[data-testid^="opening-row-"]')).toHaveLength(1)
+  })
+
+  it('载荷构造按行报错且拒绝重复标的与空清单', () => {
+    const row = newOpeningRow(maotai)
+    expect(() => openingPayload([], '0', '2026-01-01T10:00', '', account, 'r')).toThrow('请至少添加一行持仓')
+    expect(() => openingPayload([row], '0', '2026-01-01T10:00', '', account, 'r')).toThrow('第1行：数量须为')
+    const filled = { ...row, quantity: '100', price: '10' }
+    expect(() => openingPayload([filled, { ...filled, key: 'x' }], '0', '2026-01-01T10:00', '', account, 'r')).toThrow('已在清单中')
+    expect(openingPayload([filled], '2.5', '2026-01-01T10:00', '', account, 'r').cash).toBe('2.5')
+    expect(openingPreview([filled], '2.5')).toMatchObject({ cost: '1000.00000000', total: '1002.50000000' })
+  })
+})

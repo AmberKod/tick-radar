@@ -11,9 +11,9 @@ export function beijingDate(value: string) {
 }
 export const newDraft = () => ({ kind: 'DEPOSIT' as EntryKind, occurred_at: beijingNow(), quantity: '', price: '', amount: '', fee: '0', tax: '0', split_new_shares: '', split_old_shares: '', note: '' })
 export type EntryDraft = ReturnType<typeof newDraft>
-const decimal = /^(?:0|[1-9]\d{0,15})(?:\.\d{1,8})?$/
+export const decimal = /^(?:0|[1-9]\d{0,15})(?:\.\d{1,8})?$/
 const splitShares = /^[1-9]\d{0,8}$/
-const units = (value: string) => { const [whole = '0', fraction = ''] = value.split('.'); return BigInt(whole) * 100000000n + BigInt(fraction.padEnd(8, '0')) }
+export const units = (value: string) => { const [whole = '0', fraction = ''] = value.split('.'); return BigInt(whole) * 100000000n + BigInt(fraction.padEnd(8, '0')) }
 export function entryPayload(draft: EntryDraft, security: SecurityDTO | null, account: PortfolioAccount, requestId: string): PortfolioEntryCreate {
   if (!account.is_active) throw new Error('账户已停用，请先启用账户。')
   const trade = draft.kind === 'BUY' || draft.kind === 'SELL'

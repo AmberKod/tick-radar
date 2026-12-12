@@ -5415,6 +5415,104 @@
         }
       }
     },
+    "/api/v1/portfolio/accounts/{account_id}/opening": {
+      "post": {
+        "tags": [
+          "portfolio"
+        ],
+        "summary": "Create Opening",
+        "operationId": "create_opening_api_v1_portfolio_accounts__account_id__opening_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortfolioOpeningCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioOpeningResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/portfolio/accounts/{account_id}/entries/{entry_id}/reverse": {
       "post": {
         "tags": [
@@ -18229,6 +18327,109 @@
         ],
         "title": "ObservationSnapshot"
       },
+      "OpeningPosition": {
+        "properties": {
+          "security_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Security Id"
+          },
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "price": {
+            "type": "string",
+            "title": "Price"
+          },
+          "fee": {
+            "type": "string",
+            "title": "Fee",
+            "default": "0.00000000"
+          },
+          "tax": {
+            "type": "string",
+            "title": "Tax",
+            "default": "0.00000000"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "security_id",
+          "quantity",
+          "price"
+        ],
+        "title": "OpeningPosition"
+      },
+      "OpeningPositionResult": {
+        "properties": {
+          "security_id": {
+            "type": "string",
+            "title": "Security Id"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          },
+          "security_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security Name"
+          },
+          "entry_id": {
+            "type": "string",
+            "title": "Entry Id"
+          },
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "price": {
+            "type": "string",
+            "title": "Price"
+          },
+          "fee": {
+            "type": "string",
+            "title": "Fee"
+          },
+          "tax": {
+            "type": "string",
+            "title": "Tax"
+          },
+          "cost": {
+            "type": "string",
+            "title": "Cost"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "security_id",
+          "symbol",
+          "security_name",
+          "entry_id",
+          "quantity",
+          "price",
+          "fee",
+          "tax",
+          "cost"
+        ],
+        "title": "OpeningPositionResult"
+      },
       "PortfolioAccount": {
         "properties": {
           "id": {
@@ -20734,6 +20935,115 @@
         ],
         "title": "PortfolioObservationSaveRequest",
         "description": "跑一次组合回测并落库；`request_id` 用于幂等，重复提交返回已有记录。"
+      },
+      "PortfolioOpeningCreate": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At"
+          },
+          "cash": {
+            "type": "string",
+            "title": "Cash",
+            "default": "0.00000000"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Note",
+            "default": ""
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/OpeningPosition"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Positions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "request_id",
+          "occurred_at",
+          "positions"
+        ],
+        "title": "PortfolioOpeningCreate"
+      },
+      "PortfolioOpeningResult": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "replayed": {
+            "type": "boolean",
+            "title": "Replayed"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At"
+          },
+          "position_count": {
+            "type": "integer",
+            "title": "Position Count"
+          },
+          "cost_total": {
+            "type": "string",
+            "title": "Cost Total"
+          },
+          "fee_total": {
+            "type": "string",
+            "title": "Fee Total"
+          },
+          "cash": {
+            "type": "string",
+            "title": "Cash"
+          },
+          "deposit_total": {
+            "type": "string",
+            "title": "Deposit Total"
+          },
+          "deposit": {
+            "$ref": "#/components/schemas/PortfolioEntry"
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/OpeningPositionResult"
+            },
+            "type": "array",
+            "title": "Positions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "account_id",
+          "currency",
+          "replayed",
+          "occurred_at",
+          "position_count",
+          "cost_total",
+          "fee_total",
+          "cash",
+          "deposit_total",
+          "deposit",
+          "positions"
+        ],
+        "title": "PortfolioOpeningResult"
       },
       "PortfolioPosition": {
         "properties": {

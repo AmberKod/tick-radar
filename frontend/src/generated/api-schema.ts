@@ -856,6 +856,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/portfolio/accounts/{account_id}/opening": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Opening */
+        post: operations["create_opening_api_v1_portfolio_accounts__account_id__opening_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/portfolio/accounts/{account_id}/entries/{entry_id}/reverse": {
         parameters: {
             query?: never;
@@ -4517,6 +4534,49 @@ export interface components {
             /** Warnings */
             warnings?: string[];
         };
+        /** OpeningPosition */
+        OpeningPosition: {
+            /**
+             * Security Id
+             * Format: uuid
+             */
+            security_id: string;
+            /** Quantity */
+            quantity: string;
+            /** Price */
+            price: string;
+            /**
+             * Fee
+             * @default 0.00000000
+             */
+            fee: string;
+            /**
+             * Tax
+             * @default 0.00000000
+             */
+            tax: string;
+        };
+        /** OpeningPositionResult */
+        OpeningPositionResult: {
+            /** Security Id */
+            security_id: string;
+            /** Symbol */
+            symbol: string | null;
+            /** Security Name */
+            security_name: string | null;
+            /** Entry Id */
+            entry_id: string;
+            /** Quantity */
+            quantity: string;
+            /** Price */
+            price: string;
+            /** Fee */
+            fee: string;
+            /** Tax */
+            tax: string;
+            /** Cost */
+            cost: string;
+        };
         /** PortfolioAccount */
         PortfolioAccount: {
             /** Id */
@@ -5568,6 +5628,58 @@ export interface components {
              * @default
              */
             note: string;
+        };
+        /** PortfolioOpeningCreate */
+        PortfolioOpeningCreate: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /**
+             * Cash
+             * @default 0.00000000
+             */
+            cash: string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Positions */
+            positions: components["schemas"]["OpeningPosition"][];
+        };
+        /** PortfolioOpeningResult */
+        PortfolioOpeningResult: {
+            /** Account Id */
+            account_id: string;
+            /** Currency */
+            currency: string;
+            /** Replayed */
+            replayed: boolean;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Position Count */
+            position_count: number;
+            /** Cost Total */
+            cost_total: string;
+            /** Fee Total */
+            fee_total: string;
+            /** Cash */
+            cash: string;
+            /** Deposit Total */
+            deposit_total: string;
+            deposit: components["schemas"]["PortfolioEntry"];
+            /** Positions */
+            positions: components["schemas"]["OpeningPositionResult"][];
         };
         /** PortfolioPosition */
         PortfolioPosition: {
@@ -11570,6 +11682,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PortfolioCsvImportResult"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_opening_api_v1_portfolio_accounts__account_id__opening_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortfolioOpeningCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioOpeningResult"];
                 };
             };
             /** @description Unauthorized */

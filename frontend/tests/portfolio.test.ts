@@ -14,7 +14,7 @@ import * as api from '../src/modules/portfolio/api'
 import { ApiError } from '../src/shared/api/client'
 import type { PortfolioAccount, PortfolioEntry, PortfolioSummary } from '../src/modules/portfolio/types'
 import type { SecurityDTO } from '../src/modules/securities'
-vi.mock('../src/modules/portfolio/api', () => ({ getAccounts: vi.fn(), createAccount: vi.fn(), updateAccount: vi.fn(), getSummary: vi.fn(), getLedger: vi.fn(), getValuation: vi.fn(), createEntry: vi.fn(), reverseEntry: vi.fn(), previewCsvImport: vi.fn(), commitCsvImport: vi.fn() }))
+vi.mock('../src/modules/portfolio/api', () => ({ getAccounts: vi.fn(), createAccount: vi.fn(), updateAccount: vi.fn(), getSummary: vi.fn(), getLedger: vi.fn(), getValuation: vi.fn(), createEntry: vi.fn(), reverseEntry: vi.fn(), previewCsvImport: vi.fn(), commitCsvImport: vi.fn(), createOpening: vi.fn() }))
 const account: PortfolioAccount = { id: 'a', name: '测试人民币', currency: 'CNY', is_active: true, created_at: '', updated_at: '' }
 const second: PortfolioAccount = { ...account, id: 'b', name: '另一账户' }
 const security: SecurityDTO = { id: 'security', symbol: 'sh600000', name: '合成证券', currency: 'CNY', market: 'CN', exchange: 'SSE', security_type: 'STOCK', status: 'ACTIVE', source: 'TENCENT_LOOKUP', asset_class: 'EQUITY', venue_symbol: null, underlying_symbol: null, settle_asset: null, created_at: '', updated_at: '' }
@@ -70,6 +70,15 @@ describe('资产组合账本', () => {
     expect(confirm).toHaveBeenCalledOnce()
     expect(api.commitCsvImport).toHaveBeenCalledWith('a', { batch_id: 'batch-1', csv_text: 'occurred_at,kind\\n' })
     expect(wrapper.text()).toContain('已导入 1 条流水')
+    wrapper.unmount()
+  })
+  it('期初建仓标签页只在选中账户后出现建仓面板', async () => {
+    const wrapper = mount(PortfolioPage, { global: { stubs: { SecuritySearch: true } } }); await flushPromises()
+    await wrapper.findAll('[role="tab"]').find(item => item.text() === '期初建仓')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="opening-panel"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('入金金额')
+    expect(wrapper.text()).toContain('只能作为账户的第一笔事实')
     wrapper.unmount()
   })
   it('拆并股payload验证比例边界、证券与来源备注，并清零所有现金和成交字段', () => {
