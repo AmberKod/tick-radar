@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { errorMessage } from '../../../shared/api/client'
-import { backfillSnapshot, getPortfolioReturns } from '../api/snapshots'
+import { backfillSnapshot, getBackfillCandidates, getPortfolioReturns } from '../api/snapshots'
 import { useSnapshots, snapshotStatusLabel } from '../composables/useSnapshots'
 import { beijingTime, decimalLabel } from '../composables/format'
 import type { ConsolidatedCurrency } from '../types/consolidated'
@@ -10,6 +10,13 @@ const state = useSnapshots()
 const { baseCurrency, list, detail, loading, detailBusy, saving, uncertain, busy, error, detailError, createError, note, confirmation, referenceDate, archiveBusy, archiveError, archiveResult, cooldown } = state
 const backfillDate = ref(''), backfillNote = ref(''), backfillBusy = ref(false), backfillError = ref('')
 const backfillResult = ref<import('../types/snapshots').ObservationSnapshot | null>(null)
+const candidates = ref<import('../types/snapshots').BackfillCandidate[]>([])
+// 补录只能追加在最新快照之后，所以快捷日期从早到晚排，点完一天后更晚的仍可点。
+const orderedCandidates = computed(() => [...candidates.value].reverse())
+async function loadCandidates() {
+  try { candidates.value = (await getBackfillCandidates(baseCurrency.value, 5)).items }
+  catch { candidates.value = [] }
+}
 async function submitBackfill() {
   backfillError.value = ''
   backfillBusy.value = true
@@ -23,6 +30,7 @@ async function submitBackfill() {
     })
     await state.load()
     await loadReturns()
+    await loadCandidates()
   } catch (cause) { backfillError.value = errorMessage(cause) } finally { backfillBusy.value = false; emit('busy', false) }
 }
 const returnsData = ref<import('../types/snapshots').PortfolioReturns | null>(null)
@@ -56,8 +64,8 @@ const returnStatus = (status: string) => ({ AVAILABLE: '可计算', PARTIAL_COVE
 const signed = (value: string | null | undefined) => value == null ? '未覆盖' : `${value.startsWith('-') || /^0(?:\.0+)?$/.test(value) ? '' : '+'}${decimalLabel(value)}`
 const flowBasis = (value: string) => ({ IDENTITY: '同币种恒等', DAILY_REFERENCE: '历史日参考', MISSING: '缺少历史参考' }[value] || value)
 watch(busy, value => emit('busy', value), { immediate: true, flush: 'sync' })
-onMounted(() => { void state.load(); void loadReturns() })
-watch(baseCurrency, () => { void loadReturns() })
+onMounted(() => { void state.load(); void loadReturns(); void loadCandidates() })
+watch(baseCurrency, () => { void loadReturns(); void loadCandidates() })
 onBeforeUnmount(() => returnsController?.abort())
 </script>
 <template>
@@ -74,6 +82,10 @@ onBeforeUnmount(() => returnsController?.abort())
     <p v-if="createError" role="alert" class="portfolio-error">{{ createError }}</p>
     <form class="portfolio-form" data-testid="backfill-form" @submit.prevent="submitBackfill">
       <p class="muted">按某个已收市交易日的收盘价补录一条快照：用当日账本重放加当日不复权收盘估值，让净值序列在建仓当天就能起步。只能追加在该币种最新快照之后；不做历史汇率换算，跨币种账户会被拒绝。</p>
+      <p v-if="orderedCandidates.length" class="muted">
+        最近已收市交易日：
+        <button v-for="item in orderedCandidates" :key="item.trade_date" type="button" :data-testid="`candidate-${item.trade_date}`" :disabled="busy || backfillBusy || item.already_covered" @click="backfillDate = item.trade_date">{{ item.trade_date }}{{ item.already_covered ? '（已被最新快照覆盖）' : '' }}</button>
+      </p>
       <label>补录交易日<input v-model="backfillDate" aria-label="补录交易日" type="date" :disabled="busy || backfillBusy" required /></label>
       <label>补录备注（最多300字）<textarea v-model="backfillNote" aria-label="补录备注" maxlength="300" :disabled="busy || backfillBusy" /></label>
       <button :disabled="busy || backfillBusy || !backfillDate" type="submit">{{ backfillBusy ? '正在补录…' : '按历史收盘价补录快照' }}</button>

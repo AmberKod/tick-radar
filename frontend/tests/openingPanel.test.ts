@@ -4,11 +4,13 @@ import OpeningPanel from '../src/modules/portfolio/components/OpeningPanel.vue'
 import { openingPayload, openingPreview, newOpeningRow } from '../src/modules/portfolio/composables/openingDraft'
 import * as api from '../src/modules/portfolio/api'
 import * as snapshotsApi from '../src/modules/portfolio/api/snapshots'
+import * as marketApi from '../src/modules/market/api'
 import type { SecurityDTO } from '../src/modules/securities'
 import type { PortfolioAccount, PortfolioOpeningResult } from '../src/modules/portfolio/types'
 
 vi.mock('../src/modules/portfolio/api', () => ({ createOpening: vi.fn() }))
 vi.mock('../src/modules/portfolio/api/snapshots', () => ({ backfillSnapshot: vi.fn(), getBackfillCandidates: vi.fn() }))
+vi.mock('../src/modules/market/api', () => ({ getSparklines: vi.fn() }))
 
 const account: PortfolioAccount = { id: 'a', name: '测试人民币', currency: 'CNY', is_active: true, created_at: '', updated_at: '' }
 const maotai: SecurityDTO = { id: 's1', symbol: 'CN:600519', name: '贵州茅台', currency: 'CNY', market: 'CN', exchange: 'SSE', security_type: 'STOCK', status: 'ACTIVE', source: 'MANUAL', asset_class: 'EQUITY', venue_symbol: null, underlying_symbol: null, settle_asset: null, created_at: '', updated_at: '' }
@@ -34,6 +36,12 @@ beforeEach(() => {
     items: [
       { trade_date: '2026-01-06', close_at: '2026-01-06T07:00:00Z', already_covered: false },
       { trade_date: '2026-01-05', close_at: '2026-01-05T07:00:00Z', already_covered: true },
+    ],
+  } as never)
+  vi.mocked(marketApi.getSparklines).mockResolvedValue({
+    items: [
+      { symbol: 'CN:600519', market: 'CN', currency: 'CNY', source: 'tencent_history_public', points: [{ date: '2026-12-11', close: '1542' }], point_count: 1, first_close: '1542', last_close: '1542', period_change_percent: '0', cached: false, error: null },
+      { symbol: 'CN:601318', market: 'CN', currency: 'CNY', source: 'tencent_history_public', points: [{ date: '2026-12-11', close: '52.3' }], point_count: 1, first_close: '52.3', last_close: '52.3', period_change_percent: '0', cached: false, error: null },
     ],
   } as never)
 })
@@ -117,6 +125,39 @@ describe('期初建仓', () => {
     const shown = wrapper.get('[data-testid="opening-backfill-result"]').text()
     expect(shown).toContain('11,200')
     expect(shown).toContain('1,648')
+    wrapper.unmount()
+  })
+
+  it('按最近收盘价一键填入成本价，并标注来源日期', async () => {
+    const wrapper = setup()
+    await wrapper.get('[data-testid="pick-a"]').trigger('click')
+    await wrapper.get('[data-testid="pick-b"]').trigger('click')
+    await wrapper.get('[data-testid="prefill-prices"]').trigger('click')
+    await flushPromises()
+    expect(marketApi.getSparklines).toHaveBeenCalledWith(['CN:600519', 'CN:601318'], 5)
+    expect((wrapper.get('[aria-label="成本价1"]').element as HTMLInputElement).value).toBe('1542')
+    expect((wrapper.get('[aria-label="成本价2"]').element as HTMLInputElement).value).toBe('52.3')
+    expect(wrapper.text()).toContain('按 2026-12-11 收盘 1542 填入')
+    await wrapper.get('[aria-label="数量1"]').setValue('100')
+    await wrapper.get('[aria-label="数量2"]').setValue('100')
+    expect(wrapper.text()).toContain('159,430')
+    await wrapper.get('[aria-label="成本价1"]').setValue('1500')
+    expect(wrapper.text()).not.toContain('按 2026-12-11 收盘 1542 填入')
+    wrapper.unmount()
+  })
+
+  it('取不到收盘价的标的提示手动填写，其余照常填入', async () => {
+    vi.mocked(marketApi.getSparklines).mockResolvedValue({
+      items: [
+        { symbol: 'CN:600519', market: 'CN', currency: 'CNY', source: 'tencent_history_public', points: [], point_count: 0, first_close: null, last_close: null, period_change_percent: null, cached: false, error: { code: 'UPSTREAM', message: '无数据' } },
+      ],
+    } as never)
+    const wrapper = setup()
+    await wrapper.get('[data-testid="pick-a"]').trigger('click')
+    await wrapper.get('[data-testid="prefill-prices"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('CN:600519 取不到最近收盘价')
+    expect((wrapper.get('[aria-label="成本价1"]').element as HTMLInputElement).value).toBe('')
     wrapper.unmount()
   })
 })

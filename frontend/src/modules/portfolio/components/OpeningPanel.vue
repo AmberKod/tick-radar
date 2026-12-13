@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { errorMessage } from '../../../shared/api/client'
+import { getSparklines } from '../../market/api'
 import { SecuritySearch, type SecurityDTO } from '../../securities'
 import { createOpening } from '../api'
 import { backfillSnapshot, getBackfillCandidates } from '../api/snapshots'
@@ -23,6 +24,10 @@ const backfillResult = ref<{ trade_date: string; net_asset_value: string | null;
 const orderedCandidates = computed(() => [...candidates.value].reverse())
 const currency = computed(() => props.account.currency as ConsolidatedCurrency)
 let requestId = crypto.randomUUID()
+// 成本价不知道时按最近收盘价填入：等于从今天开始跟踪，不还原历史盈亏。
+const prefillBusy = ref(false), prefillError = ref('')
+const prefillNote = ref<Record<string, string>>({})
+const SPARKLINE_LIMIT = 20
 const preview = computed(() => openingPreview(rows.value, cash.value))
 const problems = computed(() => rows.value.map(row => openingRowError(row, props.account)))
 const problemList = computed(() => problems.value.map((problem, index) => ({ problem, index })).filter(item => item.problem))
@@ -33,6 +38,32 @@ function add(security: SecurityDTO) {
   rows.value = [...rows.value, newOpeningRow(security)]
 }
 function remove(key: string) { rows.value = rows.value.filter(row => row.key !== key) }
+async function prefillPrices() {
+  prefillError.value = ''
+  const targets = rows.value.filter(row => row.security !== null)
+  if (!targets.length) { prefillError.value = '请先添加标的，再按最近收盘价填入成本价。'; return }
+  prefillBusy.value = true
+  emit('busy', true)
+  try {
+    const notes: Record<string, string> = {}
+    const missing: string[] = []
+    // 走势接口单次最多 20 个标的，超出按批取。
+    for (let start = 0; start < targets.length; start += SPARKLINE_LIMIT) {
+      const chunk = targets.slice(start, start + SPARKLINE_LIMIT)
+      const response = await getSparklines(chunk.map(row => (row.security as SecurityDTO).symbol), 5)
+      for (const item of response.items) {
+        const row = chunk.find(candidate => candidate.security?.symbol === item.symbol)
+        if (!row) continue
+        if (item.error || !item.last_close) { missing.push(item.symbol); continue }
+        row.price = item.last_close
+        const day = item.points?.at(-1)?.date
+        notes[row.key] = day ? `按 ${day} 收盘 ${item.last_close} 填入` : `按最近收盘 ${item.last_close} 填入`
+      }
+    }
+    prefillNote.value = { ...prefillNote.value, ...notes }
+    if (missing.length) prefillError.value = `${missing.join('、')} 取不到最近收盘价，请手动填写成本价。`
+  } catch (cause) { prefillError.value = errorMessage(cause) } finally { prefillBusy.value = false; emit('busy', false) }
+}
 async function save() {
   error.value = ''
   saving.value = true
@@ -78,7 +109,13 @@ async function backfill(candidate: BackfillCandidate) {
     <h2>期初建仓</h2>
     <p class="muted">把券商里已持有的标的按股数和成本价一次搬进账本：系统自动反推入金金额（成本 + 费用 + 期初现金），不必补全历史流水。只能作为账户的第一笔事实；已有流水的账户请改用逐笔录入或导入 CSV。</p>
     <p v-if="!account.is_active" role="status">账户已停用，启用后才能建仓。</p>
-    <div class="portfolio-security-picker"><p>添加标的（只列已登记的股票类证券）</p><SecuritySearch :disabled="disabled" @select="add" /></div>
+    <div class="portfolio-security-picker">
+      <p>添加标的（只列已登记的股票类证券）</p>
+      <SecuritySearch :disabled="disabled" @select="add" />
+      <p><button type="button" data-testid="prefill-prices" :disabled="disabled || prefillBusy || !rows.length" @click="prefillPrices">{{ prefillBusy ? '正在取最近收盘…' : '全部按最近收盘价填入成本价' }}</button></p>
+      <p class="muted">不知道历史成本时用最近收盘价当基准：盈亏从今天起算，不还原过去的涨跌；已知成本请手动填写。</p>
+      <p v-if="prefillError" role="alert" class="portfolio-error">{{ prefillError }}</p>
+    </div>
     <form class="portfolio-form" @submit.prevent="save">
       <fieldset :disabled="disabled">
         <div class="portfolio-fields">
@@ -92,7 +129,7 @@ async function backfill(candidate: BackfillCandidate) {
               <tr v-for="(row, index) in rows" :key="row.key" :data-testid="`opening-row-${index}`">
                 <td>{{ row.security?.symbol }} {{ row.security?.name }}<small>{{ row.security?.currency }} · {{ row.security?.market }}</small></td>
                 <td><input v-model="row.quantity" :aria-label="`数量${index + 1}`" inputmode="decimal" /></td>
-                <td><input v-model="row.price" :aria-label="`成本价${index + 1}`" inputmode="decimal" /></td>
+                <td><input v-model="row.price" :aria-label="`成本价${index + 1}`" inputmode="decimal" @input="delete prefillNote[row.key]" /><small v-if="prefillNote[row.key]">{{ prefillNote[row.key] }}</small></td>
                 <td><input v-model="row.fee" :aria-label="`手续费${index + 1}`" inputmode="decimal" /></td>
                 <td><input v-model="row.tax" :aria-label="`税费${index + 1}`" inputmode="decimal" /></td>
                 <td>{{ problems[index] ? '—' : decimalLabel(openingPreview([row], '0').total) }}</td>
