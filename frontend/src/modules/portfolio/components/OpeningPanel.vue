@@ -3,15 +3,25 @@ import { computed, ref } from 'vue'
 import { errorMessage } from '../../../shared/api/client'
 import { SecuritySearch, type SecurityDTO } from '../../securities'
 import { createOpening } from '../api'
+import { backfillSnapshot, getBackfillCandidates } from '../api/snapshots'
 import { beijingNow } from '../composables/entryDraft'
 import { decimalLabel } from '../composables/format'
 import { newOpeningRow, openingPayload, openingPreview, openingRowError, type OpeningRow } from '../composables/openingDraft'
 import type { PortfolioAccount, PortfolioOpeningResult } from '../types'
+import type { BackfillCandidate } from '../types/snapshots'
+import type { ConsolidatedCurrency } from '../types/consolidated'
 
 const props = defineProps<{ account: PortfolioAccount; busy: boolean }>()
 const emit = defineEmits<{ (event: 'changed'): void; (event: 'busy', value: boolean): void }>()
 const occurredAt = ref(beijingNow()), cash = ref('0'), note = ref(''), rows = ref<OpeningRow[]>([])
 const error = ref(''), saving = ref(false), result = ref<PortfolioOpeningResult | null>(null)
+// 建仓成功后引导「补录昨日快照」：否则要等下一次日终任务才有净值与 TWR。
+const candidates = ref<BackfillCandidate[]>([]), candidatesError = ref('')
+const backfilling = ref(''), backfillError = ref('')
+const backfillResult = ref<{ trade_date: string; net_asset_value: string | null; pnl: string | null } | null>(null)
+// 补录只能追加在最新快照之后，所以必须从早到晚点：反序展示，点完一天后更晚的仍然可点。
+const orderedCandidates = computed(() => [...candidates.value].reverse())
+const currency = computed(() => props.account.currency as ConsolidatedCurrency)
 let requestId = crypto.randomUUID()
 const preview = computed(() => openingPreview(rows.value, cash.value))
 const problems = computed(() => rows.value.map(row => openingRowError(row, props.account)))
@@ -33,7 +43,34 @@ async function save() {
     requestId = crypto.randomUUID()
     rows.value = []
     emit('changed')
+    await loadCandidates()
   } catch (cause) { error.value = errorMessage(cause) } finally { saving.value = false; emit('busy', false) }
+}
+async function loadCandidates() {
+  candidatesError.value = ''
+  try {
+    candidates.value = (await getBackfillCandidates(currency.value, 3)).items
+  } catch (cause) { candidatesError.value = errorMessage(cause) }
+}
+async function backfill(candidate: BackfillCandidate) {
+  backfillError.value = ''
+  backfilling.value = candidate.trade_date
+  emit('busy', true)
+  try {
+    const snapshot = await backfillSnapshot({
+      request_id: crypto.randomUUID(),
+      base_currency: currency.value,
+      trade_date: candidate.trade_date,
+      note: `建仓后补录 ${candidate.trade_date}`,
+    })
+    backfillResult.value = {
+      trade_date: candidate.trade_date,
+      net_asset_value: snapshot.valuation.net_asset_value,
+      pnl: snapshot.comparison.status === 'COMPARABLE' ? (snapshot.comparison.interval_pnl ?? null) : null,
+    }
+    await loadCandidates()
+    emit('changed')
+  } catch (cause) { backfillError.value = errorMessage(cause) } finally { backfilling.value = ''; emit('busy', false) }
 }
 </script>
 <template>
@@ -81,6 +118,21 @@ async function save() {
       <p>入金 {{ decimalLabel(result.deposit_total) }} {{ result.currency }}（成本 {{ decimalLabel(result.cost_total) }} + 费用 {{ decimalLabel(result.fee_total) }} + 期初现金 {{ decimalLabel(result.cash) }}）{{ result.replayed ? '；该请求此前已建仓，本次为原样重放' : '' }}</p>
       <ul><li v-for="item in result.positions" :key="item.entry_id">{{ item.symbol }} {{ item.security_name }}：{{ decimalLabel(item.quantity) }} × {{ decimalLabel(item.price) }} = {{ decimalLabel(item.cost) }}</li></ul>
       <p class="muted">建仓不生成日终快照；下一次日终快照任务跑完后才有净值与 TWR 可算。</p>
+      <div data-testid="opening-backfill">
+        <h3>立刻补一条收盘快照（可选）</h3>
+        <p class="muted">用已收市交易日的收盘价，按当日账本重放估值，不必等次日日终任务。补录只能追加在最新快照之后，所以请<strong>从早到晚</strong>依次点：补满两个交易日，区间收益与 TWR 就能算出来。跨币种账户会被拒绝（需要历史汇率）。</p>
+        <p v-if="candidatesError" role="alert" class="portfolio-error">{{ candidatesError }}</p>
+        <p v-else-if="!candidates.length" class="muted">暂无可补录的已收市交易日（交易日历或行情源暂不可用）。</p>
+        <p v-for="item in orderedCandidates" :key="item.trade_date">
+          <button type="button" :data-testid="`backfill-${item.trade_date}`" :disabled="item.already_covered || backfilling !== '' || busy" @click="backfill(item)">
+            {{ item.already_covered ? `已有 ${item.trade_date} 收盘后的快照` : backfilling === item.trade_date ? '正在补录…' : `补录 ${item.trade_date} 收盘快照` }}
+          </button>
+        </p>
+        <p v-if="backfillError" role="alert" class="portfolio-error">{{ backfillError }}</p>
+        <p v-if="backfillResult" data-testid="opening-backfill-result">
+          已补录 {{ backfillResult.trade_date }} 收盘快照：净资产 {{ decimalLabel(backfillResult.net_asset_value) }} {{ account.currency }}{{ backfillResult.pnl ? `，与前一快照差额 ${decimalLabel(backfillResult.pnl)}` : '（该币种首条快照）' }}。
+        </p>
+      </div>
     </div>
   </section>
 </template>

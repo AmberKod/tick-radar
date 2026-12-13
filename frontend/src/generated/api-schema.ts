@@ -1027,6 +1027,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/portfolio/snapshots/backfill/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Backfill Candidates */
+        get: operations["backfill_candidates_api_v1_portfolio_snapshots_backfill_candidates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/portfolio/snapshots/returns/analysis": {
         parameters: {
             query?: never;
@@ -2387,6 +2404,33 @@ export interface components {
             password_enabled: boolean;
             /** Token Enabled */
             token_enabled: boolean;
+        };
+        /** BackfillCandidate */
+        BackfillCandidate: {
+            /**
+             * Trade Date
+             * Format: date
+             */
+            trade_date: string;
+            /**
+             * Close At
+             * Format: date-time
+             */
+            close_at: string;
+            /** Already Covered */
+            already_covered: boolean;
+        };
+        /** BackfillCandidatesResponse */
+        BackfillCandidatesResponse: {
+            /**
+             * Base Currency
+             * @enum {string}
+             */
+            base_currency: "CNY" | "HKD" | "USD";
+            /** Latest Snapshot At */
+            latest_snapshot_at: string | null;
+            /** Items */
+            items: components["schemas"]["BackfillCandidate"][];
         };
         /** BacktestEquityPoint */
         BacktestEquityPoint: {
@@ -12583,6 +12627,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ObservationSnapshot"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    backfill_candidates_api_v1_portfolio_snapshots_backfill_candidates_get: {
+        parameters: {
+            query?: {
+                base_currency?: "CNY" | "HKD" | "USD";
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackfillCandidatesResponse"];
                 };
             };
             /** @description Unauthorized */

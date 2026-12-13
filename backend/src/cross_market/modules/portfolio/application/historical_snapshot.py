@@ -43,11 +43,15 @@ BACKFILL_WARNINGS = (
 )
 
 
-def _close_time(calendar, market: str, trade_date: date, now: datetime) -> datetime:
+def _session(calendar, market: str, trade_date: date, now: datetime):
     try:
-        session = calendar.get_session(REPRESENTATIVE_EXCHANGE[market], trade_date, now)
+        return calendar.get_session(REPRESENTATIVE_EXCHANGE[market], trade_date, now)
     except Exception as exc:
         raise AppError(422, "SNAPSHOT_BACKFILL_CALENDAR_UNKNOWN", "交易日历暂不可用") from exc
+
+
+def _close_time(calendar, market: str, trade_date: date, now: datetime) -> datetime:
+    session = _session(calendar, market, trade_date, now)
     if (
         session.status != "KNOWN"
         or session.session_date != trade_date
@@ -210,3 +214,47 @@ async def backfill_snapshot(
         kind="HISTORICAL_CLOSE_BACKFILL",
         warnings=BACKFILL_WARNINGS,
     )
+
+
+MAX_CANDIDATE_LOOKBACK_DAYS = 40
+MAX_CANDIDATES = 10
+
+
+async def backfill_candidates(
+    session, base_currency: str, calendar, limit: int = 5
+) -> dict:
+    """最近若干个已收市交易日（新的在前），并标出哪些已被最新快照覆盖。"""
+    if not 1 <= limit <= MAX_CANDIDATES:
+        raise AppError(422, "SNAPSHOT_BACKFILL_LIMIT_INVALID", f"候选交易日最多{MAX_CANDIDATES}个")
+    market = MARKET_OF_CURRENCY[base_currency]
+    now = datetime.now(UTC)
+    latest = await snapshots.latest_row(session, base_currency)
+    latest_at = utc(latest.generated_at) if latest is not None else None
+    items = []
+    day = now.astimezone(ZoneInfo(ZONE_OF_MARKET[market])).date() - timedelta(days=1)
+    for _ in range(MAX_CANDIDATE_LOOKBACK_DAYS):
+        if len(items) >= limit:
+            break
+        try:
+            session_row = _session(calendar, market, day, now)
+        except AppError:
+            break
+        close = session_row.session_close
+        usable = (
+            session_row.status == "KNOWN"
+            and session_row.session_date == day
+            and close is not None
+            and not session_row.carried_forward
+        )
+        if usable:
+            close_at = utc(close)
+            if close_at <= now:
+                items.append(
+                    {
+                        "trade_date": day,
+                        "close_at": close_at,
+                        "already_covered": latest_at is not None and latest_at >= close_at,
+                    }
+                )
+        day -= timedelta(days=1)
+    return {"base_currency": base_currency, "latest_snapshot_at": latest_at, "items": items}

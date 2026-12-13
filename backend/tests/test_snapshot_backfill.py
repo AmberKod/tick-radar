@@ -235,3 +235,30 @@ def test_backfill_requires_at_least_one_account(client):
     response = backfill(client, "2026-01-05")
     assert response.status_code == 422, response.text
     assert response.json()["code"] == "SNAPSHOT_BACKFILL_NO_ACCOUNT"
+
+
+def test_candidates_list_recent_closed_sessions_and_mark_covered(client):
+    # 候选日从「当地昨天」往回找，所以这里用靠近当前时间的交易日。
+    client.app.state.market_calendar = Calendar((date(2026, 12, 10), date(2026, 12, 11)))
+    client.app.state.history_service = History(
+        {"CN:600519": {date(2026, 12, 10): 12, date(2026, 12, 11): 11}}
+    )
+    portfolio(client)
+    listed = client.get(f"{SNAPSHOTS}/backfill/candidates?base_currency=CNY&limit=5", headers=TOKEN)
+    assert listed.status_code == 200, listed.text
+    body = listed.json()
+    assert body["latest_snapshot_at"] is None
+    assert [item["trade_date"] for item in body["items"]] == ["2026-12-11", "2026-12-10"]
+    assert all(item["already_covered"] is False for item in body["items"])
+    assert backfill(client, "2026-12-10").status_code == 201
+    covered = client.get(f"{SNAPSHOTS}/backfill/candidates?base_currency=CNY", headers=TOKEN).json()
+    assert covered["latest_snapshot_at"].startswith("2026-12-10")
+    assert [(item["trade_date"], item["already_covered"]) for item in covered["items"]] == [
+        ("2026-12-11", False),
+        ("2026-12-10", True),
+    ]
+
+
+def test_candidates_reject_out_of_range_limit(client):
+    response = client.get(f"{SNAPSHOTS}/backfill/candidates?limit=11", headers=TOKEN)
+    assert response.status_code == 422

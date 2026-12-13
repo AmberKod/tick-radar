@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Query, Request
 
 from cross_market.modules.portfolio.application import historical_snapshot, returns, snapshots
 from cross_market.modules.portfolio.application.snapshot_schemas import (
+    BackfillCandidatesResponse,
     ObservationSnapshot,
     PortfolioReturns,
     SnapshotBackfillCreate,
@@ -36,6 +37,18 @@ async def backfill(body: SnapshotBackfillCreate, request: Request, session: Sess
         body,
         request.app.state.market_calendar,
         request.app.state.history_service,
+    )
+
+
+@router.get("/backfill/candidates", response_model=BackfillCandidatesResponse)
+async def backfill_candidates(
+    request: Request,
+    session: Session,
+    base_currency: Literal["CNY", "HKD", "USD"] = Query("CNY"),
+    limit: int = Query(5, ge=1, le=10),
+):
+    return await historical_snapshot.backfill_candidates(
+        session, base_currency, request.app.state.market_calendar, limit
     )
 
 

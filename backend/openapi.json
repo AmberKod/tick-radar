@@ -6456,6 +6456,111 @@
         ]
       }
     },
+    "/api/v1/portfolio/snapshots/backfill/candidates": {
+      "get": {
+        "tags": [
+          "portfolio"
+        ],
+        "summary": "Backfill Candidates",
+        "operationId": "backfill_candidates_api_v1_portfolio_snapshots_backfill_candidates_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "base_currency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "CNY",
+                "HKD",
+                "USD"
+              ],
+              "type": "string",
+              "default": "CNY",
+              "title": "Base Currency"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10,
+              "minimum": 1,
+              "default": 5,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackfillCandidatesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/portfolio/snapshots/returns/analysis": {
       "get": {
         "tags": [
@@ -13032,6 +13137,70 @@
           "token_enabled"
         ],
         "title": "AuthConfigStatus"
+      },
+      "BackfillCandidate": {
+        "properties": {
+          "trade_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Trade Date"
+          },
+          "close_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Close At"
+          },
+          "already_covered": {
+            "type": "boolean",
+            "title": "Already Covered"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trade_date",
+          "close_at",
+          "already_covered"
+        ],
+        "title": "BackfillCandidate"
+      },
+      "BackfillCandidatesResponse": {
+        "properties": {
+          "base_currency": {
+            "type": "string",
+            "enum": [
+              "CNY",
+              "HKD",
+              "USD"
+            ],
+            "title": "Base Currency"
+          },
+          "latest_snapshot_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Snapshot At"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BackfillCandidate"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "base_currency",
+          "latest_snapshot_at",
+          "items"
+        ],
+        "title": "BackfillCandidatesResponse"
       },
       "BacktestEquityPoint": {
         "properties": {

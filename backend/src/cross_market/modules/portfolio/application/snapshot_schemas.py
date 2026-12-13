@@ -26,6 +26,19 @@ class SnapshotBackfillCreate(StrictModel):
     note: str = Field(default="", strict=True, max_length=300)
 
 
+class BackfillCandidate(BaseModel):
+    trade_date: date
+    close_at: AwareDatetime
+    # 该日收盘时点不晚于最新快照，补录会被链约束拒绝。
+    already_covered: bool
+
+
+class BackfillCandidatesResponse(BaseModel):
+    base_currency: Currency
+    latest_snapshot_at: AwareDatetime | None
+    items: list[BackfillCandidate]
+
+
 class SnapshotExternalFlow(BaseModel):
     entry_id: str
     account_id: str
