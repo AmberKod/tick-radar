@@ -24,8 +24,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import os
+import time
 from datetime import UTC, datetime
+from pathlib import Path
 
 import httpx
 
@@ -131,13 +134,36 @@ async def run(token: str) -> int:
         return 1 if failed else 0
 
 
+def load_token(path: Path) -> str:
+    """从 futu_login.py 保存的文件里取 Token；过期时明确提示而不是让接口报 401。"""
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"读取 Token 文件失败：{exc}") from exc
+    token = str(record.get("access_token") or "").strip()
+    if not token:
+        raise SystemExit(f"{path} 里没有 access_token")
+    expires_at = record.get("expires_at")
+    if isinstance(expires_at, int) and expires_at <= int(time.time()):
+        print("警告：该 Token 已过期，请重新运行 scripts/futu_login.py")
+    return token
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--token", default=os.environ.get("TR_FUTU_ACCESS_TOKEN", ""))
+    parser.add_argument(
+        "--token-file",
+        type=Path,
+        default=None,
+        help="读取 scripts/futu_login.py 保存的 Token 文件",
+    )
     args = parser.parse_args()
-    token = (args.token or "").strip()
+    token = load_token(args.token_file) if args.token_file else (args.token or "").strip()
     if not token:
-        parser.error("缺少 AccessToken：用 --token 传入，或设置 TR_FUTU_ACCESS_TOKEN")
+        parser.error(
+            "缺少 AccessToken：用 --token / --token-file 传入，或设置 TR_FUTU_ACCESS_TOKEN"
+        )
     raise SystemExit(asyncio.run(run(token)))
 
 
