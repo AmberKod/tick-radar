@@ -16511,7 +16511,10 @@
           },
           "source": {
             "type": "string",
-            "const": "tencent_history_public",
+            "enum": [
+              "tencent_history_public",
+              "futu_openapi"
+            ],
             "title": "Source",
             "default": "tencent_history_public"
           },

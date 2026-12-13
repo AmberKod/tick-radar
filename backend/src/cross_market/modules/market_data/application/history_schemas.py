@@ -4,6 +4,9 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 HistoryAdjustment = Literal["raw", "qfq", "hfq"]
+# 每个 Bar 的实际来源要如实标注：富途与腾讯的授权性质、时效口径不同，
+# 用同一个枚举值会把「持牌券商下发」和「未授权公开源」混为一谈。
+HistorySourceName = Literal["tencent_history_public", "futu_openapi"]
 
 
 class HistoryBar(BaseModel):
@@ -19,7 +22,7 @@ class HistoryResponse(BaseModel):
     symbol: str
     market: Literal["CN", "HK", "US"]
     currency: Literal["CNY", "HKD", "USD"]
-    source: Literal["tencent_history_public"] = "tencent_history_public"
+    source: HistorySourceName = "tencent_history_public"
     adjustment: HistoryAdjustment
     period: Literal["day"] = "day"
     bars: list[HistoryBar]

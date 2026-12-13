@@ -3757,9 +3757,9 @@ export interface components {
             /**
              * Source
              * @default tencent_history_public
-             * @constant
+             * @enum {string}
              */
-            source: "tencent_history_public";
+            source: "tencent_history_public" | "futu_openapi";
             /**
              * Adjustment
              * @enum {string}

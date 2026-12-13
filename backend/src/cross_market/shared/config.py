@@ -72,6 +72,14 @@ class Settings(BaseSettings):
     alpaca_api_secret: SecretStr = SecretStr("")
     alpaca_data_feed: str = Field(default="iex", pattern=r"^(iex|sip)$")
     alpaca_proxy_url: SecretStr = SecretStr("")
+    # 富途 OpenAPI 历史 K 线（可选）。持牌券商下发，是「开户即授权」路径，与腾讯公开源
+    # 的性质不同。留空且未配置 token 文件时整体不启用，历史查询保持腾讯单源不变。
+    futu_access_token: SecretStr = SecretStr("")
+    # OAuth 令牌文件（scripts/futu_login.py 的产物）。富途要求 Token 不落环境变量，
+    # 因此优先读文件；access_token 2 小时过期，由 FutuTokenStore 用 refresh_token 续期。
+    futu_token_file: str = ""
+    # 富途历史作为主源；失败（额度、权限、网络）自动按标的降级到腾讯公开源。
+    futu_history_enabled: bool = True
     # 通达信扩展市场（TCP 7727）港美 15 分钟 K 线；只读观察源，可整体关闭。
     tdx_ex_enabled: bool = True
     tdx_ex_hosts: str = "121.37.232.167,116.205.135.205"
