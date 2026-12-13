@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { errorMessage } from '../../../shared/api/client'
+import { getSparklines } from '../../market/api'
 import { SecuritySearch, type SecurityDTO } from '../../securities'
 import { createBatchEntries } from '../api'
 import { batchKinds, batchPayload, needsSecurity, newBatchRow, type BatchRow } from '../composables/batchDraft'
@@ -13,6 +14,10 @@ const emit = defineEmits<{ (event: 'changed'): void; (event: 'busy', value: bool
 const occurredAt = ref(beijingNow()), rows = ref<BatchRow[]>([]), pendingKind = ref<EntryKind>('BUY')
 const pendingSecurity = ref<SecurityDTO | null>(null), error = ref(''), saving = ref(false)
 const result = ref<PortfolioBatchResult | null>(null)
+// 价格预填：只补空白行，已手填的价格不覆盖，避免把真实成交价冲掉。
+const prefillBusy = ref(false), prefillError = ref(''), prefillSummary = ref('')
+const prefillNote = ref<Record<string, string>>({})
+const SPARKLINE_LIMIT = 20
 let requestId = crypto.randomUUID()
 const trade = (row: BatchRow) => row.kind === 'BUY' || row.kind === 'SELL'
 const disabled = computed(() => props.busy || saving.value || !props.account.is_active)
@@ -24,6 +29,35 @@ function add() {
   pendingSecurity.value = null
 }
 function remove(key: string) { rows.value = rows.value.filter(row => row.key !== key) }
+async function prefillPrices() {
+  prefillError.value = ''
+  prefillSummary.value = ''
+  const targets = rows.value.filter(row => trade(row) && row.security && !row.price.trim())
+  if (!targets.length) { prefillError.value = '没有待填价格的买入/卖出行：价格已填，或该行还没有证券。'; return }
+  prefillBusy.value = true
+  emit('busy', true)
+  try {
+    const notes: Record<string, string> = {}
+    const missing: string[] = []
+    for (let start = 0; start < targets.length; start += SPARKLINE_LIMIT) {
+      const chunk = targets.slice(start, start + SPARKLINE_LIMIT)
+      const symbols = [...new Set(chunk.map(row => (row.security as SecurityDTO).symbol))]
+      const response = await getSparklines(symbols, 5)
+      for (const item of response.items) {
+        if (item.error || !item.last_close) { missing.push(item.symbol); continue }
+        const day = item.points?.at(-1)?.date
+        for (const row of chunk.filter(candidate => candidate.security?.symbol === item.symbol)) {
+          row.price = item.last_close
+          notes[row.key] = day ? `按 ${day} 收盘 ${item.last_close} 填入` : `按最近收盘 ${item.last_close} 填入`
+        }
+      }
+    }
+    prefillNote.value = { ...prefillNote.value, ...notes }
+    const filled = Object.keys(notes).length
+    prefillSummary.value = filled ? `已按最近收盘价填入 ${filled} 行，请核对后再提交。` : ''
+    if (missing.length) prefillError.value = `${missing.join('、')} 取不到最近收盘价，请手动填写成交价。`
+  } catch (cause) { prefillError.value = errorMessage(cause) } finally { prefillBusy.value = false; emit('busy', false) }
+}
 async function save() {
   error.value = ''
   saving.value = true
@@ -51,6 +85,9 @@ async function save() {
       <SecuritySearch :disabled="disabled" @select="pendingSecurity = $event" />
     </div>
     <button type="button" :disabled="disabled || !canAdd" @click="add">添加一行</button>
+    <button type="button" data-testid="prefill-batch-prices" :disabled="disabled || prefillBusy || !rows.length" @click="prefillPrices">{{ prefillBusy ? '正在取最近收盘…' : '按最近收盘价填入空白价格' }}</button>
+    <p v-if="prefillSummary" class="muted">{{ prefillSummary }}</p>
+    <p v-if="prefillError" role="alert" class="portfolio-error">{{ prefillError }}</p>
     <form class="portfolio-form" @submit.prevent="save">
       <fieldset :disabled="disabled">
         <div class="portfolio-scroll">
@@ -62,7 +99,10 @@ async function save() {
                 <td>{{ row.security ? `${row.security.symbol} ${row.security.name}` : '—' }}</td>
                 <td><input v-if="trade(row)" v-model="row.quantity" :aria-label="`数量${index + 1}`" inputmode="decimal" /><span v-else>—</span></td>
                 <td>
-                  <input v-if="trade(row)" v-model="row.price" :aria-label="`价格${index + 1}`" inputmode="decimal" />
+                  <template v-if="trade(row)">
+                    <input v-model="row.price" :aria-label="`价格${index + 1}`" inputmode="decimal" @input="delete prefillNote[row.key]" />
+                    <small v-if="prefillNote[row.key]">{{ prefillNote[row.key] }}</small>
+                  </template>
                   <input v-else v-model="row.amount" :aria-label="`金额${index + 1}`" inputmode="decimal" />
                 </td>
                 <td><input v-if="trade(row) || row.kind === 'DIVIDEND'" v-model="row.fee" :aria-label="`手续费${index + 1}`" inputmode="decimal" /><span v-else>—</span></td>
