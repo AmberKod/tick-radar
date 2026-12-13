@@ -304,7 +304,12 @@ def finnhub_symbol_key(symbol: str) -> str | None:
     return None
 
 
-def _positive_json_decimal(value) -> tuple[Decimal, str]:
+def positive_json_decimal(value) -> tuple[Decimal, str]:
+    """把 JSON 数值字段转成 Decimal 与规范化字符串；非正数一律判无效。
+
+    公开给其他 JSON 型供应商适配器复用（如富途快照），避免各家各写一份精度处理：
+    JSON 数字先落到 float 再转字符串会引入精度噪声，这里统一按 `str(value)` 解析。
+    """
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         raise ValueError("价格格式无效")
     raw = str(value).strip()
@@ -333,8 +338,8 @@ def parse_finnhub_quote(symbol: str, raw: str) -> dict:
         raise ValueError("Finnhub 报价 JSON 无效") from exc
     if not isinstance(payload, dict):
         raise ValueError("Finnhub 报价结构无效")
-    price, price_text = _positive_json_decimal(payload.get("c"))
-    previous, previous_text = _positive_json_decimal(payload.get("pc"))
+    price, price_text = positive_json_decimal(payload.get("c"))
+    previous, previous_text = positive_json_decimal(payload.get("pc"))
     with localcontext() as context:
         context.prec = 80
         change = price - previous
@@ -373,7 +378,7 @@ def parse_finnhub_trade_update(
     """将 Finnhub WebSocket 单笔 trade 消息规整为 QuoteDTO 更新字段。"""
     if finnhub_symbol_key(symbol) is None:
         raise ValueError("Finnhub WS 仅覆盖美股代码")
-    price, price_text = _positive_json_decimal(price_value)
+    price, price_text = positive_json_decimal(price_value)
     prev_close_text = existing_prev_close
     change_text = None
     percent_text = None
