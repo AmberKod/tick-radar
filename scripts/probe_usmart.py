@@ -146,8 +146,13 @@ def call(
     channel: str,
     token: str = "",
     debug: bool = False,
+    always_auth: bool = False,
 ) -> dict:
-    """发一次带签名的 POST；body 用自己序列化的字符串，保证签名与发送内容完全一致。"""
+    """发一次带签名的 POST；body 用自己序列化的字符串，保证签名与发送内容完全一致。
+
+    `always_auth=True` 时即使没有 token 也发一个空的 `Authorization` 头——网关对
+    「头缺失」和「头为空」的处理不同，登录接口属于前一种情况要规避的场景。
+    """
     body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
     req_id = request_id()
     ts = str(int(time.time()))
@@ -162,7 +167,7 @@ def call(
         "X-Time": ts,
         "X-Sign": signature,
     }
-    if token:
+    if token or always_auth:
         headers["Authorization"] = token
     if debug:
         print("  [签名原文]", row.decode("utf-8", "replace"))
@@ -236,12 +241,28 @@ async def do_login(client: httpx.AsyncClient, cfg: dict, env: str, debug: bool) 
         channel=str(cfg["channel"]),
         debug=debug,
     )
+    # 登录接口本身不需要 token，但网关可能要求 Authorization 头存在（缺失时报
+    # 107003「Token 不能為空」）。带上空值重试一次，两种情况都能过。
+    if result.get("code") == 107003:
+        print("  网关要求 Authorization 头存在，带空值重试一次……")
+        result = await call(
+            client,
+            base=ENDPOINTS[env]["trade"],
+            path=LOGIN_PATH,
+            payload=payload,
+            private_key=private_key,
+            channel=str(cfg["channel"]),
+            debug=debug,
+            always_auth=True,
+        )
     code = result.get("code")
     print(f"HTTP {result.get('_http_status')}  code={code}  msg={result.get('msg')}")
     data = result.get("data") or {}
     token = str(data.get("token") or "").strip()
     if code != 0 or not token:
         print("登录失败。若 code=300100 多为签名或加密口径不符，可加 --debug 看签名原文。")
+        if env == "uat":
+            print("提示：UAT 域名通常只对登记 IP 开放，未登记时会卡在 TLS 握手超时。")
         return 1
     expiration = data.get("expiration")
     record = {
