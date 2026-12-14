@@ -26,11 +26,18 @@ import argparse
 import asyncio
 import json
 import os
+import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
+
+# 复用后端的 Token 续期实现（含超时、失败回退、写回文件），避免脚本内再写一份。
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend" / "src"))
+from cross_market.modules.market_data.infrastructure.futu_token import (  # noqa: E402
+    FutuTokenStore,
+)
 
 PERMISSIONS_URL = "https://webapi.futunn.com/api/v1.0/quote/permissions"
 SNAPSHOT_URL = "https://webapi.futunn.com/api/v1.0/quote/snapshot"
@@ -112,8 +119,10 @@ def describe_snapshots(payload: dict) -> None:
         print(f"  skipped {skipped.get('code')}: {skipped.get('reason')}")
 
 
-async def run(token: str) -> int:
+async def run(token: str, *, refresh_path: Path | None = None) -> int:
     async with httpx.AsyncClient(follow_redirects=False) as client:
+        if refresh_path is not None:
+            token = await renew(client, token, refresh_path)
         print(f"Token：{mask(token)}")
         print("\n[1/2] 行情权限")
         permissions = await get(client, token, PERMISSIONS_URL)
@@ -134,8 +143,25 @@ async def run(token: str) -> int:
         return 1 if failed else 0
 
 
-def load_token(path: Path) -> str:
-    """从 futu_login.py 保存的文件里取 Token；过期时明确提示而不是让接口报 401。"""
+async def renew(client: httpx.AsyncClient, token: str, path: Path) -> str:
+    """用文件里的 refresh_token 换新 AccessToken；失败时沿用原 Token。
+
+    失败不中断：上层拿到 401 会给出明确原因，比在这里直接退出更有信息量。
+    """
+    store = FutuTokenStore(client, path=path)
+    if not store.refreshable:
+        print("Token 已过期，且文件里没有 refresh_token：需要重新运行 scripts/futu_login.py")
+        return token
+    renewed = await store.refresh()
+    if renewed and renewed != token:
+        print(f"已用 refresh_token 续期：{mask(renewed)}")
+        return renewed
+    print("续期失败，沿用原 Token（下面大概率返回 401）：请重新运行 scripts/futu_login.py")
+    return token
+
+
+def load_token(path: Path) -> tuple[str, int | None]:
+    """从 futu_login.py 保存的文件里取 Token 与过期时刻。"""
     try:
         record = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -144,9 +170,7 @@ def load_token(path: Path) -> str:
     if not token:
         raise SystemExit(f"{path} 里没有 access_token")
     expires_at = record.get("expires_at")
-    if isinstance(expires_at, int) and expires_at <= int(time.time()):
-        print("警告：该 Token 已过期，请重新运行 scripts/futu_login.py")
-    return token
+    return token, expires_at if isinstance(expires_at, int) else None
 
 
 def main() -> None:
@@ -156,15 +180,32 @@ def main() -> None:
         "--token-file",
         type=Path,
         default=None,
-        help="读取 scripts/futu_login.py 保存的 Token 文件",
+        help="读取 scripts/futu_login.py 保存的 Token 文件（过期时自动用 refresh_token 续期）",
+    )
+    parser.add_argument(
+        "--refresh",
+        action="store_true",
+        help="强制用 refresh_token 续期一次，即使当前 Token 尚未过期",
     )
     args = parser.parse_args()
-    token = load_token(args.token_file) if args.token_file else (args.token or "").strip()
+
+    refresh_path: Path | None = None
+    if args.token_file:
+        token, expires_at = load_token(args.token_file)
+        expired = expires_at is not None and expires_at <= int(time.time())
+        if expired:
+            print("Token 已过期，尝试用 refresh_token 续期……")
+            refresh_path = args.token_file
+        elif args.refresh:
+            refresh_path = args.token_file
+    else:
+        token = (args.token or "").strip()
+
     if not token:
         parser.error(
             "缺少 AccessToken：用 --token / --token-file 传入，或设置 TR_FUTU_ACCESS_TOKEN"
         )
-    raise SystemExit(asyncio.run(run(token)))
+    raise SystemExit(asyncio.run(run(token, refresh_path=refresh_path)))
 
 
 if __name__ == "__main__":
