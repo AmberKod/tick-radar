@@ -5,6 +5,11 @@ x-backend: &backend
   build:
     context: ../backend
     dockerfile: Dockerfile
+  # 富途 OAuth 令牌文件（scripts/futu_login.py 产出，不进版本库）。挂载为单文件读写：
+  # access_token 2 小时过期，FutuTokenStore 会用 refresh_token 续期并**写回该文件**，
+  # 因此不能只读挂载；也只挂这一个文件，不把 .local-secrets 里的其他私钥带进容器。
+  volumes:
+    - ../.local-secrets/futu_token.json:/run/secrets/futu_token.json
   environment: &backend-env
     TR_ENVIRONMENT: ${TR_ENVIRONMENT:-development}
     TR_LOG_LEVEL: ${TR_LOG_LEVEL:-INFO}
@@ -50,6 +55,11 @@ x-backend: &backend
     # 通达信沪深延迟（秒）。同日实测约 4.6 秒（最佳滞后 0、中位偏差 0.0 bps），是实时的。
     # 按 5 秒声明，折算后远低于 180 秒阈值，正常判为 RECENT。
     TR_TDX_CN_DELAY_SECONDS: ${TR_TDX_CN_DELAY_SECONDS:-5}
+    # 富途 OpenAPI（持牌券商授权）：历史 K 线主源，失败自动降级腾讯公开源。
+    # Token 文件由 scripts/futu_login.py 生成并挂载进容器；留空或文件不可读时整体不启用，
+    # 历史查询保持腾讯单源不变（见 HistoryService._build_futu_history）。
+    TR_FUTU_TOKEN_FILE: ${TR_FUTU_TOKEN_FILE:-/run/secrets/futu_token.json}
+    TR_FUTU_HISTORY_ENABLED: ${TR_FUTU_HISTORY_ENABLED:-true}
     # Finnhub 美股实时行情（仅 US:* 优先走 Finnhub REST + WS，留空自动回退腾讯→新浪）。
     TR_FINNHUB_API_KEY: ${TR_FINNHUB_API_KEY:-}
     TR_FINNHUB_WS_ENABLED: ${TR_FINNHUB_WS_ENABLED:-true}
