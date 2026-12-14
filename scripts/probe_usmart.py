@@ -133,6 +133,16 @@ def sign_body(private_key: rsa.RSAPrivateKey, row_content: bytes) -> str:
     return safe_b64(signature)
 
 
+def sign_body_std(private_key: rsa.RSAPrivateKey, content: str) -> str:
+    """交易接口的签名：**只签 body**，且用标准 base64（不是 urlsafe）。
+
+    这一条来自官方 Python demo 的 `post_with_sign_by_trade`，与行情接口是两套口径。
+    用行情的拼接口径去签交易接口，网关一律回 `107012 非法OPEN请求`。
+    """
+    signature = private_key.sign(content.encode(), padding.PKCS1v15(), hashes.MD5())
+    return base64.b64encode(signature).decode("ascii")
+
+
 def build_row(auth: str, channel: str, lang: str, req_id: str, ts: str, body: str) -> bytes:
     """按文档顺序拼接签名原文：Authorization、X-Channel、X-Lang、X-Request-Id、X-Time、body。
 
@@ -152,32 +162,45 @@ async def call(
     channel: str,
     token: str = "",
     debug: bool = False,
-    always_auth: bool = False,
+    mode: str = "quote",
 ) -> dict:
     """发一次带签名的 POST；body 用自己序列化的字符串，保证签名与发送内容完全一致。
 
-    `always_auth=True` 时即使没有 token 也发一个空的 `Authorization` 头——网关对
-    「头缺失」和「头为空」的处理不同，登录接口属于前一种情况要规避的场景。
+    `mode="quote"` 走行情口径：签 `Authorization+X-Channel+X-Lang+X-Request-Id+X-Time+body`
+    的 urlsafe base64；`mode="trade"` 走交易口径：**只签 body** 的标准 base64，且不带
+    X-Request-Id / X-Time。两套口径由官方 demo 确认，不能混用。
     """
     body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
-    req_id = request_id()
-    ts = str(int(time.time()))
     lang = "1"
-    row = build_row(token, channel, lang, req_id, ts, body)
-    signature = sign_body(private_key, row)
-    headers = {
-        "Content-Type": "application/json",
-        "X-Channel": channel,
-        "X-Lang": lang,
-        "X-Request-Id": req_id,
-        "X-Time": ts,
-        "X-Sign": signature,
-    }
-    if token or always_auth:
-        headers["Authorization"] = token
+    if mode == "trade":
+        headers = {
+            "Content-type": "application/json; charset=utf-8",
+            "X-Lang": lang,
+            "X-Channel": channel,
+            "X-Sign": sign_body_std(private_key, body),
+        }
+        if token:
+            headers["Authorization"] = token
+        if debug:
+            print("  [交易签名原文]", body)
+    else:
+        req_id = request_id()
+        ts = str(int(time.time()))
+        row = build_row(token, channel, lang, req_id, ts, body)
+        headers = {
+            "Content-Type": "application/json",
+            "X-Channel": channel,
+            "X-Lang": lang,
+            "X-Request-Id": req_id,
+            "X-Time": ts,
+            "X-Sign": sign_body(private_key, row),
+        }
+        if token:
+            headers["Authorization"] = token
+        if debug:
+            print("  [行情签名原文]", row.decode("utf-8", "replace"))
     if debug:
-        print("  [签名原文]", row.decode("utf-8", "replace"))
-        print("  [X-Sign]", signature[:40] + "…")
+        print("  [X-Sign]", headers["X-Sign"][:40] + "…")
     response = await client.post(
         f"{base}{path}",
         content=body.encode(),
@@ -277,8 +300,9 @@ async def do_login(client: httpx.AsyncClient, cfg: dict, env: str, debug: bool) 
         return safe_b64(public_key.encrypt(text.encode(), padding.PKCS1v15()))
 
     # 登录体必须带区域号：86 中国、852 香港、65 新加坡、853 中国澳门、886 中国台湾。
+    # 官方 demo 传的是字符串，这里跟随，避免服务端按类型做严格校验。
     payload = {
-        "areaCode": int(cfg.get("area_code") or 65),
+        "areaCode": str(cfg.get("area_code") or 65),
         "phoneNumber": encrypt(phone),
         "password": encrypt(password),
     }
@@ -291,6 +315,7 @@ async def do_login(client: httpx.AsyncClient, cfg: dict, env: str, debug: bool) 
         private_key=private_key,
         channel=str(cfg["channel"]),
         debug=debug,
+        mode="trade",
     )
     code = result.get("code")
     print(f"HTTP {result.get('_http_status')}  code={code}  msg={result.get('msg')}")
