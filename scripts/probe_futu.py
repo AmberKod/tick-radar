@@ -41,8 +41,16 @@ from cross_market.modules.market_data.infrastructure.futu_token import (  # noqa
 
 PERMISSIONS_URL = "https://webapi.futunn.com/api/v1.0/quote/permissions"
 SNAPSHOT_URL = "https://webapi.futunn.com/api/v1.0/quote/snapshot"
+QUOTE_BASE = "https://webapi.futunn.com/api/v1.0/quote"
 # 每个市场取一个代表标的：茅台、腾讯、苹果。
 PROBES = [("CN", "SH.600519"), ("HK", "HK.00700"), ("US", "US.AAPL")]
+# 期权探测：美股用 AAPL 的 2026-12-18 到期，港股用腾讯 12 月到期。
+OPTION_CHAINS = [
+    ("US.AAPL", "2026-12-18", "2026-12-18"),
+    ("HK.00700", "2026-12-29", "2027-01-05"),
+]
+OPTION_SNAPSHOTS = ["US.AAPL", "US.AAPL261218C350000", "HK.TCH261230C350000"]
+OPTION_KLINES = ["US.AAPL261218C350000", "HK.TCH261230C350000"]
 TIMEOUT = 15
 
 
@@ -143,6 +151,103 @@ async def run(token: str, *, refresh_path: Path | None = None) -> int:
         return 1 if failed else 0
 
 
+def describe_option_permissions(payload: dict) -> None:
+    """只看期权品类（category=option）的权限；股票权限在 run() 里已经单独看过。"""
+    if payload.get("ret_code") != 0:
+        print(f"  权限查询失败：ret_code={payload.get('ret_code')} {payload.get('ret_msg')}")
+        return
+    for group in (payload.get("data") or {}).get("markets") or []:
+        items = [item for item in group.get("items") or [] if item.get("category") == "option"]
+        for item in items:
+            print(f"  {group.get('market')} {item.get('key')} = {item.get('level')}")
+
+
+async def run_options(token: str, *, refresh_path: Path | None = None) -> int:
+    """期权行情可达性：权限 → 期权链 → 快照 → 历史 K 线，四步各自独立成败。
+
+    关键点是**权限与接口分开看**：权限为 NONE 时快照会明确回 -9，而历史 K 线仍可能成功
+    （实测美股期权 `us_option=NONE`，快照被拒、日 K 却拿得到且带 IV 与未平仓）。
+    """
+    async with httpx.AsyncClient(follow_redirects=False) as client:
+        if refresh_path is not None:
+            token = await renew(client, token, refresh_path)
+        print(f"Token：{mask(token)}")
+
+        print("\n[1/4] 期权权限（category=option）")
+        permissions = await get(client, token, PERMISSIONS_URL)
+        describe_option_permissions(permissions)
+
+        print("\n[2/4] 期权链")
+        for symbol, start, end in OPTION_CHAINS:
+            payload = await get(
+                client,
+                token,
+                f"{QUOTE_BASE}/{symbol}/option-chain",
+                params={"start": start, "end": end},
+            )
+            if payload.get("ret_code") != 0:
+                print(
+                    f"  {symbol} 失败：ret_code={payload.get('ret_code')}"
+                    f" {payload.get('ret_msg')}"
+                )
+                continue
+            rows = (payload.get("data") or {}).get("option_chain") or []
+            sample = ", ".join(str(row.get("code")) for row in rows[:3])
+            print(f"  {symbol} {start} 到期合约 {len(rows)} 个；样例：{sample}")
+
+        print("\n[3/4] 快照（股票对照 / 港股期权 / 美股期权）")
+        snapshots = await get(
+            client, token, SNAPSHOT_URL, method="POST", json={"code_list": OPTION_SNAPSHOTS}
+        )
+        if snapshots.get("ret_code") != 0:
+            print(f"  整批失败：ret_code={snapshots.get('ret_code')} {snapshots.get('ret_msg')}")
+        else:
+            got = {
+                row.get("code"): row
+                for row in (snapshots.get("data") or {}).get("snapshot_list") or []
+            }
+            for code in OPTION_SNAPSHOTS:
+                row = got.get(code)
+                if row is None:
+                    print(f"  {code:<22} 未返回（被静默丢弃，单独查才会报权限错）")
+                    continue
+                print(
+                    f"  {code:<22} 价 {row.get('last_price')!s:<8} 买 {row.get('bid_price')!s:<8}"
+                    f" 卖 {row.get('ask_price')!s:<8}"
+                    f" IV {row.get('option_implied_volatility')!s:<8}"
+                    f" Delta {row.get('delta')!s:<10} 未平仓 {row.get('option_open_interest')}"
+                )
+        # 单独查一只美股期权：批量里被静默丢弃时，这里会给出真实错误码。
+        probe = await get(
+            client, token, SNAPSHOT_URL, method="POST", json={"code_list": ["US.AAPL261218C350000"]}
+        )
+        if probe.get("ret_code") != 0:
+            print(f"  单独查美股期权：ret_code={probe.get('ret_code')} {probe.get('ret_msg')}")
+
+        print("\n[4/4] 期权历史 K 线（日 K，ktype=2，必须带 end）")
+        for code in OPTION_KLINES:
+            payload = await get(
+                client,
+                token,
+                f"{QUOTE_BASE}/{code}/history-kline",
+                params={"ktype": 2, "num": 3, "end": "2026-12-14"},
+            )
+            if payload.get("ret_code") != 0:
+                print(
+                    f"  {code:<22} 失败：ret_code={payload.get('ret_code')}"
+                    f" {payload.get('ret_msg')}"
+                )
+                continue
+            bars = (payload.get("data") or {}).get("kline_list") or []
+            first = bars[0] if bars else {}
+            print(
+                f"  {code:<22} 返回 {len(bars)} 根；首根 date={first.get('date')}"
+                f" close={first.get('close')}"
+                f" IV={first.get('implied_volatility')} 未平仓={first.get('open_interest')}"
+            )
+    return 0
+
+
 async def renew(client: httpx.AsyncClient, token: str, path: Path) -> str:
     """用文件里的 refresh_token 换新 AccessToken；失败时沿用原 Token。
 
@@ -187,6 +292,11 @@ def main() -> None:
         action="store_true",
         help="强制用 refresh_token 续期一次，即使当前 Token 尚未过期",
     )
+    parser.add_argument(
+        "--options",
+        action="store_true",
+        help="期权行情可达性：权限 → 期权链 → 快照 → 历史 K 线",
+    )
     args = parser.parse_args()
 
     refresh_path: Path | None = None
@@ -205,7 +315,13 @@ def main() -> None:
         parser.error(
             "缺少 AccessToken：用 --token / --token-file 传入，或设置 TR_FUTU_ACCESS_TOKEN"
         )
-    raise SystemExit(asyncio.run(run(token, refresh_path=refresh_path)))
+    raise SystemExit(
+        asyncio.run(
+            run_options(token, refresh_path=refresh_path)
+            if args.options
+            else run(token, refresh_path=refresh_path)
+        )
+    )
 
 
 if __name__ == "__main__":
