@@ -60,6 +60,7 @@ x-backend: &backend
     # 历史查询保持腾讯单源不变（见 HistoryService._build_futu_history）。
     TR_FUTU_TOKEN_FILE: ${TR_FUTU_TOKEN_FILE:-/run/secrets/futu_token.json}
     TR_FUTU_HISTORY_ENABLED: ${TR_FUTU_HISTORY_ENABLED:-true}
+    TR_FUTU_QUOTE_ENABLED: ${TR_FUTU_QUOTE_ENABLED:-true}
     # Finnhub 美股实时行情（仅 US:* 优先走 Finnhub REST + WS，留空自动回退腾讯→新浪）。
     TR_FINNHUB_API_KEY: ${TR_FINNHUB_API_KEY:-}
     TR_FINNHUB_WS_ENABLED: ${TR_FINNHUB_WS_ENABLED:-true}

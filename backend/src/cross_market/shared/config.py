@@ -80,6 +80,9 @@ class Settings(BaseSettings):
     futu_token_file: str = ""
     # 富途历史作为主源；失败（额度、权限、网络）自动按标的降级到腾讯公开源。
     futu_history_enabled: bool = True
+    # 富途快照作为行情主源（沪深/港股/美股三市场统一）。关闭后链路与接入前完全一致；
+    # 未配置 Token 时也自动不启用——主链路不能因为「配了但拿不到 Token」而整体失败。
+    futu_quote_enabled: bool = True
     # 通达信扩展市场（TCP 7727）港美 15 分钟 K 线；只读观察源，可整体关闭。
     tdx_ex_enabled: bool = True
     tdx_ex_hosts: str = "121.37.232.167,116.205.135.205"

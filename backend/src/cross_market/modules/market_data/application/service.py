@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from time import monotonic
 
 from cross_market.modules.market_calendar.application.schemas import (
@@ -31,6 +32,8 @@ from cross_market.modules.market_data.domain.quotes import (
 from cross_market.modules.market_data.infrastructure.cache import LEASE_SECONDS, RedisQuoteCache
 from cross_market.modules.market_data.infrastructure.circuit_breaker import SourceCircuitBreaker
 from cross_market.modules.market_data.infrastructure.finnhub import FinnhubRestSource
+from cross_market.modules.market_data.infrastructure.futu import FutuRestSource
+from cross_market.modules.market_data.infrastructure.futu_token import FutuTokenStore
 from cross_market.modules.market_data.infrastructure.sina import SinaSource
 from cross_market.modules.market_data.infrastructure.tdx_quote import TdxQuoteSource
 from cross_market.modules.market_data.infrastructure.tencent import TencentSource
@@ -49,6 +52,62 @@ def take_local_budget() -> bool:
         return False
     _local_budget_count += 1
     return True
+
+
+def _build_futu_quote_source(client, settings) -> FutuRestSource | None:
+    """按配置构建富途快照主源；未启用或拿不到 Token 时返回 None（链路保持原样）。
+
+    与历史源同一套 Token 口径：优先读 `futu_token_file`（`scripts/futu_login.py` 产物），
+    其次 `futu_access_token`；401 时用 refresh_token 续期一次。**拿不到 Token 就不建这个源**
+    ——否则每个标的都会先吃一次 `PROVIDER_AUTH_FAILED` 再降级，白多一轮超时。
+    """
+    if not getattr(settings, "futu_quote_enabled", True):
+        return None
+    token = getattr(settings, "futu_access_token", None)
+    raw = token.get_secret_value().strip() if token is not None else ""
+    path_text = (getattr(settings, "futu_token_file", "") or "").strip()
+    tokens = FutuTokenStore(client, access_token=raw, path=Path(path_text) if path_text else None)
+    if not tokens.available:
+        return None
+    return FutuRestSource(client, tokens.current, refresh=tokens.refresh)
+
+
+def _merge_with_ws_tick(
+    symbol: str, fields: dict, source_name: str, old: QuoteDTO | None
+) -> tuple[dict, str]:
+    """缓存里已有更新的 Finnhub WS 逐笔时，不拿更旧的 REST 快照倒退现价。
+
+    WS 逐笔是秒级推流，REST 快照最长有 30 秒采集间隔；两者都带「最后成交时刻」，
+    比较时间戳即可判断谁更新，保留更新的那条并只吸收 REST 的昨收等静态字段。
+    """
+    if old is None:
+        return fields, source_name
+    merged = dict(fields)
+    if source_name == "finnhub_rest":
+        if not merged.get("name") and old.name:
+            merged["name"] = old.name
+        if not merged.get("provider_exchange") and old.provider_exchange:
+            merged["provider_exchange"] = old.provider_exchange
+    new_ts = merged.get("market_timestamp")
+    if (
+        old.source == "finnhub_ws"
+        and old.price
+        and old.market_timestamp is not None
+        and (new_ts is None or old.market_timestamp > new_ts)
+    ):
+        from cross_market.modules.market_data.domain.quotes import parse_finnhub_trade_update
+
+        ws_ms = int(old.market_timestamp.timestamp() * 1000)
+        merged = parse_finnhub_trade_update(
+            symbol,
+            old.price,
+            ws_ms,
+            existing_prev_close=merged.get("prev_close") or old.prev_close,
+            existing_name=merged.get("name"),
+            existing_exchange=merged.get("provider_exchange"),
+        )
+        source_name = "finnhub_ws"
+    return merged, source_name
 
 
 def _build_fallback_source(settings, client):
@@ -121,6 +180,9 @@ class QuoteService:
         # 沪深/港股主源为腾讯；备用源按配置取新浪或通达信（两者实现同一份源契约，
         # 但可达性随网络出口而变，见 settings.quote_fallback_source 的说明）。
         # 配置 Finnhub Key 后，美股优先走 Finnhub REST，失败或超预算时按标的降级。
+        # 配置富途 Token 后，富途作为三市场统一的**首选**主源（持牌券商授权），
+        # 失败/未覆盖的标的再走下面这条原有链路，原有链路一行不改。
+        self.futu_source: FutuRestSource | None = _build_futu_quote_source(client, settings)
         self.source = TencentSource(client)
         self.fallback_source = _build_fallback_source(settings, client)
         finnhub_key = getattr(settings, "finnhub_api_key", None)
@@ -178,7 +240,14 @@ class QuoteService:
         # 降级说明按本轮标记动态生成，避免旧价降级为 STALE 后仍带着误导性的 warning。
         # 先清掉上一轮留下的同类说明：缓存里的 DTO 可能已经带过一条，直接 append 会
         # 每次呈现都多出一句，越滚越长。
-        quote.warnings = [warning for warning in quote.warnings if "已降级到" not in warning]
+        generic_unknown_source = "来源未提供授权及实时时效证明，市场显示授权尚未冻结"
+        quote.warnings = [
+            warning
+            for warning in quote.warnings
+            if "已降级到" not in warning
+            and not warning.startswith("报价来源：富途 OpenAPI")
+            and not (quote.source == "futu_openapi" and warning == generic_unknown_source)
+        ]
         if quote.fallback_used:
             if quote.source == "sina_public":
                 quote.warnings.append(
@@ -207,6 +276,20 @@ class QuoteService:
                 quote.warnings.append(
                     "Finnhub 美股主源暂不可用，已降级到腾讯公开源；授权与实时时效仍未核验"
                 )
+            elif quote.source == "tencent_public":
+                quote.warnings.append(
+                    "主源未返回可用报价，已降级到腾讯公开源；授权与实时时效仍未核验"
+                )
+            elif quote.source == "finnhub_rest":
+                quote.warnings.append(
+                    "富途主源未返回可用报价，已降级到 Finnhub 美股源；仍属授权来源，"
+                    "但本轮时效以该源返回为准"
+                )
+        if quote.source == "futu_openapi":
+            quote.warnings.append(
+                "报价来源：富途 OpenAPI（持牌券商授权下发，经本人 OAuth 取得）；"
+                "时效按源端 update_time 判定"
+            )
         quote.source_age_seconds = source_time_age(
             quote.market,
             quote.market_timestamp,
@@ -251,7 +334,13 @@ class QuoteService:
                     "当前价为上一交易日收盘价，不可用于实时判断"
                 )
         if quote.source_time_status != "UNKNOWN":
-            quote.warnings.append("供应商来源时间语义未核验，不等同于网络延迟或实时报价授权")
+            if quote.source == "futu_openapi":
+                quote.warnings.append(
+                    "富途 update_time 是行情更新时间/最后成交时点；源端年龄不等于端到端网络延迟，"
+                    "实时权限等级请以本人账号的行情权限为准"
+                )
+            else:
+                quote.warnings.append("供应商来源时间语义未核验，不等同于网络延迟或实时报价授权")
             if quote.timestamp_timezone_basis == "MARKET_INFERRED":
                 quote.warnings.append("来源时间按市场时区推定")
         source_warning = {
@@ -417,13 +506,61 @@ class QuoteService:
                 if pending:
                     parsed: dict[str, tuple] = {}
                     invalid: set[str] = set()
+                    # 富途首选：持牌券商授权下发，三市场统一；失败或未覆盖的标的继续走原链路。
+                    futu_symbols: list[str] = []
+                    futu_failure: str | None = None
+                    if self.futu_source is not None:
+                        futu_symbols = [
+                            symbol
+                            for symbol in pending
+                            if self.futu_source.symbol_key(symbol) is not None
+                        ]
+                    if futu_symbols and self.futu_source is not None:
+                        if not self.circuit_breaker.allow(self.futu_source.name):
+                            futu_failure = "PROVIDER_CIRCUIT_OPEN"
+                        else:
+                            try:
+                                futu_allowed = await self.cache.take_budget()
+                            except Exception:
+                                cache_failed = True
+                                futu_allowed = take_local_budget()
+                            if futu_allowed:
+                                ft_records: dict[str, str] = {}
+                                ft_received: datetime | None = None
+                                try:
+                                    ft_records, ft_received = await self.futu_source.fetch(
+                                        futu_symbols
+                                    )
+                                    self.circuit_breaker.record_success(self.futu_source.name)
+                                except ProviderFailure as exc:
+                                    futu_failure = exc.code
+                                    self.circuit_breaker.record_failure(
+                                        self.futu_source.name, exc.code
+                                    )
+                                for symbol in futu_symbols:
+                                    outcome = self._parse_attempt(
+                                        self.futu_source,
+                                        symbol,
+                                        ft_records,
+                                        ft_received,
+                                        futu_failure,
+                                    )
+                                    if outcome is not None:
+                                        parsed[symbol] = outcome
+                                    elif self._has_record(
+                                        self.futu_source, symbol, ft_records, futu_failure
+                                    ):
+                                        invalid.add(symbol)
+                            else:
+                                futu_failure = "UPSTREAM_BUDGET_EXCEEDED"
                     finnhub_us_symbols: list[str] = []
                     finnhub_failure: str | None = None
                     if self.finnhub_source is not None:
                         finnhub_us_symbols = [
                             symbol
                             for symbol in pending
-                            if self.finnhub_source.symbol_key(symbol) is not None
+                            if symbol not in parsed
+                            and self.finnhub_source.symbol_key(symbol) is not None
                         ]
                     if finnhub_us_symbols and self.finnhub_source is not None:
                         if not self.circuit_breaker.allow(self.finnhub_source.name):
@@ -578,41 +715,13 @@ class QuoteService:
                         quote.attempted_at = attempted_at
                         if outcome is not None:
                             source_name, fields, received_at, provider_key = outcome
-                            merged_fields = dict(fields)
-                            # Finnhub /quote 保留旧元数据；若缓存已有更新的 WS 成交，
-                            # 不拿更旧的 REST 快照倒退现价，只吸收 REST 昨收并重算涨跌幅。
-                            if source_name == "finnhub_rest" and old is not None:
-                                if not merged_fields.get("name") and old.name:
-                                    merged_fields["name"] = old.name
-                                if (
-                                    not merged_fields.get("provider_exchange")
-                                    and old.provider_exchange
-                                ):
-                                    merged_fields["provider_exchange"] = old.provider_exchange
-                                new_ts = merged_fields.get("market_timestamp")
-                                if (
-                                    old.source == "finnhub_ws"
-                                    and old.price
-                                    and old.market_timestamp is not None
-                                    and (new_ts is None or old.market_timestamp > new_ts)
-                                ):
-                                    from cross_market.modules.market_data.domain.quotes import (
-                                        parse_finnhub_trade_update,
-                                    )
-
-                                    ws_ms = int(old.market_timestamp.timestamp() * 1000)
-                                    preserved = parse_finnhub_trade_update(
-                                        symbol,
-                                        old.price,
-                                        ws_ms,
-                                        existing_prev_close=merged_fields.get("prev_close")
-                                        or old.prev_close,
-                                        existing_name=merged_fields.get("name"),
-                                        existing_exchange=merged_fields.get("provider_exchange"),
-                                    )
-                                    merged_fields = preserved
-                                    source_name = "finnhub_ws"
-                            if symbol in finnhub_failed_us:
+                            merged_fields, source_name = _merge_with_ws_tick(
+                                symbol, fields, source_name, old
+                            )
+                            if symbol in futu_symbols:
+                                # 富途是主源：其它来源都算降级；但保留更快的 WS 逐笔不算。
+                                used_fallback = source_name not in {"futu_openapi", "finnhub_ws"}
+                            elif symbol in finnhub_failed_us:
                                 used_fallback = True
                             elif source_name == "finnhub_rest":
                                 used_fallback = False
@@ -786,6 +895,9 @@ class QuoteService:
             }
 
         s = self.settings
+        # 富途是否真的可用以「已构造出源」为准，而不是看配置项写没写——配置了但
+        # Token 文件读不到时，链路其实没启用，健康页不能把它显示成可用。
+        futu_on = bool(self.futu_source is not None and getattr(s, "futu_quote_enabled", True))
         finnhub_enabled = getattr(s, "finnhub_enabled", False)
         finnhub_ws = bool(finnhub_enabled and getattr(s, "finnhub_ws_enabled", True))
         alpaca_enabled = getattr(s, "alpaca_enabled", False)
@@ -803,6 +915,24 @@ class QuoteService:
         )
 
         items = [
+            SourceHealthItem(
+                name="futu_openapi",
+                label="富途 OpenAPI",
+                markets=["CN", "HK", "US"],
+                transport="REST",
+                enabled=bool(futu_on and s.market_observation_enabled),
+                proxy_configured=False,
+                note=(
+                    "三市场快照首选主源（持牌券商授权，OAuth 令牌）"
+                    if futu_on
+                    else (
+                        "未配置 TR_FUTU_TOKEN_FILE / TR_FUTU_ACCESS_TOKEN"
+                        if getattr(s, "futu_quote_enabled", True)
+                        else "已关闭（TR_FUTU_QUOTE_ENABLED=false）"
+                    )
+                ),
+                **(cb_fields("futu_openapi") if futu_on else {"circuit_status": "n/a"}),
+            ),
             SourceHealthItem(
                 name="tencent_public",
                 label="腾讯公开行情",

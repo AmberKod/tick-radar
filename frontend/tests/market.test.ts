@@ -43,6 +43,10 @@ describe('行情观察', () => {
     expect(fallback.find('[data-testid="quote-source"]').text()).toBe('新浪公开')
     expect(fallback.find('[data-testid="quote-fallback"]').text()).toBe('备用源')
     fallback.unmount()
+    const futu = mount(QuoteTable, { props: { quotes: [{ ...quote, source: 'futu_openapi' }] } })
+    expect(futu.find('[data-testid="quote-source"]').text()).toBe('富途 OpenAPI')
+    expect(futu.find('[data-testid="quote-fallback"]').exists()).toBe(false)
+    futu.unmount()
   })
   it('旧分组迟到成员和流事件均不能覆盖新分组', async () => {
     const store = useMarketStore()

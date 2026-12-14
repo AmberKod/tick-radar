@@ -60,6 +60,16 @@ class _ProviderSpec:
 
 _PROVIDERS: tuple[_ProviderSpec, ...] = (
     _ProviderSpec(
+        "futu_openapi",
+        "富途 OpenAPI",
+        "futu_openapi",
+        (
+            ("quote.realtime", ("CN", "HK", "US")),
+            ("kline.daily", ("CN", "HK", "US")),
+            ("sparkline.daily", ("CN", "HK", "US")),
+        ),
+    ),
+    _ProviderSpec(
         "tencent_public",
         "腾讯公开行情",
         "tencent_public",
@@ -110,19 +120,24 @@ _PROVIDERS: tuple[_ProviderSpec, ...] = (
 
 # 与运行时实际尝试顺序保持一致：已配置且未熔断的源才会出现在顺序里。
 _DATASET_ORDERS: dict[tuple[str, str], tuple[str, ...]] = {
-    ("quote.realtime", "CN"): ("tencent_public", "sina_public"),
-    ("quote.realtime", "HK"): ("tencent_public", "sina_public"),
-    ("quote.realtime", "US"): ("finnhub", "tencent_public", "sina_public"),
+    ("quote.realtime", "CN"): ("futu_openapi", "tencent_public", "sina_public"),
+    ("quote.realtime", "HK"): ("futu_openapi", "tencent_public", "sina_public"),
+    ("quote.realtime", "US"): (
+        "futu_openapi",
+        "finnhub",
+        "tencent_public",
+        "sina_public",
+    ),
     ("quote.realtime", "CX"): ("bitget_cx", "binance_cx"),
-    ("kline.daily", "CN"): ("tencent_public",),
-    ("kline.daily", "HK"): ("tencent_public",),
-    ("kline.daily", "US"): ("tencent_public",),
+    ("kline.daily", "CN"): ("futu_openapi", "tencent_public"),
+    ("kline.daily", "HK"): ("futu_openapi", "tencent_public"),
+    ("kline.daily", "US"): ("futu_openapi", "tencent_public"),
     ("kline.minute", "CN"): ("tencent_public",),
     ("kline.minute", "HK"): ("tdx_mac_ex",),
     ("kline.minute", "US"): ("alpaca_minute_iex", "tdx_mac_ex"),
-    ("sparkline.daily", "CN"): ("tencent_public",),
-    ("sparkline.daily", "HK"): ("tencent_public",),
-    ("sparkline.daily", "US"): ("tencent_public",),
+    ("sparkline.daily", "CN"): ("futu_openapi", "tencent_public"),
+    ("sparkline.daily", "HK"): ("futu_openapi", "tencent_public"),
+    ("sparkline.daily", "US"): ("futu_openapi", "tencent_public"),
     ("cx.quote", "CX"): ("bitget_cx", "binance_cx"),
     ("cx.kline", "CX"): ("bitget_cx", "binance_cx"),
 }
@@ -161,7 +176,16 @@ def _flags(settings: object) -> dict[str, tuple[bool, bool, bool, Transport]]:
     tdx = bool(getattr(settings, "tdx_ex_enabled", False))
     cx = bool(getattr(settings, "exchange_quote_enabled", True))
     cx_ws = bool(getattr(settings, "exchange_quote_ws_enabled", False))
+    # 富途只要拿到 Token 就算配置完成；行情/历史两个开关任一打开即视为启用。
+    futu_token = _secret_configured(settings, "futu_access_token") or bool(
+        str(getattr(settings, "futu_token_file", "") or "").strip()
+    )
+    futu_enabled = futu_token and bool(
+        getattr(settings, "futu_quote_enabled", True)
+        or getattr(settings, "futu_history_enabled", True)
+    )
     return {
+        "futu_openapi": (futu_enabled, futu_token, False, "REST"),
         "tencent_public": (observation, observation, False, "REST"),
         "sina_public": (observation and fallback, observation and fallback, False, "REST"),
         "finnhub": (

@@ -6454,7 +6454,7 @@ export interface components {
              * @default tencent_public
              * @enum {string}
              */
-            source: "tencent_public" | "sina_public" | "tdx" | "finnhub_rest" | "finnhub_ws";
+            source: "futu_openapi" | "tencent_public" | "sina_public" | "tdx" | "finnhub_rest" | "finnhub_ws";
             /**
              * Fallback Used
              * @default false

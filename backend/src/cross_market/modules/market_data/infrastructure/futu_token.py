@@ -48,6 +48,11 @@ class FutuTokenStore:
         return bool(self._token)
 
     @property
+    def current(self) -> str:
+        """同步取当前 Token（构造时已从文件加载）；供同步构造的适配器初始化用。"""
+        return self._token
+
+    @property
     def refreshable(self) -> bool:
         return bool(self._refresh_token and self._client_id)
 
