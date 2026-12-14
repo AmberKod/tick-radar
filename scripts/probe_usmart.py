@@ -226,7 +226,10 @@ def describe_age(value: int, market: str) -> str:
 DIAGNOSIS = {
     107003: "走错网关：香港 open-jy.yxzq.com 要求 Authorization；SG 应使用 open-jy.usmartsg.com",
     107008: "网关没收到签名头：检查 X-Sign 与 X-Channel 是否发出",
-    107012: "非法 OPEN 请求：签名口径不符，或该渠道号未开通 OpenAPI（需向客户经理确认）",
+    107012: (
+        "网关在来源层拒绝，与签名和渠道号取值无关（实测：不存在的渠道号、乱码签名、"
+        "过期时间戳都返回同一码）。优先确认该渠道号已开通 OpenAPI、当前出口 IP 已报备"
+    ),
     300100: "非法请求：签名原文的拼接顺序或加密口径不符，加 --debug 看原文",
     300309: "手机号格式错误：检查 areaCode 与号码是否匹配",
     300701: "该手机号没有注册",
@@ -243,6 +246,17 @@ def diagnose(code: object) -> None:
         print(f"诊断：{text}")
     else:
         print("诊断：未收录的错误码，加 --debug 看签名原文后向平台确认。")
+    if code == 107012:
+        print(f"当前出口 IP：{public_ip()}（报备白名单时用这个）")
+
+
+def public_ip() -> str:
+    """取公网出口 IP，供报备白名单使用；失败不影响主流程。"""
+    try:
+        response = httpx.get("https://ifconfig.me/all.json", timeout=6)
+        return str(response.json().get("ip_addr") or "未知")
+    except Exception:  # noqa: BLE001
+        return "获取失败，可在浏览器访问 ifconfig.me 查看"
 
 
 async def do_login(client: httpx.AsyncClient, cfg: dict, env: str, debug: bool) -> int:
