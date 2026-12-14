@@ -75,9 +75,12 @@ TIMEOUT = 15
 
 
 def mask(value: str, keep: int = 6) -> str:
+    """渠道号本身就是短数字（文档示例 1001），短值直接显示，只有长值才截断。"""
     if not value:
         return "（空）"
-    return f"{value[:keep]}…（{len(value)} 位）" if len(value) > keep else "（过短）"
+    if len(value) <= keep:
+        return f"{value}（{len(value)} 位）"
+    return f"{value[:keep]}…（{len(value)} 位）"
 
 
 def load_private_key(path: Path) -> rsa.RSAPrivateKey:
@@ -136,7 +139,7 @@ def build_row(auth: str, channel: str, lang: str, req_id: str, ts: str, body: st
     return f"{auth}{channel}{lang}{req_id}{ts}{body}".encode()
 
 
-def call(
+async def call(
     client: httpx.AsyncClient,
     *,
     base: str,
@@ -172,7 +175,7 @@ def call(
     if debug:
         print("  [签名原文]", row.decode("utf-8", "replace"))
         print("  [X-Sign]", signature[:40] + "…")
-    response = client.post(
+    response = await client.post(
         f"{base}{path}",
         content=body.encode(),
         headers=headers,
@@ -207,9 +210,11 @@ def describe_age(value: int, market: str) -> str:
         return f"无法解析（{value}）"
     age = (datetime.now(UTC) - moment).total_seconds()
     local = moment.astimezone(MARKET_TZ.get(market, UTC)).strftime("%m-%d %H:%M:%S")
-    note = ""
-    if age > 3600:
-        note = "（疑似休市，非行情延迟）"
+    # 文档没有说明 latestTime 用的是交易所本地时区还是统一北京时间。美股若按北京
+    # 时间返回，这里会算出约 -13 小时的负数——显式标出来，避免被当成「未来时间」。
+    if age < -60:
+        return f"{age:.0f} 秒（负数：口径可能不是交易所本地时区）  源时间 {local}"
+    note = "（疑似休市，非行情延迟）" if age > 3600 else ""
     return f"{age:.0f} 秒{note}  源时间 {local}"
 
 
