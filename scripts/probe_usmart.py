@@ -47,15 +47,18 @@ import httpx
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
-# 行情与交易是两套域名：行情走 8443 端口，交易走 443。接入时要分别验连通性。
+# 行情与交易是两套域名：行情走 8443 端口，交易走 443。
+# 注意 SG 与香港是**两套网关**：open-jy.yxzq.com（香港）对登录要求 Authorization，
+# 而 open-jy.usmartsg.com（新加坡）只要求 X-Sign + X-Channel。用错域名会一直报
+# 「Token 不能为空」，看起来像缺凭证，其实是走错了网关。
 ENDPOINTS = {
     "prod": {
-        "trade": "https://open-jy.yxzq.com",
+        "trade": "https://open-jy.usmartsg.com",
         "quote": "https://open-hz.usmartsg.com:8443",
     },
     "uat": {
-        "trade": "https://open-jy-uat.yxzq.com",
-        "quote": "https://open-hz-uat.yxzq.com",
+        "trade": "https://open-jy-uat.usmartsg.com",
+        "quote": "https://open-hz-uat.usmartsg.com",
     },
 }
 LOGIN_PATH = "/user-server-sg/open-api/login"
@@ -218,6 +221,30 @@ def describe_age(value: int, market: str) -> str:
     return f"{age:.0f} 秒{note}  源时间 {local}"
 
 
+# 错误码含义：107xxx 来自网关（说明请求还没进业务层），300xxx 来自业务层。
+# 区分这两段很关键——前者是「连错了或头不全」，后者才是「凭证/参数不对」。
+DIAGNOSIS = {
+    107003: "走错网关：香港 open-jy.yxzq.com 要求 Authorization；SG 应使用 open-jy.usmartsg.com",
+    107008: "网关没收到签名头：检查 X-Sign 与 X-Channel 是否发出",
+    107012: "非法 OPEN 请求：签名口径不符，或该渠道号未开通 OpenAPI（需向客户经理确认）",
+    300100: "非法请求：签名原文的拼接顺序或加密口径不符，加 --debug 看原文",
+    300309: "手机号格式错误：检查 areaCode 与号码是否匹配",
+    300701: "该手机号没有注册",
+    300702: "密码错误次数过多，账号已锁定",
+    300703: "密码错误",
+    300705: "该账户未设置登录密码",
+    300809: "需要短信验证码：可能触发了新设备校验",
+}
+
+
+def diagnose(code: object) -> None:
+    text = DIAGNOSIS.get(code) if isinstance(code, int) else None
+    if text:
+        print(f"诊断：{text}")
+    else:
+        print("诊断：未收录的错误码，加 --debug 看签名原文后向平台确认。")
+
+
 async def do_login(client: httpx.AsyncClient, cfg: dict, env: str, debug: bool) -> int:
     phone = str(cfg.get("phone") or "").strip()
     if not phone:
@@ -235,8 +262,13 @@ async def do_login(client: httpx.AsyncClient, cfg: dict, env: str, debug: bool) 
         """隐私字段用公钥 RSA 加密后 safeBase64；与 X-Sign 的私钥不是同一套。"""
         return safe_b64(public_key.encrypt(text.encode(), padding.PKCS1v15()))
 
-    payload = {"phoneNumber": encrypt(phone), "password": encrypt(password)}
-    print(f"登录环境：{env}  渠道号：{mask(str(cfg['channel']))}")
+    # 登录体必须带区域号：86 中国、852 香港、65 新加坡、853 中国澳门、886 中国台湾。
+    payload = {
+        "areaCode": int(cfg.get("area_code") or 65),
+        "phoneNumber": encrypt(phone),
+        "password": encrypt(password),
+    }
+    print(f"登录环境：{env}  渠道号：{mask(str(cfg['channel']))}  区号：{payload['areaCode']}")
     result = await call(
         client,
         base=ENDPOINTS[env]["trade"],
@@ -246,26 +278,12 @@ async def do_login(client: httpx.AsyncClient, cfg: dict, env: str, debug: bool) 
         channel=str(cfg["channel"]),
         debug=debug,
     )
-    # 登录接口本身不需要 token，但网关可能要求 Authorization 头存在（缺失时报
-    # 107003「Token 不能為空」）。带上空值重试一次，两种情况都能过。
-    if result.get("code") == 107003:
-        print("  网关要求 Authorization 头存在，带空值重试一次……")
-        result = await call(
-            client,
-            base=ENDPOINTS[env]["trade"],
-            path=LOGIN_PATH,
-            payload=payload,
-            private_key=private_key,
-            channel=str(cfg["channel"]),
-            debug=debug,
-            always_auth=True,
-        )
     code = result.get("code")
     print(f"HTTP {result.get('_http_status')}  code={code}  msg={result.get('msg')}")
     data = result.get("data") or {}
     token = str(data.get("token") or "").strip()
     if code != 0 or not token:
-        print("登录失败。若 code=300100 多为签名或加密口径不符，可加 --debug 看签名原文。")
+        diagnose(code)
         if env == "uat":
             print("提示：UAT 域名通常只对登记 IP 开放，未登记时会卡在 TLS 握手超时。")
         return 1
