@@ -20,6 +20,9 @@
     # 2. 再测行情（默认读上面那个 token 文件）
     python scripts/probe_usmart.py
 
+    # 3. 期权行情可达性诊断（证券池 / 对照实验 / optionchain 参数试探）
+    python scripts/probe_usmart.py --options
+
 配置 `.local-secrets/usmart.json`（不进版本库）：
 
     {
@@ -65,9 +68,22 @@ LOGIN_PATH = "/user-server-sg/open-api/login"
 REALTIME_PATH = "/quotes-openservice/api/v1/realtime"
 MARKETSTATE_PATH = "/quotes-openservice/api/v1/marketstate"
 KLINE_PATH = "/quotes-openservice/api/v1/kline"
+ORDERBOOK_PATH = "/quotes-openservice/api/v1/orderbook"
+BASICINFO_PATH = "/quotes-openservice/api/v1/basicinfo"
+OPTIONCHAIN_PATH = "/quotes-openservice/api/v1/optionchain"
 
 # 沪深港美各取一个代表标的；港股四位码要补零（00700 而不是 700）。
 PROBES = ["hk00700", "sh600519", "sz000001", "usAAPL"]
+
+# 期权代码探测：正股（对照）、权证（同为衍生证券 type1=5 的对照）、以及几种期权写法。
+# 6 位行权价 `350000` 是唯一被 K 线接口接受的形状（8 位 `00350000` 直接报 code invalid）。
+OPTION_PROBES = [
+    "usAAPL",
+    "usRZLVW",
+    "usAAPL261218C350000",
+    "usAAPL261218P350000",
+    "usAAPL261218C250000",
+]
 MARKET_TZ = {
     "hk": ZoneInfo("Asia/Hong_Kong"),
     "sh": ZoneInfo("Asia/Shanghai"),
@@ -341,7 +357,8 @@ async def do_login(client: httpx.AsyncClient, cfg: dict, env: str, debug: bool) 
     return 0
 
 
-async def do_probe(client: httpx.AsyncClient, cfg: dict, debug: bool) -> int:
+def load_session(cfg: dict) -> tuple[str, str, rsa.RSAPrivateKey, str]:
+    """读 token 文件并组装后续调用要用的四件套：环境、渠道号、私钥、行情地址。"""
     token_file = Path(cfg.get("token_file") or ".local-secrets/usmart_token.json")
     record = load_token(token_file)
     token = str(record.get("token") or "").strip()
@@ -350,6 +367,102 @@ async def do_probe(client: httpx.AsyncClient, cfg: dict, debug: bool) -> int:
     env = str(record.get("env") or "prod")
     channel = str(record.get("channel") or cfg.get("channel") or "")
     private_key = load_private_key(Path(cfg["private_key"]))
+    return token, env, private_key, channel
+
+
+async def do_options(client: httpx.AsyncClient, cfg: dict, debug: bool) -> int:
+    """期权行情可达性诊断；结论靠对照实验而不是猜代码格式。
+
+    三层证据，缺一层就不能下结论：
+
+    1. **证券池**：`basicinfo` 拉全市场清单，看期权合约是否在册（`type1=5` 是衍生证券）。
+    2. **对照**：正股（`usAAPL`）与权证（`usRZLVW`，同为 `type1=5`）都能取到报价，
+       证明「衍生证券没有行情」这个假设不成立，问题只可能出在期权本身。
+    3. **判定**：`orderbook` 对期权回 `104 get secu failed`——这是「代码不在证券主数据里」，
+       与 `806109 权限错误` 是两件事，不能混为一谈。
+    """
+    token, env, private_key, channel = load_session(cfg)
+    base = ENDPOINTS[env]["quote"]
+    print(f"环境：{env}  行情地址：{base}  渠道号：{mask(channel)}")
+
+    async def post(path: str, payload: dict) -> dict:
+        return await call(
+            client,
+            base=base,
+            path=path,
+            payload=payload,
+            private_key=private_key,
+            channel=channel,
+            token=token,
+            debug=debug,
+        )
+
+    print("\n[1/3] 证券池：basicinfo 里有没有期权合约")
+    info = await post(BASICINFO_PATH, {"market": "us"})
+    rows = (info.get("data") or {}).get("list") or []
+    print(f"  美股证券总数 {len(rows)}  code={info.get('code')} msg={info.get('msg')}")
+    by_type: dict[object, int] = {}
+    for row in rows:
+        key = row.get("type1")
+        by_type[key] = by_type.get(key, 0) + 1
+    print(f"  type1 分布：{by_type}（5=衍生证券，1=股票，2=基金，6=指数）")
+    # 期权代码形如「正股代码 + 6 位到期日 + C/P + 6 位行权价」，在清单里会以正股开头。
+    # 只按正股前缀找是不够的：这里直接找「像期权」的条目，避免把权证误当期权。
+    option_like = [
+        row
+        for row in rows
+        if len(str(row.get("symbol") or "")) > 12
+        and str(row.get("symbol") or "")[-7:-6] in ("C", "P")
+        and str(row.get("symbol") or "")[-6:].isdigit()
+    ]
+    print(f"  形似期权的条目：{len(option_like)} 条")
+    if option_like:
+        for row in option_like[:5]:
+            print("   ", row)
+    print(
+        "  type1=5 样例："
+        + ", ".join(str(r.get("symbol")) for r in rows if r.get("type1") == 5)[:160]
+        + "（美股 5 类是权证/单位，不是期权）"
+    )
+
+    print("\n[2/3] 对照：正股 / 权证 / 期权 三种标的的 orderbook 与 realtime")
+    for code in OPTION_PROBES:
+        book = await post(ORDERBOOK_PATH, {"secuId": code})
+        quote = await post(REALTIME_PATH, {"secuIds": [code]})
+        row = ((quote.get("data") or {}).get("list") or [{}])[0]
+        print(
+            f"  {code:<22} orderbook code={book.get('code')!s:<4} msg={book.get('msg')!s:<18}"
+            f" | realtime price={row.get('latestPrice')!s:<8} bid={row.get('bidPrice')!s:<8}"
+            f" status={row.get('trdStatus')}"
+        )
+
+    print("\n[3/3] optionchain 参数试探（路径存在，但参数未知）")
+    guesses = [
+        {"market": "us", "symbol": "AAPL"},
+        {"market": "us", "secuId": "usAAPL"},
+        {"market": "us", "symbol": "AAPL", "expiry": "20261218"},
+        {"market": "us", "secuId": "usAAPL", "expiryDate": "20261218"},
+        {"market": "us", "secuId": "usAAPL", "expireDate": "2026-12-18"},
+    ]
+    for payload in guesses:
+        result = await post(OPTIONCHAIN_PATH, payload)
+        shown = json.dumps(payload, ensure_ascii=False)
+        print(f"  {shown:<58} code={result.get('code')} msg={result.get('msg')}")
+
+    print(
+        "\n结论读法：\n"
+        "  · 期权 orderbook 回 `104 get secu failed` 而权证能出价 → 合约不在证券主数据里，\n"
+        "    不是代码格式问题；\n"
+        "  · `basicinfo` 无任何期权合约、`optionchain` 全参数回 806000 →\n"
+        "    期权行情服务未对该渠道开放；\n"
+        "  · 与 `806109 权限错误` 区分：后者才是「有接口但账号没权限」，这里连证券都查不到。\n"
+        "  下一步只能向平台要「期权 secuId 编码规则 + optionchain 请求参数」或确认是否需单独开通。"
+    )
+    return 0
+
+
+async def do_probe(client: httpx.AsyncClient, cfg: dict, debug: bool) -> int:
+    token, env, private_key, channel = load_session(cfg)
     base = ENDPOINTS[env]["quote"]
     print(f"环境：{env}  行情地址：{base}  渠道号：{mask(channel)}")
 
@@ -447,6 +560,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=Path(".local-secrets/usmart.json"))
     parser.add_argument("--login", action="store_true", help="交互登录并把 token 存文件")
+    parser.add_argument(
+        "--options", action="store_true", help="期权行情可达性诊断（证券池/对照/接口试探）"
+    )
     parser.add_argument("--env", choices=["prod", "uat"], default="prod")
     parser.add_argument("--debug", action="store_true", help="打印签名原文与签名值")
     args = parser.parse_args()
@@ -458,6 +574,8 @@ def main() -> None:
         async with httpx.AsyncClient(follow_redirects=False) as client:
             if args.login:
                 return await do_login(client, cfg, args.env, args.debug)
+            if args.options:
+                return await do_options(client, cfg, args.debug)
             return await do_probe(client, cfg, args.debug)
 
     raise SystemExit(asyncio.run(runner()))
