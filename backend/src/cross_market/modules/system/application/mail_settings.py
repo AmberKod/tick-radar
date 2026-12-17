@@ -2,24 +2,22 @@
 
 from __future__ import annotations
 
-import os
 import re
-import secrets
-import tempfile
 from email.utils import parseaddr
-from pathlib import Path
 from typing import Literal
 
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from sqlalchemy import delete, select
 
+from cross_market.modules.system.application.settings_crypto import (
+    decrypt_secret,
+    encrypt_secret,
+)
 from cross_market.modules.system.infrastructure.models import SystemSetting
 from cross_market.shared.exceptions import AppError
 
 SETTING_KEY = "notifications.email"
 AAD = b"tick-radar:notifications.email:v1"
-KEY_BYTES = 32
 
 
 class EmailSettingsInput(BaseModel):
@@ -62,52 +60,6 @@ class EmailSettingsResponse(BaseModel):
     to_addresses: str = ""
 
 
-def _key(path_value: str) -> bytes:
-    path = Path(path_value)
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        os.chmod(path.parent, 0o700)
-        # 用同目录临时文件 + 排他硬链接发布，API 与 Worker 并发首次启动也不会读到半个密钥。
-        descriptor, temp_name = tempfile.mkstemp(prefix=".settings-key-", dir=path.parent)
-        temp = Path(temp_name)
-        try:
-            os.chmod(temp, 0o600)
-            with os.fdopen(descriptor, "wb") as stream:
-                stream.write(secrets.token_bytes(KEY_BYTES))
-                stream.flush()
-                os.fsync(stream.fileno())
-            try:
-                os.link(temp, path)
-            except FileExistsError:
-                pass
-        finally:
-            temp.unlink(missing_ok=True)
-        raw = path.read_bytes()
-    except OSError as error:
-        raise AppError(503, "SYSTEM_SETTINGS_KEY_UNAVAILABLE", "系统配置加密密钥不可用") from error
-    if len(raw) != KEY_BYTES:
-        raise AppError(503, "SYSTEM_SETTINGS_KEY_INVALID", "系统配置加密密钥无效")
-    return raw
-
-
-def _encrypt(path: str, plaintext: str) -> str:
-    nonce = secrets.token_bytes(12)
-    return AESGCM(_key(path)).encrypt(nonce, plaintext.encode(), AAD).hex() + "." + nonce.hex()
-
-
-def _decrypt(path: str, value: str) -> str:
-    try:
-        ciphertext, nonce = value.split(".", 1)
-        plaintext = AESGCM(_key(path)).decrypt(
-            bytes.fromhex(nonce), bytes.fromhex(ciphertext), AAD
-        )
-        return plaintext.decode()
-    except Exception as error:
-        raise AppError(
-            503, "SYSTEM_SETTINGS_DECRYPT_FAILED", "邮件配置无法解密，请重新保存配置"
-        ) from error
-
-
 def _record(row) -> dict | None:
     if row is None:
         return None
@@ -133,7 +85,7 @@ async def get_email_settings(session, key_file: str, *, include_password: bool =
     }
     if include_password:
         result["password"] = (
-            _decrypt(key_file, value["password_ciphertext"])
+            decrypt_secret(key_file, value["password_ciphertext"], AAD)
             if value.get("password_ciphertext")
             else ""
         )
@@ -161,7 +113,7 @@ async def save_email_settings(session, key_file: str, data: EmailSettingsInput):
     previous = _record(row) or {}
     password = data.password.get_secret_value()
     if not password and not data.clear_password and previous.get("password_ciphertext"):
-        password = _decrypt(key_file, previous["password_ciphertext"])
+        password = decrypt_secret(key_file, previous["password_ciphertext"], AAD)
     if bool(data.username.strip()) != bool(password):
         raise AppError(422, "SMTP_AUTH_INVALID", "SMTP 用户名与密码必须同时配置")
     value = {
@@ -171,7 +123,7 @@ async def save_email_settings(session, key_file: str, data: EmailSettingsInput):
         "username": data.username.strip(),
         "from_address": data.from_address.strip(),
         "to_addresses": ",".join(address.strip() for address in data.to_addresses.split(",")),
-        "password_ciphertext": _encrypt(key_file, password) if password else "",
+        "password_ciphertext": encrypt_secret(key_file, password, AAD) if password else "",
     }
     if row is None:
         row = SystemSetting(key=SETTING_KEY, value=value)

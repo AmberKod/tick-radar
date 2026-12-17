@@ -2,6 +2,16 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request, Response
 
+from cross_market.modules.system.application.channel_settings import (
+    ChannelName,
+    ChannelSettingsInput,
+    ChannelSettingsList,
+    ChannelSettingsResponse,
+    delete_channel_settings,
+    read_channel_settings,
+    read_one_channel_settings,
+    save_channel_settings,
+)
 from cross_market.modules.system.application.mail_settings import (
     EmailSettingsInput,
     EmailSettingsResponse,
@@ -37,4 +47,31 @@ async def write_email(data: EmailSettingsInput, request: Request, session: Sessi
 @router.delete("/email", status_code=204)
 async def delete_email(session: Session):
     await delete_email_settings(session)
+    return Response(status_code=204)
+
+
+@router.get("/channels", response_model=ChannelSettingsList)
+async def read_channels(request: Request, session: Session):
+    return await read_channel_settings(session, request.app.state.settings.system_settings_key_file)
+
+
+@router.get("/channels/{channel}", response_model=ChannelSettingsResponse)
+async def read_channel(channel: ChannelName, request: Request, session: Session):
+    return await read_one_channel_settings(
+        session, request.app.state.settings.system_settings_key_file, channel
+    )
+
+
+@router.put("/channels/{channel}", response_model=ChannelSettingsResponse)
+async def write_channel(
+    channel: ChannelName, data: ChannelSettingsInput, request: Request, session: Session
+):
+    return await save_channel_settings(
+        session, request.app.state.settings.system_settings_key_file, channel, data
+    )
+
+
+@router.delete("/channels/{channel}", status_code=204)
+async def delete_channel(channel: ChannelName, session: Session):
+    await delete_channel_settings(session, channel)
     return Response(status_code=204)

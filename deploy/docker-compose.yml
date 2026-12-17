@@ -95,15 +95,8 @@ x-backend: &backend
     TR_EXCHANGE_QUOTE_PROXY_URL: ${TR_EXCHANGE_QUOTE_PROXY_URL-${TR_EXCHANGE_QUOTE_PROXY:-}}
     TR_CALENDAR_CLOSED_DATES: ${TR_CALENDAR_CLOSED_DATES:-{}}
     TR_CORS_ORIGINS: '${TR_CORS_ORIGINS:-["http://127.0.0.1:15173"]}'
-    # 飞书/Bark/Telegram 仍使用服务端环境变量；邮件在系统设置页面管理。
-    # 邮件密码密文的加密密钥保存在 API/Worker 共用的持久化 Docker 卷中。
-    TR_NOTIFY_FEISHU_WEBHOOK_URL: ${TR_NOTIFY_FEISHU_WEBHOOK_URL:-}
-    TR_NOTIFY_FEISHU_SECRET: ${TR_NOTIFY_FEISHU_SECRET:-}
-    TR_NOTIFY_BARK_SERVER_URL: ${TR_NOTIFY_BARK_SERVER_URL:-https://api.day.app}
-    TR_NOTIFY_BARK_DEVICE_KEY: ${TR_NOTIFY_BARK_DEVICE_KEY:-}
-    TR_NOTIFY_TELEGRAM_BOT_TOKEN: ${TR_NOTIFY_TELEGRAM_BOT_TOKEN:-}
-    TR_NOTIFY_TELEGRAM_CHAT_ID: ${TR_NOTIFY_TELEGRAM_CHAT_ID:-}
-    TR_NOTIFY_TELEGRAM_PROXY_URL: ${TR_NOTIFY_TELEGRAM_PROXY_URL:-}
+    # 飞书/Bark/Telegram/SMTP 均由系统设置页面管理，凭据加密存库，不再从 .env 注入。
+    # 设置密文的加密密钥保存在 API/Worker 共用的持久化 Docker 卷中。
     TR_SYSTEM_SETTINGS_KEY_FILE: /var/lib/tick-radar-keys/system-settings.key
   networks: [app]
   logging:

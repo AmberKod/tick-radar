@@ -116,7 +116,7 @@ def registered_tasks(
         )
     if calendar is not None and getattr(settings, "schedule_reminders_enabled", True):
         tasks.append(partial(schedule_reminder, session_factory=session_factory, calendar=calendar))
-    # Sender 常驻后轮询系统设置；邮件可由管理页面随时启停，其他渠道仍读取环境配置。
+    # Sender 常驻后轮询系统设置；所有外部渠道都可由管理页面随时启停。
     if channel_sender is not None:
         tasks.append(
             partial(

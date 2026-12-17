@@ -447,6 +447,357 @@
         ]
       }
     },
+    "/api/v1/system/settings/channels": {
+      "get": {
+        "tags": [
+          "system settings"
+        ],
+        "summary": "Read Channels",
+        "operationId": "read_channels_api_v1_system_settings_channels_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelSettingsList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/system/settings/channels/{channel}": {
+      "get": {
+        "tags": [
+          "system settings"
+        ],
+        "summary": "Read Channel",
+        "operationId": "read_channel_api_v1_system_settings_channels__channel__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "channel",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "FEISHU",
+                "BARK",
+                "TELEGRAM"
+              ],
+              "type": "string",
+              "title": "Channel"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelSettingsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "system settings"
+        ],
+        "summary": "Write Channel",
+        "operationId": "write_channel_api_v1_system_settings_channels__channel__put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "channel",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "FEISHU",
+                "BARK",
+                "TELEGRAM"
+              ],
+              "type": "string",
+              "title": "Channel"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelSettingsInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelSettingsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "system settings"
+        ],
+        "summary": "Delete Channel",
+        "operationId": "delete_channel_api_v1_system_settings_channels__channel__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "channel",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "FEISHU",
+                "BARK",
+                "TELEGRAM"
+              ],
+              "type": "string",
+              "title": "Channel"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/auth/config": {
       "get": {
         "tags": [
@@ -14398,6 +14749,149 @@
           "priorities"
         ],
         "title": "CapabilitiesResponse"
+      },
+      "ChannelSettingsInput": {
+        "properties": {
+          "webhook_url": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Webhook Url",
+            "default": ""
+          },
+          "secret": {
+            "type": "string",
+            "format": "password",
+            "title": "Secret",
+            "default": "",
+            "writeOnly": true
+          },
+          "clear_secret": {
+            "type": "boolean",
+            "title": "Clear Secret",
+            "default": false
+          },
+          "server_url": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Server Url",
+            "default": "https://api.day.app"
+          },
+          "device_key": {
+            "type": "string",
+            "format": "password",
+            "title": "Device Key",
+            "default": "",
+            "writeOnly": true
+          },
+          "clear_device_key": {
+            "type": "boolean",
+            "title": "Clear Device Key",
+            "default": false
+          },
+          "bot_token": {
+            "type": "string",
+            "format": "password",
+            "title": "Bot Token",
+            "default": "",
+            "writeOnly": true
+          },
+          "chat_id": {
+            "type": "string",
+            "maxLength": 128,
+            "title": "Chat Id",
+            "default": ""
+          },
+          "proxy_url": {
+            "type": "string",
+            "format": "password",
+            "title": "Proxy Url",
+            "default": "",
+            "writeOnly": true
+          },
+          "clear_proxy": {
+            "type": "boolean",
+            "title": "Clear Proxy",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ChannelSettingsInput",
+        "description": "按渠道填写对应字段；未填写的密钥留空表示沿用已保存值。"
+      },
+      "ChannelSettingsList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChannelSettingsResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ChannelSettingsList"
+      },
+      "ChannelSettingsResponse": {
+        "properties": {
+          "channel": {
+            "type": "string",
+            "enum": [
+              "FEISHU",
+              "BARK",
+              "TELEGRAM"
+            ],
+            "title": "Channel"
+          },
+          "configured": {
+            "type": "boolean",
+            "title": "Configured"
+          },
+          "webhook_url_configured": {
+            "type": "boolean",
+            "title": "Webhook Url Configured",
+            "default": false
+          },
+          "secret_configured": {
+            "type": "boolean",
+            "title": "Secret Configured",
+            "default": false
+          },
+          "server_url": {
+            "type": "string",
+            "title": "Server Url",
+            "default": ""
+          },
+          "device_key_configured": {
+            "type": "boolean",
+            "title": "Device Key Configured",
+            "default": false
+          },
+          "chat_id": {
+            "type": "string",
+            "title": "Chat Id",
+            "default": ""
+          },
+          "bot_token_configured": {
+            "type": "boolean",
+            "title": "Bot Token Configured",
+            "default": false
+          },
+          "proxy_configured": {
+            "type": "boolean",
+            "title": "Proxy Configured",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "channel",
+          "configured"
+        ],
+        "title": "ChannelSettingsResponse"
       },
       "ClosePreviewRequest": {
         "properties": {

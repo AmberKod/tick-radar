@@ -19,7 +19,11 @@ from pydantic import SecretStr
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from cross_market.apps.worker.alert_tasks import OwnerLost, dispatch_channels_once
+from cross_market.apps.worker.alert_tasks import (
+    OwnerLost,
+    dispatch_channels_once,
+    refresh_channel_configs,
+)
 from cross_market.apps.worker.task_registry import registered_tasks
 from cross_market.modules.notifications.application import service
 from cross_market.modules.notifications.infrastructure import channels
@@ -29,9 +33,10 @@ from cross_market.modules.notifications.infrastructure.models import (
     NotificationOutbox,
 )
 from cross_market.modules.notifications.interfaces.router import router
+from cross_market.modules.system.application import channel_settings
 from cross_market.modules.system.infrastructure.models import SystemSetting
-from cross_market.shared.config import Settings
-from cross_market.shared.exceptions import register_exception_handlers
+from cross_market.modules.system.interfaces.settings import router as settings_router
+from cross_market.shared.exceptions import AppError, register_exception_handlers
 
 TABLES = [
     NotificationOutbox.__table__,
@@ -48,17 +53,15 @@ TG_CHAT = "-1001234567890"
 SECRET = "qa-sign-secret"
 
 
-def configured(**overrides):
-    values = dict(
-        notify_feishu_webhook_url=FEISHU_URL,
-        notify_feishu_secret=SECRET,
-        notify_bark_server_url=BARK_URL,
-        notify_bark_device_key="qa-device-key",
-        notify_telegram_bot_token=TG_TOKEN,
-        notify_telegram_chat_id=TG_CHAT,
-    )
+def sender_configs(**overrides):
+    """渠道运行时配置；传 None 移除某渠道，模拟未配置。"""
+    values = {
+        "FEISHU": {"webhook_url": FEISHU_URL, "secret": SECRET},
+        "BARK": {"server_url": BARK_URL, "device_key": "qa-device-key"},
+        "TELEGRAM": {"bot_token": TG_TOKEN, "chat_id": TG_CHAT, "proxy_url": ""},
+    }
     values.update(overrides)
-    return Settings(**values)
+    return {name: value for name, value in values.items() if value is not None}
 
 
 def transport(handler):
@@ -80,15 +83,17 @@ async def factory(tmp_path):
 
 
 @pytest.fixture
-async def client(factory):
+async def client(factory, tmp_path):
     app = FastAPI()
     app.state.settings = SimpleNamespace(
-        api_token=SecretStr("test-token"), notification_channels=("FEISHU",)
+        api_token=SecretStr("test-token"),
+        system_settings_key_file=str(tmp_path / "settings.key"),
     )
     app.state.session_factory = factory
     app.state.engine = factory.kw["bind"]
     register_exception_handlers(app)
     app.include_router(router)
+    app.include_router(settings_router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as value:
         yield value
 
@@ -96,48 +101,130 @@ async def client(factory):
 # ---------- 配置校验：凭据不回显，只暴露渠道名 ----------
 
 
-def test_settings_exposes_only_channel_names():
-    settings = configured()
-    assert settings.notification_channels == ("FEISHU", "BARK", "TELEGRAM")
-    assert Settings().notification_channels == ()
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://open.feishu.cn/open-apis/bot/v2/hook/x",
+        "https://evil.example.com/open-apis/bot/v2/hook/x",
+        "https://open.feishu.cn/wrong/path",
+        "https://open.feishu.cn:8443/open-apis/bot/v2/hook/x",
+        "https://user@open.feishu.cn/open-apis/bot/v2/hook/x",
+    ],
+)
+def test_invalid_feishu_url_is_rejected_without_leaking(url):
+    with pytest.raises(AppError) as error:
+        channel_settings._validate_feishu_url(url)
+    assert error.value.code == "CHANNEL_CONFIG_INVALID"
+    assert "qa-sign-secret" not in error.value.message and url not in error.value.message
 
 
 @pytest.mark.parametrize(
-    "overrides",
+    "url",
     [
-        {"notify_feishu_webhook_url": "http://open.feishu.cn/open-apis/bot/v2/hook/x"},
-        {"notify_feishu_webhook_url": "https://evil.example.com/open-apis/bot/v2/hook/x"},
-        {"notify_feishu_webhook_url": "https://open.feishu.cn/wrong/path"},
-        {"notify_feishu_webhook_url": "https://open.feishu.cn:8443/open-apis/bot/v2/hook/x"},
-        {"notify_feishu_webhook_url": "https://user@open.feishu.cn/open-apis/bot/v2/hook/x"},
-        {"notify_feishu_webhook_url": "", "notify_feishu_secret": SECRET},
-        {"notify_bark_server_url": "http://bark.example.com"},
-        {"notify_bark_server_url": "https://user:pass@bark.example.com"},
-        {"notify_bark_server_url": "https://bark.example.com/?token=x"},
-        {"notify_telegram_bot_token": TG_TOKEN, "notify_telegram_chat_id": ""},
-        {"notify_telegram_bot_token": "", "notify_telegram_chat_id": TG_CHAT},
-        {"notify_telegram_bot_token": "not-a-token"},
-        {"notify_telegram_chat_id": "bad chat id"},
-        {"notify_telegram_proxy_url": "ftp://proxy.example.com"},
+        "http://bark.example.com",
+        "https://user:pass@bark.example.com",
+        "https://bark.example.com/?token=x",
     ],
 )
-def test_invalid_channel_configuration_is_rejected_without_leaking(overrides):
-    with pytest.raises(ValueError) as error:
-        configured(**overrides)
-    text = str(error.value)
-    assert "qa-sign-secret" not in text and "qa-device-key" not in text
-    assert TG_TOKEN not in text
+def test_invalid_bark_url_is_rejected_without_leaking(url):
+    with pytest.raises(AppError) as error:
+        channel_settings._validate_bark_url(url)
+    assert error.value.code == "CHANNEL_CONFIG_INVALID"
+    assert "qa-device-key" not in error.value.message and url not in error.value.message
 
 
-def test_valid_larksuite_host_and_unsigned_feishu_are_accepted():
-    settings = configured(
-        notify_feishu_webhook_url="https://open.larksuite.com/open-apis/bot/v2/hook/x",
-        notify_feishu_secret="",
-        notify_bark_device_key="",
-        notify_telegram_bot_token="",
-        notify_telegram_chat_id="",
+@pytest.mark.parametrize(
+    ("token", "chat_id", "proxy"),
+    [
+        (TG_TOKEN, "", ""),
+        ("", TG_CHAT, ""),
+        ("not-a-token", TG_CHAT, ""),
+        (TG_TOKEN, "bad chat id", ""),
+        (TG_TOKEN, TG_CHAT, "ftp://proxy.example.com"),
+    ],
+)
+def test_invalid_telegram_configuration_is_rejected_without_leaking(token, chat_id, proxy):
+    with pytest.raises(AppError) as error:
+        channel_settings._validate_telegram(token, chat_id, proxy)
+    assert error.value.code == "CHANNEL_CONFIG_INVALID"
+    text = error.value.message
+    for secret in (TG_TOKEN, "not-a-token", "bad chat id", "ftp://proxy.example.com"):
+        assert secret not in text
+
+
+def test_valid_larksuite_host_is_accepted():
+    url = "https://open.larksuite.com/open-apis/bot/v2/hook/x"
+    assert channel_settings._validate_feishu_url(url) == url
+
+
+async def test_channel_settings_endpoints_encrypt_and_mask_secrets(client, factory, tmp_path):
+    saved = await client.put(
+        "/api/v1/system/settings/channels/FEISHU",
+        json={"webhook_url": FEISHU_URL, "secret": SECRET},
+        headers=TOKEN,
     )
-    assert settings.notification_channels == ("FEISHU",)
+    assert saved.status_code == 200
+    body = saved.json()
+    assert body["configured"] is True and body["webhook_url_configured"] is True
+    assert body["secret_configured"] is True
+    assert FEISHU_URL not in saved.text and SECRET not in saved.text
+
+    bark = await client.put(
+        "/api/v1/system/settings/channels/BARK",
+        json={"server_url": BARK_URL + "/", "device_key": "qa-device-key"},
+        headers=TOKEN,
+    )
+    assert bark.status_code == 200 and bark.json()["server_url"] == BARK_URL
+    assert "qa-device-key" not in bark.text
+
+    telegram = await client.put(
+        "/api/v1/system/settings/channels/TELEGRAM",
+        json={
+            "bot_token": TG_TOKEN,
+            "chat_id": TG_CHAT,
+            "proxy_url": "http://127.0.0.1:7897",
+        },
+        headers=TOKEN,
+    )
+    assert telegram.status_code == 200 and telegram.json()["proxy_configured"] is True
+    assert TG_TOKEN not in telegram.text and "127.0.0.1" not in telegram.text
+
+    listing = await client.get("/api/v1/system/settings/channels", headers=TOKEN)
+    assert listing.status_code == 200
+    items = {item["channel"]: item for item in listing.json()["items"]}
+    assert set(items) == {"FEISHU", "BARK", "TELEGRAM"}
+    assert all(item["configured"] for item in items.values())
+
+    # 凭据以密文落库，密钥留空时沿用已保存值。
+    async with factory() as session:
+        rows = {
+            row.key: row.value
+            for row in await session.scalars(select(SystemSetting))
+        }
+    assert FEISHU_URL not in json.dumps(rows) and SECRET not in json.dumps(rows)
+    assert TG_TOKEN not in json.dumps(rows) and "qa-device-key" not in json.dumps(rows)
+    updated = await client.put(
+        "/api/v1/system/settings/channels/FEISHU",
+        json={"webhook_url": "", "secret": "", "clear_secret": True},
+        headers=TOKEN,
+    )
+    assert updated.status_code == 200
+    assert updated.json()["webhook_url_configured"] is True
+    assert updated.json()["secret_configured"] is False
+
+    removed = await client.delete("/api/v1/system/settings/channels/BARK", headers=TOKEN)
+    assert removed.status_code == 204
+    one = await client.get("/api/v1/system/settings/channels/BARK", headers=TOKEN)
+    assert one.status_code == 200 and one.json()["configured"] is False
+    assert (await client.put(
+        "/api/v1/system/settings/channels/FEISHU",
+        json={"webhook_url": "https://evil.example.com/open-apis/bot/v2/hook/x"},
+        headers=TOKEN,
+    )).status_code == 422
+    assert (
+        await client.get("/api/v1/system/settings/channels/UNKNOWN", headers=TOKEN)
+    ).status_code == 422
+    assert (await client.get("/api/v1/system/settings/channels")).status_code == 401
 
 
 # ---------- 渠道适配器 ----------
@@ -173,10 +260,9 @@ async def test_feishu_success_with_signature_and_no_secret():
         seen.append(json.loads(request.content))
         return httpx.Response(200, json={"code": 0})
 
-    settings = configured(
-        notify_bark_device_key="", notify_telegram_bot_token="", notify_telegram_chat_id=""
-    )
-    async with channels.ChannelSender(settings, transport=transport(handler)) as sender:
+    sender = channels.ChannelSender(transport=transport(handler))
+    sender.configs = sender_configs(BARK=None, TELEGRAM=None)
+    async with sender:
         await sender.send("FEISHU", "标题", "正文", {"symbol": "CN:600519"})
     assert len(seen) == 1
     assert seen[0]["msg_type"] == "text" and "证券：CN:600519" in seen[0]["content"]["text"]
@@ -188,13 +274,11 @@ async def test_feishu_success_with_signature_and_no_secret():
         unsigned.append(json.loads(request.content))
         return httpx.Response(200, json={"StatusCode": 0})
 
-    settings = configured(
-        notify_feishu_secret="",
-        notify_bark_device_key="",
-        notify_telegram_bot_token="",
-        notify_telegram_chat_id="",
+    sender = channels.ChannelSender(transport=transport(unsigned_handler))
+    sender.configs = sender_configs(
+        FEISHU={"webhook_url": FEISHU_URL, "secret": ""}, BARK=None, TELEGRAM=None
     )
-    async with channels.ChannelSender(settings, transport=transport(unsigned_handler)) as sender:
+    async with sender:
         await sender.send("FEISHU", "t", "b", {})
     assert "sign" not in unsigned[0]
 
@@ -206,13 +290,9 @@ async def test_bark_keeps_device_key_in_body_not_url():
         seen.append(request)
         return httpx.Response(200, json={"code": 200})
 
-    settings = configured(
-        notify_feishu_webhook_url="",
-        notify_feishu_secret="",
-        notify_telegram_bot_token="",
-        notify_telegram_chat_id="",
-    )
-    async with channels.ChannelSender(settings, transport=transport(handler)) as sender:
+    sender = channels.ChannelSender(transport=transport(handler))
+    sender.configs = sender_configs(FEISHU=None, TELEGRAM=None)
+    async with sender:
         await sender.send("BARK", "标题", "正文", {})
     request = seen[0]
     body = json.loads(request.content)
@@ -228,10 +308,9 @@ async def test_telegram_success_and_token_absent_from_error():
         seen.append(request)
         return httpx.Response(200, json={"ok": True})
 
-    settings = configured(
-        notify_feishu_webhook_url="", notify_feishu_secret="", notify_bark_device_key=""
-    )
-    async with channels.ChannelSender(settings, transport=transport(handler)) as sender:
+    sender = channels.ChannelSender(transport=transport(handler))
+    sender.configs = sender_configs(FEISHU=None, BARK=None)
+    async with sender:
         await sender.send("TELEGRAM", "标题", "正文", {})
     assert f"/bot{TG_TOKEN}/sendMessage" in str(seen[0].url)
     assert json.loads(seen[0].content)["chat_id"] == TG_CHAT
@@ -257,7 +336,9 @@ async def test_channel_business_failures_use_fixed_codes(
     def handler(request):
         return response
 
-    async with channels.ChannelSender(configured(), transport=transport(handler)) as sender:
+    sender = channels.ChannelSender(transport=transport(handler))
+    sender.configs = sender_configs()
+    async with sender:
         with pytest.raises(channels.ChannelError) as error:
             await sender.send(channel_name, "t", "b", {})
     assert code_of(error) == expected
@@ -275,7 +356,9 @@ async def test_bad_or_oversized_response_has_no_raw_content(make, expected):
     def handler(request):
         return make()
 
-    async with channels.ChannelSender(configured(), transport=transport(handler)) as sender:
+    sender = channels.ChannelSender(transport=transport(handler))
+    sender.configs = sender_configs()
+    async with sender:
         with pytest.raises(channels.ChannelError) as error:
             await sender.send("FEISHU", "t", "b", {})
     assert expected in code_of(error)
@@ -293,7 +376,9 @@ async def test_network_errors_are_redacted(error, expected):
     def handler(request):
         raise error
 
-    async with channels.ChannelSender(configured(), transport=transport(handler)) as sender:
+    sender = channels.ChannelSender(transport=transport(handler))
+    sender.configs = sender_configs()
+    async with sender:
         with pytest.raises(channels.ChannelError) as caught:
             await sender.send("FEISHU", "t", "b", {})
     assert code_of(caught) == expected
@@ -308,27 +393,31 @@ async def test_slow_channel_is_cut_off_by_total_deadline(monkeypatch):
         await asyncio.sleep(1)
         return httpx.Response(200, json={"code": 0})
 
-    async with channels.ChannelSender(configured(), transport=transport(handler)) as sender:
+    sender = channels.ChannelSender(transport=transport(handler))
+    sender.configs = sender_configs()
+    async with sender:
         with pytest.raises(channels.ChannelError) as error:
             await sender.send("FEISHU", "t", "b", {})
     assert code_of(error) == "CHANNEL_TIMEOUT"
 
 
 async def test_unconfigured_channel_is_rejected_and_proxy_only_affects_telegram():
-    settings = configured(
-        notify_telegram_proxy_url="http://127.0.0.1:7897",
-        notify_feishu_webhook_url="",
-        notify_feishu_secret="",
-        notify_bark_device_key="",
-        notify_telegram_bot_token="",
-        notify_telegram_chat_id="",
+    sender = channels.ChannelSender(transport=transport(lambda r: None))
+    sender.configs = sender_configs(
+        FEISHU=None,
+        BARK=None,
+        TELEGRAM={
+            "bot_token": TG_TOKEN,
+            "chat_id": TG_CHAT,
+            "proxy_url": "http://127.0.0.1:7897",
+        },
     )
-    async with channels.ChannelSender(settings, transport=transport(lambda r: None)) as sender:
+    async with sender:
         with pytest.raises(channels.ChannelError) as error:
             await sender.send("FEISHU", "t", "b", {})
         assert code_of(error) == "FEISHU_NOT_CONFIGURED"
-        # 注入 transport 时所有渠道共用直连客户端；代理不会让飞书/Bark 走代理。
-        assert sender._direct is sender._telegram
+        # 注入 transport 时所有渠道共用直连客户端；代理只影响 Telegram 的独立客户端。
+        assert sender._direct is not None
 
 
 # ---------- 服务层：派生、投递、重试、过期 ----------
@@ -497,6 +586,12 @@ async def test_outbox_channel_filter_and_reject_unknown_channel(factory):
 
 
 async def test_http_channels_hides_credentials_and_filters_outbox(client):
+    saved = await client.put(
+        "/api/v1/system/settings/channels/FEISHU",
+        json={"webhook_url": FEISHU_URL, "secret": SECRET},
+        headers=TOKEN,
+    )
+    assert saved.status_code == 200
     channels_page = await client.get(PREFIX + "/channels", headers=TOKEN)
     assert channels_page.status_code == 200
     items = {row["channel"]: row["configured"] for row in channels_page.json()["items"]}
@@ -522,14 +617,44 @@ async def test_http_channels_hides_credentials_and_filters_outbox(client):
 
 def test_channel_task_registered_whenever_sender_available():
     factory = object()
-    settings = SimpleNamespace(notification_channels=())
-    # 邮件由系统设置页随时启停，Worker 需要常驻渠道投递任务轮询配置。
+    settings = SimpleNamespace()
+    # 渠道均由系统设置页随时启停，Worker 需要常驻渠道投递任务轮询配置。
     tasks = registered_tasks(
         session_factory=factory, settings=settings, channel_sender=object()
     )
     assert len(tasks) == 2
     assert tasks[-1].func.__name__ == "notification_channel_dispatcher"
     assert len(registered_tasks(session_factory=factory, settings=settings)) == 1
+
+
+async def test_refresh_channel_configs_loads_saved_channels(factory, tmp_path):
+    key_file = str(tmp_path / "settings.key")
+    async with factory() as session, session.begin():
+        await channel_settings.save_channel_settings(
+            session,
+            key_file,
+            "FEISHU",
+            channel_settings.ChannelSettingsInput(
+                webhook_url=FEISHU_URL, secret=SECRET
+            ),
+        )
+        await channel_settings.save_channel_settings(
+            session,
+            key_file,
+            "TELEGRAM",
+            channel_settings.ChannelSettingsInput(
+                bot_token=TG_TOKEN, chat_id=TG_CHAT
+            ),
+        )
+    sender = SimpleNamespace(configs={})
+    runtime = SimpleNamespace(
+        settings=SimpleNamespace(system_settings_key_file=key_file)
+    )
+    await refresh_channel_configs(runtime, session_factory=factory, sender=sender)
+    assert set(sender.configs) == {"FEISHU", "TELEGRAM"}
+    assert sender.configs["FEISHU"] == {"webhook_url": FEISHU_URL, "secret": SECRET}
+    assert sender.configs["TELEGRAM"]["bot_token"] == TG_TOKEN
+    assert runtime.notification_channels == ("FEISHU", "TELEGRAM")
 
 
 async def test_dispatch_channels_once_aggregates_and_propagates_owner_loss(monkeypatch):

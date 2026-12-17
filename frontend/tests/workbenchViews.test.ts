@@ -11,6 +11,7 @@ import { useSystemStore } from '../src/modules/system/stores/system'
 import * as dashboardApi from '../src/modules/dashboard/api'
 import * as analyticsApi from '../src/modules/analytics/api'
 import * as notificationsApi from '../src/modules/notifications/api'
+import * as settingsApi from '../src/modules/settings/api'
 
 vi.mock('../src/modules/dashboard/api', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/modules/dashboard/api')>()
@@ -36,6 +37,15 @@ vi.mock('../src/modules/analytics/api', () => ({
 vi.mock('../src/modules/notifications/api', () => ({
   getChannels: vi.fn(),
   testNotification: vi.fn(),
+}))
+
+vi.mock('../src/modules/settings/api', () => ({
+  getEmailSettings: vi.fn(),
+  saveEmailSettings: vi.fn(),
+  disableEmailSettings: vi.fn(),
+  getChannelSettings: vi.fn(),
+  saveChannelSettings: vi.fn(),
+  disableChannelSettings: vi.fn(),
 }))
 
 vi.mock('../src/modules/indicators/api', () => ({
@@ -258,6 +268,17 @@ describe('P0 工作台主视图与正式页面', () => {
       ],
     } as never)
     vi.mocked(notificationsApi.testNotification).mockResolvedValue({ id: 'ob-1' } as never)
+    vi.mocked(settingsApi.getEmailSettings).mockResolvedValue({
+      configured: false, host: '', port: 587, security: 'starttls', username: '',
+      password_configured: false, from_address: '', to_addresses: '',
+    })
+    vi.mocked(settingsApi.getChannelSettings).mockResolvedValue({
+      items: [
+        { channel: 'FEISHU', configured: false, webhook_url_configured: false, secret_configured: false, server_url: '', device_key_configured: false, chat_id: '', bot_token_configured: false, proxy_configured: false },
+        { channel: 'BARK', configured: true, webhook_url_configured: false, secret_configured: false, server_url: 'https://api.day.app', device_key_configured: true, chat_id: '', bot_token_configured: false, proxy_configured: false },
+        { channel: 'TELEGRAM', configured: false, webhook_url_configured: false, secret_configured: false, server_url: '', device_key_configured: false, chat_id: '', bot_token_configured: false, proxy_configured: false },
+      ],
+    })
     const system = useSystemStore()
     system.status = {
       tasks: [{ name: 'daily_snapshot', status: 'idle', detail: '尚未创建组合账户；创建账户并录入账本后，自动快照即可开始积累', last_success_at: null, checked_at: '2026-12-10T13:00:00Z', symbol_count: 0 }],
@@ -270,6 +291,9 @@ describe('P0 工作台主视图与正式页面', () => {
     expect(wrapper.text()).toContain('组合日终观察快照')
     expect(wrapper.text()).toContain('尚未创建组合账户')
     expect(wrapper.text()).toContain('已启用 1 个外部通知渠道')
+    expect(wrapper.text()).toContain('外部通知渠道配置')
+    expect(wrapper.text()).toContain('飞书自定义机器人')
+    expect(wrapper.find('[data-testid="settings-channel-configs"]').exists()).toBe(true)
     await wrapper.find('[data-testid="settings-test-notify"]').trigger('click')
     await flushPromises()
     expect(notificationsApi.testNotification).toHaveBeenCalledTimes(1)

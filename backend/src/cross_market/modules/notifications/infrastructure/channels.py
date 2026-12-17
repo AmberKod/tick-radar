@@ -55,25 +55,20 @@ def _code(value) -> str:
 class ChannelSender:
     """持有渠道专用 HTTP 客户端；代理只作用于 Telegram，其余渠道始终直连。"""
 
-    def __init__(self, settings, *, transport=None, clock=time.time):
+    def __init__(self, settings=None, *, transport=None, clock=time.time):
         self.settings = settings
         self.clock = clock
         self._transport = transport
         self._stack = AsyncExitStack()
-        self._direct = self._telegram = None
-        self.email_config: dict | None = None
+        self._direct = None
+        # Worker 每轮从系统设置刷新：channel -> 已解密配置字典；空表示未启用。
+        self.configs: dict[str, dict] = {}
 
     async def __aenter__(self):
         options = dict(timeout=TIMEOUT, follow_redirects=False, trust_env=False)
         self._direct = await self._stack.enter_async_context(
             httpx.AsyncClient(transport=self._transport, **options)
         )
-        proxy = self.settings.notify_telegram_proxy_url.get_secret_value()
-        self._telegram = self._direct
-        if proxy and self._transport is None:
-            self._telegram = await self._stack.enter_async_context(
-                httpx.AsyncClient(proxy=proxy, **options)
-            )
         return self
 
     async def __aexit__(self, *exc_info):
@@ -103,10 +98,7 @@ class ChannelSender:
         return data
 
     async def send(self, channel: str, title: str, body: str, payload: dict) -> None:
-        configured = channel in self.settings.notification_channels or (
-            channel == "EMAIL" and self.email_config is not None
-        )
-        if not configured:
+        if channel not in self.configs:
             raise ChannelError(f"{channel}_NOT_CONFIGURED")
         text = render(title, body, payload)
         try:
@@ -117,50 +109,59 @@ class ChannelSender:
             raise ChannelError("CHANNEL_TIMEOUT") from error
 
     async def _send_feishu(self, title: str, text: str) -> None:
+        config = self.configs["FEISHU"]
         message = {"msg_type": "text", "content": {"text": text}}
-        secret = self.settings.notify_feishu_secret.get_secret_value()
+        secret = config.get("secret", "")
         if secret:
             timestamp = int(self.clock())
             message |= {"timestamp": str(timestamp), "sign": feishu_sign(secret, timestamp)}
-        url = self.settings.notify_feishu_webhook_url.get_secret_value()
-        data = await self._post(self._direct, "FEISHU", url, message)
+        data = await self._post(self._direct, "FEISHU", config["webhook_url"], message)
         # 新旧两种成功标记：code == 0 或 StatusCode == 0。
         code = data.get("code", data.get("StatusCode"))
         if data["__status__"] != 200 or code != 0:
             raise ChannelError(f"FEISHU_HTTP_{data['__status__']}_CODE_{_code(code)}")
 
     async def _send_bark(self, title: str, text: str) -> None:
+        config = self.configs["BARK"]
         # 设备密钥放请求体，不进入地址。
         message = {
-            "device_key": self.settings.notify_bark_device_key.get_secret_value(),
+            "device_key": config["device_key"],
             "title": title,
             "body": text.split("\n", 1)[1] if "\n" in text else text,
             "group": "TickRadar",
         }
-        url = self.settings.notify_bark_server_url.rstrip("/") + "/push"
+        url = config["server_url"].rstrip("/") + "/push"
         data = await self._post(self._direct, "BARK", url, message)
         if data["__status__"] != 200 or data.get("code") != 200:
             raise ChannelError(f"BARK_HTTP_{data['__status__']}_CODE_{_code(data.get('code'))}")
 
     async def _send_telegram(self, title: str, text: str) -> None:
         # Bot API 把 Token 放在路径中：该地址不得写入日志、错误或接口响应。
-        token = self.settings.notify_telegram_bot_token.get_secret_value()
+        config = self.configs["TELEGRAM"]
+        token = config["bot_token"]
         message = {
-            "chat_id": self.settings.notify_telegram_chat_id,
+            "chat_id": config["chat_id"],
             "text": text,
             "disable_web_page_preview": True,
         }
         url = f"https://api.telegram.org/bot{token}/sendMessage"
-        data = await self._post(self._telegram, "TELEGRAM", url, message)
+        proxy = config.get("proxy_url", "")
+        if proxy and self._transport is None:
+            options = dict(timeout=TIMEOUT, follow_redirects=False, trust_env=False)
+            async with httpx.AsyncClient(proxy=proxy, **options) as client:
+                data = await self._post(client, "TELEGRAM", url, message)
+        else:
+            data = await self._post(self._direct, "TELEGRAM", url, message)
         if data["__status__"] != 200 or data.get("ok") is not True:
             code = _code(data.get("error_code"))
             raise ChannelError(f"TELEGRAM_HTTP_{data['__status__']}_CODE_{code}")
 
     async def _send_email(self, title: str, text: str) -> None:
-        if self.email_config is None:
+        config = self.configs.get("EMAIL")
+        if config is None:
             raise ChannelError("EMAIL_NOT_CONFIGURED")
         try:
-            await asyncio.to_thread(self._send_email_sync, self.email_config.copy(), title, text)
+            await asyncio.to_thread(self._send_email_sync, config.copy(), title, text)
         except ChannelError:
             raise
         except Exception as error:

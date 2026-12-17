@@ -16,7 +16,7 @@ from cross_market.modules.notifications.application.schemas import (
     NotificationTestRequest,
     OutboxStatus,
 )
-from cross_market.modules.system.application.mail_settings import get_email_settings
+from cross_market.modules.system.application.channel_settings import load_runtime_configs
 from cross_market.shared.database import get_session
 from cross_market.shared.exceptions import BUSINESS_ERROR_RESPONSES
 from cross_market.shared.identifiers import EntityId
@@ -54,17 +54,14 @@ async def read_all(session: Session):
 
 @router.get("/channels", response_model=NotificationChannels)
 async def channels(request: Request, session: Session):
-    configured = getattr(request.app.state.settings, "notification_channels", ())
-    email = await get_email_settings(
+    configs = await load_runtime_configs(
         session, getattr(request.app.state.settings, "system_settings_key_file", "")
     )
     items = [{"channel": service.IN_APP, "configured": True}]
     items.extend(
-        {"channel": name, "configured": name in configured}
+        {"channel": name, "configured": name in configs}
         for name in service.EXTERNAL_CHANNELS
-        if name != "EMAIL"
     )
-    items.append({"channel": "EMAIL", "configured": email is not None})
     return {"items": items}
 
 

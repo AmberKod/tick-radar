@@ -293,7 +293,7 @@ SSE 使用 `fetch` 流和内存 Token 请求头，连接及重连先发送最新
 
 ## 外部通知渠道（可选）
 
-通知模块在站内 `IN_APP` 之外提供飞书自定义机器人（`FEISHU`）、Bark（`BARK`）和 Telegram Bot（`TELEGRAM`）三个适配器；不引入 Apprise，也不改变预警规则与状态机。凭据只由后端从 `TR_NOTIFY_*` 环境变量读取，不写入日志、异常、接口响应或前端配置；`GET /api/v1/notifications/channels` 只返回渠道名和是否已配置。格式不合法时配置校验直接拒绝启动，示例见 `.env.example`，Compose 只把这些变量注入 API 与 Worker 容器。
+通知模块在站内 `IN_APP` 之外提供飞书自定义机器人（`FEISHU`）、Bark（`BARK`）、Telegram Bot（`TELEGRAM`）与 SMTP 邮件（`EMAIL`）四个适配器；不引入 Apprise，也不改变预警规则与状态机。四者均在「系统设置」页面配置与启停，凭据以 AES-GCM 密文存入 `t_system_setting`，密钥文件由 API 与 Worker 通过共享 Docker 卷访问，不写入日志、异常、接口响应或前端配置；`GET /api/v1/notifications/channels` 只返回渠道名和是否已配置。保存时校验地址与凭据格式，Worker 每轮自动加载最新配置，无需重启。
 
 - 迁移 `0014` 把 `t_alert_outbox` 的唯一约束从 `event_id` 改为 `(event_id, channel)`，同一事件每个渠道各一条记录；MySQL 在线先建新唯一约束再删旧索引，SQLite 走批处理迁移。存在外部渠道行时拒绝降级，离线升降级均拒绝。
 - `IN_APP` 记录首次投递（`attempts == 0`）且当时配置了外部渠道时，才按该时点的渠道集合派生外部记录；后续增删渠道不追溯补发历史事件。每渠道独立事务、独立退避、5 次失败转 DEAD、手动续试与窗口过期 EXPIRED 门禁；外部发送不可回滚，发送成功后事务若未提交会重发，因此外部渠道是“至少一次”语义，可能重复。
