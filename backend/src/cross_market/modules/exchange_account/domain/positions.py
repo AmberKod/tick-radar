@@ -157,3 +157,104 @@ def parse_bitget_accounts(payload: object) -> dict | None:
             ),
         }
     return None
+
+
+def _uta_data(payload: object) -> dict:
+    """UTA v3 响应：envelope 的 data 为对象，而不是数组。"""
+    if not isinstance(payload, dict):
+        raise AccountRecordError("INVALID_PROVIDER_RECORD")
+    if payload.get("code") != "00000" or payload.get("msg") != "success":
+        raise AccountRecordError("INVALID_PROVIDER_RECORD")
+    data = payload.get("data")
+    if not isinstance(data, dict):
+        raise AccountRecordError("INVALID_PROVIDER_RECORD")
+    return data
+
+
+def parse_bitget_uta_positions(payload: object) -> list[dict]:
+    """解析统一交易账户 `v3/position/current-position` 的 `data.list`。"""
+    data = _uta_data(payload)
+    records = data.get("list")
+    if not isinstance(records, list):
+        raise AccountRecordError("INVALID_PROVIDER_RECORD")
+    positions: list[dict] = []
+    for record in records:
+        if not isinstance(record, dict):
+            raise AccountRecordError("INVALID_PROVIDER_RECORD")
+        symbol = record.get("symbol")
+        if not isinstance(symbol, str) or SYMBOL_PATTERN.fullmatch(symbol) is None:
+            raise AccountRecordError("INVALID_PROVIDER_RECORD")
+        hold_side = record.get("posSide") or record.get("holdSide")
+        if hold_side not in POSITION_SIDE:
+            raise AccountRecordError("INVALID_PROVIDER_RECORD")
+        margin_coin = record.get("marginCoin")
+        if not isinstance(margin_coin, str) or not margin_coin:
+            raise AccountRecordError("INVALID_PROVIDER_RECORD")
+        c_time_raw = _optional_timestamp(record.get("createdTime") or record.get("cTime"))
+        positions.append(
+            {
+                "symbol": symbol,
+                "hold_side": hold_side,
+                "margin_coin": margin_coin,
+                "total": _finite_decimal(record.get("total"), non_negative=True),
+                "available": _optional_decimal(record.get("available"), non_negative=True),
+                "locked": _optional_decimal(record.get("frozen"), non_negative=True),
+                "open_price_avg": _finite_decimal(record.get("avgPrice"), positive=True),
+                "mark_price": _finite_decimal(record.get("markPrice"), positive=True),
+                "unrealized_pl": _finite_decimal(record.get("unrealisedPnl")),
+                "leverage": _finite_decimal(record.get("leverage"), positive=True),
+                "margin_size": None,
+                "position_balance": _optional_decimal(
+                    record.get("positionBalance"), non_negative=True
+                ),
+                "achieved_profits": None,
+                "liquidation_price": _optional_decimal(
+                    record.get("liquidationPrice"), non_negative=True
+                ),
+                "margin_mode": _optional_text(record.get("marginMode")),
+                "pos_mode": _optional_text(record.get("holdMode") or record.get("posMode")),
+                "margin_ratio": None,
+                "profit_rate": _optional_decimal(record.get("profitRate")),
+                "mmr": _optional_decimal(record.get("mmr"), non_negative=True),
+                # 平台返回的保本价可能为负数（资金费率/手续费累积），保留有符号原文。
+                "break_even_price": _optional_decimal(record.get("breakEvenPrice")),
+                "position_status": _optional_text(record.get("positionStatus")),
+                "c_time_raw": c_time_raw,
+                "open_time_utc": _utc_from_ms(c_time_raw),
+                "u_time_raw": _optional_timestamp(
+                    record.get("updatedTime") or record.get("uTime")
+                ),
+            }
+        )
+    return positions
+
+
+def parse_bitget_uta_accounts(payload: object) -> dict:
+    """解析统一交易账户 `v3/account/assets` 的总权益与 USDT 资产行。"""
+    data = _uta_data(payload)
+    assets = data.get("assets")
+    if not isinstance(assets, list):
+        raise AccountRecordError("INVALID_PROVIDER_RECORD")
+    usdt_asset = None
+    for asset in assets:
+        if not isinstance(asset, dict):
+            raise AccountRecordError("INVALID_PROVIDER_RECORD")
+        if asset.get("coin") == "USDT" and usdt_asset is None:
+            usdt_asset = asset
+    return {
+        "margin_coin": "USDT",
+        "account_equity": _finite_decimal(data.get("accountEquity"), non_negative=True),
+        "available": (
+            _optional_decimal(usdt_asset.get("available"), non_negative=True)
+            if usdt_asset is not None
+            else None
+        ),
+        "unrealized_pl": _optional_decimal(data.get("unrealisedPnl")),
+        "crossed_risk_rate": None,
+        "usdt_equity": _optional_decimal(data.get("usdtEquity"), non_negative=True),
+        "max_transfer_out": None,
+        "margin_ratio": _optional_decimal(data.get("mgnRatio"), non_negative=True),
+        "position_value": _optional_decimal(data.get("positionValue"), non_negative=True),
+        "mmr": _optional_decimal(data.get("mmr"), non_negative=True),
+        "effective_equity": _optional_decimal(data.get("effEquity"), non_negative=True),
+    }

@@ -11,11 +11,16 @@ export interface ExchangePositionDTO {
   unrealized_pl: string
   leverage: string
   margin_size: string | null
+  position_balance: string | null
   achieved_profits: string | null
   liquidation_price: string | null
   margin_mode: string | null
   pos_mode: string | null
   margin_ratio: string | null
+  profit_rate: string | null
+  mmr: string | null
+  break_even_price: string | null
+  position_status: string | null
   c_time_raw: string | null
   open_time_utc: string | null
   u_time_raw: string | null
@@ -24,11 +29,15 @@ export interface ExchangePositionDTO {
 export interface ExchangeAccountSummaryDTO {
   margin_coin: string
   account_equity: string
-  available: string
+  available: string | null
   unrealized_pl: string | null
   crossed_risk_rate: string | null
   usdt_equity: string | null
   max_transfer_out: string | null
+  margin_ratio: string | null
+  position_value: string | null
+  mmr: string | null
+  effective_equity: string | null
 }
 
 export interface ExchangeAccountError {
@@ -39,6 +48,7 @@ export interface ExchangeAccountError {
 export interface ExchangePositionsResponse {
   venue: 'BITGET'
   product_type: 'USDT-FUTURES'
+  account_mode: 'CLASSIC' | 'UTA'
   source: 'bitget_usdt_futures_private'
   configured: boolean
   account: ExchangeAccountSummaryDTO | null

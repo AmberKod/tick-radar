@@ -3621,7 +3621,7 @@ export interface components {
             /** Account Equity */
             account_equity: string;
             /** Available */
-            available: string;
+            available?: string | null;
             /** Unrealized Pl */
             unrealized_pl?: string | null;
             /** Crossed Risk Rate */
@@ -3630,6 +3630,14 @@ export interface components {
             usdt_equity?: string | null;
             /** Max Transfer Out */
             max_transfer_out?: string | null;
+            /** Margin Ratio */
+            margin_ratio?: string | null;
+            /** Position Value */
+            position_value?: string | null;
+            /** Mmr */
+            mmr?: string | null;
+            /** Effective Equity */
+            effective_equity?: string | null;
         };
         /**
          * ExchangeCandleBar
@@ -3797,6 +3805,8 @@ export interface components {
             leverage: string;
             /** Margin Size */
             margin_size?: string | null;
+            /** Position Balance */
+            position_balance?: string | null;
             /** Achieved Profits */
             achieved_profits?: string | null;
             /** Liquidation Price */
@@ -3807,6 +3817,14 @@ export interface components {
             pos_mode?: string | null;
             /** Margin Ratio */
             margin_ratio?: string | null;
+            /** Profit Rate */
+            profit_rate?: string | null;
+            /** Mmr */
+            mmr?: string | null;
+            /** Break Even Price */
+            break_even_price?: string | null;
+            /** Position Status */
+            position_status?: string | null;
             /** C Time Raw */
             c_time_raw?: string | null;
             /** Open Time Utc */
@@ -3828,6 +3846,12 @@ export interface components {
              * @constant
              */
             product_type: "USDT-FUTURES";
+            /**
+             * Account Mode
+             * @default CLASSIC
+             * @enum {string}
+             */
+            account_mode: "CLASSIC" | "UTA";
             /**
              * Source
              * @default bitget_usdt_futures_private

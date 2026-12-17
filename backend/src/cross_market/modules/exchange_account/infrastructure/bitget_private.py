@@ -23,6 +23,8 @@ from cross_market.modules.exchange_account.domain.positions import (
     AccountRecordError,
     parse_bitget_accounts,
     parse_bitget_positions,
+    parse_bitget_uta_accounts,
+    parse_bitget_uta_positions,
 )
 
 # 与公开行情观察域使用同一 Bitget 主机与超时/体积预算，但保持模块自包含，不跨模块引用基础设施层。
@@ -33,6 +35,8 @@ PRODUCT_TYPE = "USDT-FUTURES"
 MARGIN_COIN = "USDT"
 POSITIONS_PATH = "/api/v2/mix/position/all-position"
 ACCOUNTS_PATH = "/api/v2/mix/account/accounts"
+UTA_POSITIONS_PATH = "/api/v3/position/current-position"
+UTA_ACCOUNTS_PATH = "/api/v3/account/assets"
 
 
 class ExchangeAccountFailure(RuntimeError):
@@ -96,7 +100,8 @@ class BitgetPrivateSource:
         self.passphrase = passphrase
 
     async def _get(self, path: str, params: dict[str, str]) -> tuple[object, datetime]:
-        request_path = f"{path}?{urlencode(sorted(params.items()))}"
+        query = urlencode(sorted(params.items()))
+        request_path = f"{path}?{query}" if query else path
         headers = build_bitget_headers(
             self.api_key, self.api_secret, self.passphrase, "GET", request_path
         )
@@ -115,8 +120,9 @@ class BitgetPrivateSource:
                         raise ExchangeAccountFailure("LOCATION_RESTRICTED")
                     if response.status_code in (401, 403):
                         raise ExchangeAccountFailure("AUTH_FAILED")
-                    if response.status_code != 200:
+                    if response.status_code not in (200, 400):
                         raise ExchangeAccountFailure("PROVIDER_HTTP_ERROR")
+                    status_code = response.status_code
                     payload = bytearray()
                     async for chunk in response.aiter_bytes():
                         payload.extend(chunk)
@@ -133,10 +139,19 @@ class BitgetPrivateSource:
         try:
             parsed = json.loads(text)
         except ValueError as exc:
+            if status_code == 400:
+                raise ExchangeAccountFailure("PROVIDER_HTTP_ERROR") from exc
             raise ExchangeAccountFailure("INVALID_PROVIDER_RECORD") from exc
         if not isinstance(parsed, (dict, list)):
+            if status_code == 400:
+                raise ExchangeAccountFailure("PROVIDER_HTTP_ERROR")
             raise ExchangeAccountFailure("INVALID_PROVIDER_RECORD")
-        # 平台业务拒绝（无效 Key、Passphrase、权限或账户模式）不重试、不透出上游文案。
+        # UTA 账户调用经典 v2 接口会返回 HTTP 400 + code 40085，由调用方切换 v3 只读端点。
+        if status_code == 400:
+            if isinstance(parsed, dict) and parsed.get("code") == "40085":
+                raise ExchangeAccountFailure("UNSUPPORTED_ACCOUNT_MODE")
+            raise ExchangeAccountFailure("PROVIDER_HTTP_ERROR")
+        # 平台业务拒绝（无效 Key、Passphrase 或权限）不重试、不透出上游文案。
         if isinstance(parsed, dict) and parsed.get("code") != "00000":
             raise ExchangeAccountFailure("PROVIDER_REJECTED")
         return parsed, received_at
@@ -157,8 +172,31 @@ class BitgetPrivateSource:
         except AccountRecordError as exc:
             raise ExchangeAccountFailure(exc.code) from exc
 
-    async def fetch_snapshot(self) -> tuple[list[dict], dict | None, datetime]:
-        """顺序拉取持仓与账户摘要；任一失败即整次失败，不返回半份数据。"""
-        positions, positions_at = await self.fetch_positions()
-        account, accounts_at = await self.fetch_accounts()
-        return positions, account, max(positions_at, accounts_at)
+    async def fetch_uta_positions(self) -> tuple[list[dict], datetime]:
+        payload, received_at = await self._get(
+            UTA_POSITIONS_PATH, {"category": PRODUCT_TYPE}
+        )
+        try:
+            return parse_bitget_uta_positions(payload), received_at
+        except AccountRecordError as exc:
+            raise ExchangeAccountFailure(exc.code) from exc
+
+    async def fetch_uta_accounts(self) -> tuple[dict, datetime]:
+        payload, received_at = await self._get(UTA_ACCOUNTS_PATH, {})
+        try:
+            return parse_bitget_uta_accounts(payload), received_at
+        except AccountRecordError as exc:
+            raise ExchangeAccountFailure(exc.code) from exc
+
+    async def fetch_snapshot(self) -> tuple[list[dict], dict | None, datetime, str]:
+        """顺序拉取持仓与账户摘要；经典账户失败于 40085 时自动切换 UTA v3 只读端点。"""
+        try:
+            positions, positions_at = await self.fetch_positions()
+            account, accounts_at = await self.fetch_accounts()
+            return positions, account, max(positions_at, accounts_at), "CLASSIC"
+        except ExchangeAccountFailure as exc:
+            if exc.code != "UNSUPPORTED_ACCOUNT_MODE":
+                raise
+        positions, positions_at = await self.fetch_uta_positions()
+        account, accounts_at = await self.fetch_uta_accounts()
+        return positions, account, max(positions_at, accounts_at), "UTA"

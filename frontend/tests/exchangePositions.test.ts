@@ -19,6 +19,7 @@ import { workspaceModules } from '../src/app/router/modules'
 const response: ExchangePositionsResponse = {
   venue: 'BITGET',
   product_type: 'USDT-FUTURES',
+  account_mode: 'CLASSIC',
   source: 'bitget_usdt_futures_private',
   configured: true,
   account: {
@@ -29,6 +30,10 @@ const response: ExchangePositionsResponse = {
     crossed_risk_rate: '0.12',
     usdt_equity: '123.45',
     max_transfer_out: '100',
+    margin_ratio: null,
+    position_value: null,
+    mmr: null,
+    effective_equity: null,
   },
   positions: [
     {
@@ -43,11 +48,16 @@ const response: ExchangePositionsResponse = {
       unrealized_pl: '0.03',
       leverage: '20',
       margin_size: '3.73555',
+      position_balance: null,
       achieved_profits: '0',
       liquidation_price: '31725.023602417',
       margin_mode: 'crossed',
       pos_mode: 'hedge_mode',
       margin_ratio: '0.029550120396',
+      profit_rate: null,
+      mmr: null,
+      break_even_price: null,
+      position_status: null,
       c_time_raw: '1700807507275',
       open_time_utc: '2023-11-24T06:31:47.275000Z',
       u_time_raw: null,
@@ -123,6 +133,39 @@ describe('Bitget 合约持仓页', () => {
     expect(wrapper.find('[data-testid="positions-provider-error"]').text()).toContain('系统设置')
     expect(wrapper.find('[data-testid="positions-empty"]').text()).toContain('尚未配置')
     expect(wrapper.find('[data-testid="position-row"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('统一交易账户（UTA）展示风险率、持仓价值与保本价', async () => {
+    vi.mocked(api.getBitgetPositions).mockResolvedValue({
+      ...response,
+      account_mode: 'UTA',
+      account: {
+        ...response.account!,
+        crossed_risk_rate: null,
+        margin_ratio: '0.0625',
+        position_value: '1854.92711852',
+        mmr: '34.08',
+        max_transfer_out: null,
+      },
+      positions: [{
+        ...response.positions[0]!,
+        margin_size: null,
+        position_balance: '5.435199',
+        break_even_price: '107539.2',
+        profit_rate: '-1.7221',
+        mmr: '0.025',
+        position_status: 'normal',
+      }],
+    })
+    const wrapper = page()
+    await flushPromises()
+    expect(wrapper.text()).toContain('统一交易账户 (UTA)')
+    expect(wrapper.text()).toContain('0.0625')
+    expect(wrapper.text()).toContain('1854.92711852')
+    expect(wrapper.text()).toContain('5.435199')
+    expect(wrapper.text()).toContain('保本 107539.2')
+    expect(wrapper.text()).toContain('盈亏率 -1.7221')
     wrapper.unmount()
   })
 

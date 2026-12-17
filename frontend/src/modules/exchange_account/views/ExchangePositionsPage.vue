@@ -34,6 +34,12 @@ const cacheAge = computed(() => {
   return value == null || !Number.isFinite(value) ? '' : `缓存龄 ${value.toFixed(1)} 秒`
 })
 const needsSetup = computed(() => data.value?.error?.code === 'NOT_CONFIGURED')
+const accountModeLabel = computed(() =>
+  data.value?.account_mode === 'UTA' ? '统一交易账户 (UTA)' : '经典合约账户',
+)
+const riskRate = computed(() => account.value?.crossed_risk_rate ?? account.value?.margin_ratio ?? null)
+const marginText = (item: ExchangePositionDTO): string =>
+  text(item.margin_size ?? item.position_balance)
 
 async function load(forceRefresh = false) {
   const current = ++revision
@@ -115,10 +121,10 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
     </NAlert>
 
     <section class="panel business-panel" data-testid="positions-account">
-      <h2>账户摘要 <small>USDT 保证金 · 平台原文 · {{ checkedAt }}</small></h2>
+      <h2>账户摘要 <small>{{ accountModeLabel }} · USDT 保证金 · 平台原文 · {{ checkedAt }}</small></h2>
       <div v-if="account" class="account-grid">
         <article class="account-card">
-          <span>账户权益（USDT）</span>
+          <span>账户权益（平台原文）</span>
           <strong data-testid="account-equity">{{ text(account.account_equity) }}</strong>
         </article>
         <article class="account-card">
@@ -126,12 +132,12 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
           <strong data-testid="account-available">{{ text(account.available) }}</strong>
         </article>
         <article class="account-card">
-          <span>未实现盈亏（USDT）</span>
+          <span>未实现盈亏（平台原文）</span>
           <strong :class="pnlClass(account.unrealized_pl)" data-testid="account-unrealized">{{ text(account.unrealized_pl) }}</strong>
         </article>
         <article class="account-card">
-          <span>全仓风险率</span>
-          <strong>{{ text(account.crossed_risk_rate) }}</strong>
+          <span>风险率（平台原文）</span>
+          <strong>{{ text(riskRate) }}</strong>
         </article>
         <article class="account-card">
           <span>USDT 权益</span>
@@ -140,6 +146,14 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
         <article class="account-card">
           <span>最大可转出</span>
           <strong>{{ text(account.max_transfer_out) }}</strong>
+        </article>
+        <article v-if="account.position_value != null" class="account-card">
+          <span>持仓价值（平台原文）</span>
+          <strong>{{ text(account.position_value) }}</strong>
+        </article>
+        <article v-if="account.mmr != null" class="account-card">
+          <span>维持保证金 MMR</span>
+          <strong>{{ text(account.mmr) }}</strong>
         </article>
       </div>
       <p v-else class="muted">{{ data?.configured ? '未返回 USDT 保证金账户摘要。' : '尚未读取到账户摘要。' }}</p>
@@ -171,11 +185,14 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
               </td>
               <td>{{ text(item.total) }}</td>
               <td>{{ text(item.available) }}</td>
-              <td>{{ text(item.open_price_avg) }}</td>
+              <td>{{ text(item.open_price_avg) }}<small v-if="item.break_even_price != null">保本 {{ item.break_even_price }}</small></td>
               <td>{{ text(item.mark_price) }}</td>
-              <td :class="pnlClass(item.unrealized_pl)" data-testid="position-unrealized">{{ text(item.unrealized_pl) }}</td>
+              <td :class="pnlClass(item.unrealized_pl)" data-testid="position-unrealized">
+                {{ text(item.unrealized_pl) }}
+                <small v-if="item.profit_rate != null">盈亏率 {{ item.profit_rate }}</small>
+              </td>
               <td>{{ text(item.leverage) }}x</td>
-              <td>{{ text(item.margin_size) }}</td>
+              <td>{{ marginText(item) }}</td>
               <td>{{ text(item.liquidation_price) }}</td>
               <td>{{ marginModeLabel(item.margin_mode) }}<small v-if="item.pos_mode">{{ item.pos_mode }}</small></td>
               <td>{{ time(item.open_time_utc) }}<small v-if="item.c_time_raw">cTime {{ item.c_time_raw }}</small></td>

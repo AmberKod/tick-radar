@@ -37,6 +37,7 @@ ERROR_MESSAGES = {
     "SETTINGS_UNAVAILABLE": "读取系统设置失败，未发起私有接口请求",
     "AUTH_FAILED": "Bitget 鉴权失败，请检查 API Key、Secret、Passphrase 及只读权限",
     "PROVIDER_REJECTED": "平台拒绝了只读查询，请检查 API Key 权限或账户模式",
+    "UNSUPPORTED_ACCOUNT_MODE": "账户模式暂不支持，未能切换到统一交易账户只读端点",
     "PROVIDER_TIMEOUT": "Bitget 私有接口请求超时",
     "PROVIDER_UNAVAILABLE": "Bitget 私有接口不可达",
     "PROVIDER_HTTP_ERROR": "Bitget 私有接口返回非成功状态",
@@ -210,7 +211,7 @@ class ExchangeAccountService:
                 passphrase=credentials["passphrase"],
             )
             try:
-                positions, account, received_at = await source.fetch_snapshot()
+                positions, account, received_at, account_mode = await source.fetch_snapshot()
             except ExchangeAccountFailure as exc:
                 return self._fallback(
                     configured=True,
@@ -221,6 +222,7 @@ class ExchangeAccountService:
                 )
             response = ExchangePositionsResponse(
                 configured=True,
+                account_mode=account_mode,
                 account=ExchangeAccountSummaryDTO(**account) if account is not None else None,
                 positions=[ExchangePositionDTO(**item) for item in positions],
                 received_at=received_at,

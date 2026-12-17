@@ -35,11 +35,16 @@ class ExchangePositionDTO(BaseModel):
     unrealized_pl: str
     leverage: str
     margin_size: str | None = None
+    position_balance: str | None = None
     achieved_profits: str | None = None
     liquidation_price: str | None = None
     margin_mode: str | None = None
     pos_mode: str | None = None
     margin_ratio: str | None = None
+    profit_rate: str | None = None
+    mmr: str | None = None
+    break_even_price: str | None = None
+    position_status: str | None = None
     # 平台原文 13 位毫秒时间戳；语义（开仓时间等）未在系统内二次推断。
     c_time_raw: str | None = None
     open_time_utc: datetime | None = None
@@ -49,16 +54,21 @@ class ExchangePositionDTO(BaseModel):
 class ExchangeAccountSummaryDTO(BaseModel):
     margin_coin: str
     account_equity: str
-    available: str
+    available: str | None = None
     unrealized_pl: str | None = None
     crossed_risk_rate: str | None = None
     usdt_equity: str | None = None
     max_transfer_out: str | None = None
+    margin_ratio: str | None = None
+    position_value: str | None = None
+    mmr: str | None = None
+    effective_equity: str | None = None
 
 
 class ExchangePositionsResponse(BaseModel):
     venue: Literal["BITGET"] = "BITGET"
     product_type: Literal["USDT-FUTURES"] = "USDT-FUTURES"
+    account_mode: Literal["CLASSIC", "UTA"] = "CLASSIC"
     source: Literal["bitget_usdt_futures_private"] = "bitget_usdt_futures_private"
     configured: bool = False
     account: ExchangeAccountSummaryDTO | None = None

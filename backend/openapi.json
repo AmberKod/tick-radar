@@ -16639,7 +16639,14 @@
             "title": "Account Equity"
           },
           "available": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Available"
           },
           "unrealized_pl": {
@@ -16685,13 +16692,56 @@
               }
             ],
             "title": "Max Transfer Out"
+          },
+          "margin_ratio": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin Ratio"
+          },
+          "position_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position Value"
+          },
+          "mmr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mmr"
+          },
+          "effective_equity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Equity"
           }
         },
         "type": "object",
         "required": [
           "margin_coin",
-          "account_equity",
-          "available"
+          "account_equity"
         ],
         "title": "ExchangeAccountSummaryDTO"
       },
@@ -17061,6 +17111,17 @@
             ],
             "title": "Margin Size"
           },
+          "position_balance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position Balance"
+          },
           "achieved_profits": {
             "anyOf": [
               {
@@ -17115,6 +17176,50 @@
               }
             ],
             "title": "Margin Ratio"
+          },
+          "profit_rate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profit Rate"
+          },
+          "mmr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mmr"
+          },
+          "break_even_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Break Even Price"
+          },
+          "position_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position Status"
           },
           "c_time_raw": {
             "anyOf": [
@@ -17177,6 +17282,15 @@
             "const": "USDT-FUTURES",
             "title": "Product Type",
             "default": "USDT-FUTURES"
+          },
+          "account_mode": {
+            "type": "string",
+            "enum": [
+              "CLASSIC",
+              "UTA"
+            ],
+            "title": "Account Mode",
+            "default": "CLASSIC"
           },
           "source": {
             "type": "string",

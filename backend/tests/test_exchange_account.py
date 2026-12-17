@@ -32,6 +32,8 @@ from cross_market.modules.exchange_account.domain.positions import (
     AccountRecordError,
     parse_bitget_accounts,
     parse_bitget_positions,
+    parse_bitget_uta_accounts,
+    parse_bitget_uta_positions,
 )
 from cross_market.modules.exchange_account.infrastructure.bitget_private import (
     BitgetPrivateSource,
@@ -106,6 +108,97 @@ ACCOUNTS_RAW = {
         }
     ],
 }
+
+
+CLASSIC_MODE_ERROR = {
+    "code": "40085",
+    "msg": (
+        "You are in Unified Account mode, and the Classic Account API is not supported"
+        " at this time"
+    ),
+    "requestTime": 1797522454872,
+    "data": None,
+}
+UTA_POSITIONS_RAW = {
+    "code": "00000",
+    "msg": "success",
+    "requestTime": 1750929905423,
+    "data": {
+        "list": [
+            {
+                "category": "USDT-FUTURES",
+                "symbol": "BTCUSDT",
+                "marginCoin": "USDT",
+                "holdMode": "hedge_mode",
+                "posSide": "long",
+                "marginMode": "crossed",
+                "positionBalance": "5.435199",
+                "available": "0.001",
+                "frozen": "0",
+                "total": "0.001",
+                "leverage": "20",
+                "curRealisedPnl": "0",
+                "avgPrice": "107410.3",
+                "positionStatus": "normal",
+                "unrealisedPnl": "0.0047",
+                "liquidationPrice": "0",
+                "mmr": "0.004",
+                "profitRate": "0.0008647337475591",
+                "markPrice": "107415.3",
+                "breakEvenPrice": "107539.2",
+                "totalFunding": "0",
+                "openFeeTotal": "-0.06444618",
+                "closeFeeTotal": "0",
+                "createdTime": "1750495670699",
+                "updatedTime": "1750929883465",
+            }
+        ]
+    },
+}
+UTA_ACCOUNTS_RAW = {
+    "code": "00000",
+    "msg": "success",
+    "requestTime": 1749980065089,
+    "data": {
+        "accountEquity": "578.82309563",
+        "usdtEquity": "579.43991876",
+        "btcEquity": "0.01271934",
+        "unrealisedPnl": "-881.80357513",
+        "usdtUnrealisedPnl": "-882.74326958",
+        "effEquity": "544.98371297",
+        "mmr": "34.08",
+        "imr": "133.88",
+        "mgnRatio": "0.0625",
+        "positionValue": "1854.92711852",
+        "leverage": "3.4",
+        "assets": [
+            {
+                "coin": "USDT",
+                "equity": "545.56447515",
+                "usdValue": "544.98371297",
+                "balance": "1428.30774473",
+                "available": "545.56447515",
+                "debt": "0",
+                "locked": "0",
+                "bonus": "0",
+            }
+        ],
+    },
+}
+
+
+def make_uta_transport(seen: list[httpx.Request]):
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.path.startswith("/api/v2/"):
+            return httpx.Response(400, json=CLASSIC_MODE_ERROR)
+        if request.url.path == "/api/v3/position/current-position":
+            return httpx.Response(200, json=UTA_POSITIONS_RAW)
+        if request.url.path == "/api/v3/account/assets":
+            return httpx.Response(200, json=UTA_ACCOUNTS_RAW)
+        return httpx.Response(404)
+
+    return httpx.MockTransport(handler)
 
 
 def make_transport(seen: list[httpx.Request], *, positions=None, accounts=None, status=200):
@@ -223,6 +316,49 @@ def test_parse_accounts_finds_usdt_row_and_returns_none_when_missing():
     assert parse_bitget_accounts(other) is None
 
 
+def test_parse_uta_positions_and_accounts():
+    positions = parse_bitget_uta_positions(UTA_POSITIONS_RAW)
+    assert len(positions) == 1
+    item = positions[0]
+    assert item["symbol"] == "BTCUSDT"
+    assert item["hold_side"] == "long"
+    assert item["total"] == "0.001"
+    assert item["open_price_avg"] == "107410.3"
+    assert item["mark_price"] == "107415.3"
+    assert item["unrealized_pl"] == "0.0047"
+    assert item["leverage"] == "20"
+    assert item["position_balance"] == "5.435199"
+    assert item["margin_size"] is None
+    assert item["break_even_price"] == "107539.2"
+    assert item["profit_rate"] == "0.0008647337475591"
+    assert item["mmr"] == "0.004"
+    assert item["position_status"] == "normal"
+    assert item["pos_mode"] == "hedge_mode"
+    assert item["c_time_raw"] == "1750495670699"
+    assert item["open_time_utc"] == datetime(2025, 6, 21, 8, 47, 50, 699000, tzinfo=UTC)
+
+    account = parse_bitget_uta_accounts(UTA_ACCOUNTS_RAW)
+    assert account["account_equity"] == "578.82309563"
+    assert account["available"] == "545.56447515"
+    assert account["unrealized_pl"] == "-881.80357513"
+    assert account["usdt_equity"] == "579.43991876"
+    assert account["margin_ratio"] == "0.0625"
+    assert account["position_value"] == "1854.92711852"
+    assert account["mmr"] == "34.08"
+    assert account["effective_equity"] == "544.98371297"
+
+    signed = json.loads(json.dumps(UTA_POSITIONS_RAW))
+    signed["data"]["list"][0]["breakEvenPrice"] = "-136.78"
+    assert parse_bitget_uta_positions(signed)[0]["break_even_price"] == "-136.78"
+
+    broken = json.loads(json.dumps(UTA_POSITIONS_RAW))
+    broken["data"]["list"][0]["avgPrice"] = "NaN"
+    with pytest.raises(AccountRecordError):
+        parse_bitget_uta_positions(broken)
+    with pytest.raises(AccountRecordError):
+        parse_bitget_uta_positions({"code": "00000", "msg": "success", "data": []})
+
+
 # ---------- 私有客户端 ----------
 
 
@@ -232,7 +368,8 @@ async def test_private_source_signs_requests_and_parses_snapshot():
         source = BitgetPrivateSource(
             client, api_key=API_KEY, api_secret=API_SECRET, passphrase=PASSPHRASE
         )
-        positions, account, received_at = await source.fetch_snapshot()
+        positions, account, received_at, account_mode = await source.fetch_snapshot()
+    assert account_mode == "CLASSIC"
     assert len(seen) == 2
     assert [request.url.path for request in seen] == [
         "/api/v2/mix/position/all-position",
@@ -258,6 +395,54 @@ async def test_private_source_signs_requests_and_parses_snapshot():
     assert positions[0]["symbol"] == "BTCUSDT"
     assert account["account_equity"] == "123.45"
     assert received_at.tzinfo is not None
+
+
+async def test_private_source_falls_back_to_uta_when_classic_is_unsupported():
+    seen: list[httpx.Request] = []
+    async with httpx.AsyncClient(transport=make_uta_transport(seen)) as client:
+        source = BitgetPrivateSource(
+            client, api_key=API_KEY, api_secret=API_SECRET, passphrase=PASSPHRASE
+        )
+        positions, account, received_at, account_mode = await source.fetch_snapshot()
+    assert account_mode == "UTA"
+    assert [request.url.path for request in seen] == [
+        "/api/v2/mix/position/all-position",
+        "/api/v3/position/current-position",
+        "/api/v3/account/assets",
+    ]
+    assert seen[1].url.query.decode() == "category=USDT-FUTURES"
+    assert seen[2].url.query.decode() == ""
+    for request in seen[1:]:
+        timestamp = request.headers["ACCESS-TIMESTAMP"]
+        query = request.url.query.decode()
+        path = request.url.path + (f"?{query}" if query else "")
+        assert request.headers["ACCESS-SIGN"] == bitget_signature(
+            API_SECRET, timestamp, "GET", path
+        )
+    assert positions[0]["symbol"] == "BTCUSDT"
+    assert positions[0]["position_balance"] == "5.435199"
+    assert account["available"] == "545.56447515"
+    assert account["margin_ratio"] == "0.0625"
+    assert received_at.tzinfo is not None
+
+
+async def test_service_supports_uta_account_mode(factory, tmp_path):
+    key_file = str(tmp_path / "settings.key")
+    await save_credentials(factory, key_file)
+    seen: list[httpx.Request] = []
+    async with httpx.AsyncClient(transport=make_uta_transport(seen)) as client:
+        service = build_service(client, factory, key_file)
+        response = await service.get_positions(refresh=True)
+    assert response.account_mode == "UTA"
+    assert response.error is None and response.quality_status == "UNKNOWN"
+    assert response.positions[0].symbol == "BTCUSDT"
+    assert response.positions[0].position_balance == "5.435199"
+    assert response.positions[0].break_even_price == "107539.2"
+    assert response.account is not None
+    assert response.account.account_equity == "578.82309563"
+    assert response.account.available == "545.56447515"
+    assert response.account.margin_ratio == "0.0625"
+    assert len(seen) == 3
 
 
 async def test_private_source_maps_auth_rejection_and_http_status():
