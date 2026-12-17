@@ -28,6 +28,7 @@ from cross_market.modules.portfolio.interfaces.transfers import router as transf
 from cross_market.modules.portfolio.interfaces.valuation import router as valuation_router
 from cross_market.modules.securities.interfaces.router import router as securities_router
 from cross_market.modules.system.interfaces.router import router
+from cross_market.modules.system.interfaces.settings import router as system_settings_router
 from cross_market.modules.watchlist.interfaces.router import router as watchlist_router
 from cross_market.shared.exceptions import BUSINESS_ERROR_RESPONSES, AppError
 from cross_market.shared.security import (
@@ -135,6 +136,7 @@ async def auth_logout(request: Request, response: Response):
 
 def register_modules(app):
     app.include_router(router)
+    app.include_router(system_settings_router)
     app.include_router(auth_router)
     app.include_router(securities_router)
     app.include_router(watchlist_router)

@@ -8,8 +8,12 @@ x-backend: &backend
   # 富途 OAuth 令牌文件（scripts/futu_login.py 产出，不进版本库）。挂载为单文件读写：
   # access_token 2 小时过期，FutuTokenStore 会用 refresh_token 续期并**写回该文件**，
   # 因此不能只读挂载；也只挂这一个文件，不把 .local-secrets 里的其他私钥带进容器。
+  # uSMART 令牌与私钥只读挂载：用于只读行情快照签名，令牌过期后需重新登录并更新宿主机文件。
   volumes:
     - ../.local-secrets/futu_token.json:/run/secrets/futu_token.json
+    - ../.local-secrets/usmart_token.json:/run/secrets/usmart_token.json:ro
+    - ../.local-secrets/usmart_private.pem:/run/secrets/usmart_private.pem:ro
+    - system-settings-key:/var/lib/tick-radar-keys
   environment: &backend-env
     TR_ENVIRONMENT: ${TR_ENVIRONMENT:-development}
     TR_LOG_LEVEL: ${TR_LOG_LEVEL:-INFO}
@@ -61,6 +65,11 @@ x-backend: &backend
     TR_FUTU_TOKEN_FILE: ${TR_FUTU_TOKEN_FILE:-/run/secrets/futu_token.json}
     TR_FUTU_HISTORY_ENABLED: ${TR_FUTU_HISTORY_ENABLED:-true}
     TR_FUTU_QUOTE_ENABLED: ${TR_FUTU_QUOTE_ENABLED:-true}
+    # uSMART SG OpenAPI 只读行情（登录态令牌 + RSA 签名）：富途失败/未覆盖时的第二顺位源，
+    # 仅覆盖港股、美股、深市；令牌过期或文件不可读时自动不启用。
+    TR_USMART_QUOTE_ENABLED: ${TR_USMART_QUOTE_ENABLED:-true}
+    TR_USMART_TOKEN_FILE: ${TR_USMART_TOKEN_FILE:-/run/secrets/usmart_token.json}
+    TR_USMART_PRIVATE_KEY_FILE: ${TR_USMART_PRIVATE_KEY_FILE:-/run/secrets/usmart_private.pem}
     # Finnhub 美股实时行情（仅 US:* 优先走 Finnhub REST + WS，留空自动回退腾讯→新浪）。
     TR_FINNHUB_API_KEY: ${TR_FINNHUB_API_KEY:-}
     TR_FINNHUB_WS_ENABLED: ${TR_FINNHUB_WS_ENABLED:-true}
@@ -86,7 +95,8 @@ x-backend: &backend
     TR_EXCHANGE_QUOTE_PROXY_URL: ${TR_EXCHANGE_QUOTE_PROXY_URL-${TR_EXCHANGE_QUOTE_PROXY:-}}
     TR_CALENDAR_CLOSED_DATES: ${TR_CALENDAR_CLOSED_DATES:-{}}
     TR_CORS_ORIGINS: '${TR_CORS_ORIGINS:-["http://127.0.0.1:15173"]}'
-    # 外部通知渠道凭据：留空即不启用；只注入后端容器。
+    # 飞书/Bark/Telegram 仍使用服务端环境变量；邮件在系统设置页面管理。
+    # 邮件密码密文的加密密钥保存在 API/Worker 共用的持久化 Docker 卷中。
     TR_NOTIFY_FEISHU_WEBHOOK_URL: ${TR_NOTIFY_FEISHU_WEBHOOK_URL:-}
     TR_NOTIFY_FEISHU_SECRET: ${TR_NOTIFY_FEISHU_SECRET:-}
     TR_NOTIFY_BARK_SERVER_URL: ${TR_NOTIFY_BARK_SERVER_URL:-https://api.day.app}
@@ -94,6 +104,7 @@ x-backend: &backend
     TR_NOTIFY_TELEGRAM_BOT_TOKEN: ${TR_NOTIFY_TELEGRAM_BOT_TOKEN:-}
     TR_NOTIFY_TELEGRAM_CHAT_ID: ${TR_NOTIFY_TELEGRAM_CHAT_ID:-}
     TR_NOTIFY_TELEGRAM_PROXY_URL: ${TR_NOTIFY_TELEGRAM_PROXY_URL:-}
+    TR_SYSTEM_SETTINGS_KEY_FILE: /var/lib/tick-radar-keys/system-settings.key
   networks: [app]
   logging:
     driver: json-file
@@ -200,6 +211,7 @@ services:
 
 volumes:
   mysql-data:
+  system-settings-key:
 
 networks:
   app:

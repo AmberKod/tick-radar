@@ -102,7 +102,11 @@ async def dispatch_once(runtime, *, session_factory):
             result = await dispatch_pending(
                 session,
                 limit=50,
-                channels=getattr(runtime.settings, "notification_channels", ()),
+                channels=getattr(
+                    runtime,
+                    "notification_channels",
+                    getattr(runtime.settings, "notification_channels", ()),
+                ),
             )
             await require_owner(runtime)
     sent, failed, pending = result["sent"], result["failed"], result["pending"]
@@ -201,8 +205,30 @@ async def alert_engine(
     )
 
 
-async def notification_dispatcher(runtime, *, session_factory):
+async def refresh_email_channel(runtime, *, session_factory, sender):
+    from cross_market.modules.system.application.mail_settings import get_email_settings
+
+    async with session_factory() as session:
+        email = await get_email_settings(
+            session,
+            getattr(runtime.settings, "system_settings_key_file", "/var/lib/tick-radar-keys/system-settings.key"),
+            include_password=True,
+        )
+    sender.email_config = None
+    channels = tuple(getattr(runtime.settings, "notification_channels", ()))
+    if email:
+        email["to_addresses"] = [
+            address.strip() for address in email["to_addresses"].split(",") if address.strip()
+        ]
+        sender.email_config = email
+        channels = (*channels, "EMAIL")
+    runtime.notification_channels = channels
+
+
+async def notification_dispatcher(runtime, *, session_factory, sender=None):
     async def callback():
+        if sender is not None:
+            await refresh_email_channel(runtime, session_factory=session_factory, sender=sender)
         return await dispatch_once(runtime, session_factory=session_factory)
 
     await run_periodic(
@@ -214,9 +240,9 @@ async def notification_dispatcher(runtime, *, session_factory):
 
 
 async def notification_channel_dispatcher(runtime, *, session_factory, sender):
-    channels = tuple(runtime.settings.notification_channels)
-
     async def callback():
+        await refresh_email_channel(runtime, session_factory=session_factory, sender=sender)
+        channels = tuple(runtime.notification_channels)
         return await dispatch_channels_once(
             runtime, session_factory=session_factory, sender=sender, channels=channels
         )

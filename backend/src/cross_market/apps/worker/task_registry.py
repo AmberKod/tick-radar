@@ -93,7 +93,13 @@ def registered_tasks(
                 minute_indicator_service=minute_indicator_service,
             )
         )
-    tasks.append(partial(notification_dispatcher, session_factory=session_factory))
+    tasks.append(
+        partial(
+            notification_dispatcher,
+            session_factory=session_factory,
+            sender=channel_sender,
+        )
+    )
     # 日终自动快照：没有它，净值曲线 / 回撤 / 归因 / 风险旗标全部空转。
     if (
         getattr(settings, "daily_snapshot_enabled", True)
@@ -110,8 +116,8 @@ def registered_tasks(
         )
     if calendar is not None and getattr(settings, "schedule_reminders_enabled", True):
         tasks.append(partial(schedule_reminder, session_factory=session_factory, calendar=calendar))
-    # 仅在配置了外部渠道凭据时注册；未配置时系统只有站内通知。
-    if channel_sender is not None and getattr(settings, "notification_channels", ()):
+    # Sender 常驻后轮询系统设置；邮件可由管理页面随时启停，其他渠道仍读取环境配置。
+    if channel_sender is not None:
         tasks.append(
             partial(
                 notification_channel_dispatcher,

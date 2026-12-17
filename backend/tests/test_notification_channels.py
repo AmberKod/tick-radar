@@ -29,10 +29,16 @@ from cross_market.modules.notifications.infrastructure.models import (
     NotificationOutbox,
 )
 from cross_market.modules.notifications.interfaces.router import router
+from cross_market.modules.system.infrastructure.models import SystemSetting
 from cross_market.shared.config import Settings
 from cross_market.shared.exceptions import register_exception_handlers
 
-TABLES = [NotificationOutbox.__table__, NotificationDelivery.__table__, InboxMessage.__table__]
+TABLES = [
+    NotificationOutbox.__table__,
+    NotificationDelivery.__table__,
+    InboxMessage.__table__,
+    SystemSetting.__table__,
+]
 TOKEN = {"Authorization": "Bearer test-token"}
 PREFIX = "/api/v1/notifications"
 FEISHU_URL = "https://open.feishu.cn/open-apis/bot/v2/hook/qa-token"
@@ -494,7 +500,13 @@ async def test_http_channels_hides_credentials_and_filters_outbox(client):
     channels_page = await client.get(PREFIX + "/channels", headers=TOKEN)
     assert channels_page.status_code == 200
     items = {row["channel"]: row["configured"] for row in channels_page.json()["items"]}
-    assert items == {"IN_APP": True, "FEISHU": True, "BARK": False, "TELEGRAM": False}
+    assert items == {
+        "IN_APP": True,
+        "FEISHU": True,
+        "BARK": False,
+        "TELEGRAM": False,
+        "EMAIL": False,
+    }
     assert FEISHU_URL not in channels_page.text and TG_TOKEN not in channels_page.text
 
     request = {"request_id": str(uuid4())}
@@ -508,17 +520,16 @@ async def test_http_channels_hides_credentials_and_filters_outbox(client):
 # ---------- Worker 注册与并发 ----------
 
 
-def test_channel_task_registered_only_with_credentials():
+def test_channel_task_registered_whenever_sender_available():
     factory = object()
     settings = SimpleNamespace(notification_channels=())
-    assert (
-        len(registered_tasks(session_factory=factory, settings=settings, channel_sender=object()))
-        == 1
+    # 邮件由系统设置页随时启停，Worker 需要常驻渠道投递任务轮询配置。
+    tasks = registered_tasks(
+        session_factory=factory, settings=settings, channel_sender=object()
     )
-    settings.notification_channels = ("FEISHU", "BARK")
-    tasks = registered_tasks(session_factory=factory, settings=settings, channel_sender=object())
     assert len(tasks) == 2
     assert tasks[-1].func.__name__ == "notification_channel_dispatcher"
+    assert len(registered_tasks(session_factory=factory, settings=settings)) == 1
 
 
 async def test_dispatch_channels_once_aggregates_and_propagates_owner_loss(monkeypatch):

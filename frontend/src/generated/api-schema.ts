@@ -89,6 +89,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/settings/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Email */
+        get: operations["read_email_api_v1_system_settings_email_get"];
+        /** Write Email */
+        put: operations["write_email_api_v1_system_settings_email_put"];
+        post?: never;
+        /** Delete Email */
+        delete: operations["delete_email_api_v1_system_settings_email_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/config": {
         parameters: {
             query?: never;
@@ -3178,6 +3197,83 @@ export interface components {
             /** Points */
             points?: components["schemas"]["DrawdownPoint"][];
         };
+        /** EmailSettingsInput */
+        EmailSettingsInput: {
+            /** Host */
+            host: string;
+            /**
+             * Port
+             * @default 587
+             */
+            port: number;
+            /**
+             * Security
+             * @default starttls
+             * @enum {string}
+             */
+            security: "starttls" | "ssl";
+            /**
+             * Username
+             * @default
+             */
+            username: string;
+            /**
+             * Password
+             * Format: password
+             * @default
+             */
+            password: string;
+            /**
+             * Clear Password
+             * @default false
+             */
+            clear_password: boolean;
+            /** From Address */
+            from_address: string;
+            /** To Addresses */
+            to_addresses: string;
+        };
+        /** EmailSettingsResponse */
+        EmailSettingsResponse: {
+            /** Configured */
+            configured: boolean;
+            /**
+             * Host
+             * @default
+             */
+            host: string;
+            /**
+             * Port
+             * @default 587
+             */
+            port: number;
+            /**
+             * Security
+             * @default starttls
+             * @enum {string}
+             */
+            security: "starttls" | "ssl";
+            /**
+             * Username
+             * @default
+             */
+            username: string;
+            /**
+             * Password Configured
+             * @default false
+             */
+            password_configured: boolean;
+            /**
+             * From Address
+             * @default
+             */
+            from_address: string;
+            /**
+             * To Addresses
+             * @default
+             */
+            to_addresses: string;
+        };
         /**
          * EntryFields
          * @description 单笔流水的全部业务字段；单笔与批量入口共用同一套校验，避免两份实现漂移。
@@ -4371,7 +4467,7 @@ export interface components {
              * Channel
              * @enum {string}
              */
-            channel: "IN_APP" | "FEISHU" | "BARK" | "TELEGRAM";
+            channel: "IN_APP" | "FEISHU" | "BARK" | "TELEGRAM" | "EMAIL";
             /** Configured */
             configured: boolean;
         };
@@ -4456,7 +4552,7 @@ export interface components {
              * Channel
              * @enum {string}
              */
-            channel: "IN_APP" | "FEISHU" | "BARK" | "TELEGRAM";
+            channel: "IN_APP" | "FEISHU" | "BARK" | "TELEGRAM" | "EMAIL";
             /** Title */
             title: string;
             /** Body */
@@ -6454,7 +6550,7 @@ export interface components {
              * @default tencent_public
              * @enum {string}
              */
-            source: "futu_openapi" | "tencent_public" | "sina_public" | "tdx" | "finnhub_rest" | "finnhub_ws";
+            source: "futu_openapi" | "usmart_openapi" | "tencent_public" | "sina_public" | "tdx" | "finnhub_rest" | "finnhub_ws";
             /**
              * Fallback Used
              * @default false
@@ -7968,6 +8064,203 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ModulesResponse"];
                 };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    read_email_api_v1_system_settings_email_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailSettingsResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    write_email_api_v1_system_settings_email_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailSettingsInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailSettingsResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_email_api_v1_system_settings_email_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Unauthorized */
             401: {
@@ -14821,7 +15114,7 @@ export interface operations {
                 page?: number;
                 page_size?: number;
                 status?: ("PENDING" | "RETRY" | "SENT" | "DEAD" | "EXPIRED") | null;
-                channel?: ("IN_APP" | "FEISHU" | "BARK" | "TELEGRAM") | null;
+                channel?: ("IN_APP" | "FEISHU" | "BARK" | "TELEGRAM" | "EMAIL") | null;
             };
             header?: never;
             path?: never;

@@ -405,18 +405,17 @@ async def test_main_closes_all_resources_without_real_database(
     monkeypatch.setattr(main.signal, "signal", lambda *a: None)
 
     async def run(runtime):
-        # 未配置外部渠道凭据时：通知投递 + 日终快照 + 定时提醒恒在；
-        # 开启行情观察域时再多一个采集任务，开启 CX 观察域与 WS 会额外注册 REST/WS 两个采集任务。
-        assert len(runtime.tasks) == (7 if market_enabled else 6)
-        assert runtime.tasks[-1].func.__name__ == "schedule_reminder"
+        # 邮件由系统设置页管理，渠道投递任务常驻；其余任务随行情观察域与 CX 观察域开关注册。
+        assert len(runtime.tasks) == (8 if market_enabled else 7)
+        assert runtime.tasks[-1].func.__name__ == "notification_channel_dispatcher"
         if failure:
             raise RuntimeError("password=secret-value")
         return 0
 
     monkeypatch.setattr(main.WorkerRuntime, "run", run)
     assert await main.run() == int(failure)
-    # 股票直连 client 与 CX 独立代理 client 均应被释放。
-    assert client.aclose.await_count == 2
+    # 股票直连 client、CX 独立代理 client 与通知渠道 sender 的 client 均应被释放。
+    assert client.aclose.await_count == 3
     engine.dispose.assert_awaited_once()
     redis.aclose.assert_awaited_once()
 

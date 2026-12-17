@@ -3,7 +3,7 @@ import { useAuthStore } from '../../auth'
 import { ApiError, errorMessage } from '../../../shared/api/client'
 import * as api from '../api'
 import type { NotificationInboxPage, NotificationOutboxPage, NotificationDeliveryList, NotificationOutbox, NotificationChannels } from '../types'
-export const channelLabels = { IN_APP: '站内', FEISHU: '飞书', BARK: 'Bark', TELEGRAM: 'Telegram' }
+export const channelLabels = { IN_APP: '站内', FEISHU: '飞书', BARK: 'Bark', TELEGRAM: 'Telegram', EMAIL: '邮件' }
 export function canRetry(item: NotificationOutbox) { return item.status === 'RETRY' || item.status === 'DEAD' }
 export function useNotifications() {
   const auth = useAuthStore(), inbox = ref<NotificationInboxPage | null>(null), outbox = ref<NotificationOutboxPage | null>(null), deliveries = ref<NotificationDeliveryList | null>(null), channels = ref<NotificationChannels | null>(null)

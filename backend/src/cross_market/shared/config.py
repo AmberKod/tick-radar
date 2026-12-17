@@ -83,6 +83,11 @@ class Settings(BaseSettings):
     # 富途快照作为行情主源（沪深/港股/美股三市场统一）。关闭后链路与接入前完全一致；
     # 未配置 Token 时也自动不启用——主链路不能因为「配了但拿不到 Token」而整体失败。
     futu_quote_enabled: bool = True
+    # uSMART SG OpenAPI 只读行情（登录态令牌 + RSA 签名）。令牌与私钥文件路径留空、
+    # 文件不可读或令牌过期时自动不启用；当前仅覆盖港股/美股/深市，沪市实测停更暂不接入。
+    usmart_quote_enabled: bool = True
+    usmart_token_file: str = ""
+    usmart_private_key_file: str = ""
     # 通达信扩展市场（TCP 7727）港美 15 分钟 K 线；只读观察源，可整体关闭。
     tdx_ex_enabled: bool = True
     tdx_ex_hosts: str = "121.37.232.167,116.205.135.205"
@@ -170,6 +175,8 @@ class Settings(BaseSettings):
     notify_telegram_chat_id: str = ""
     # 仅 Telegram 使用的 HTTP(S) 代理；不设全局代理，其余渠道始终直连。
     notify_telegram_proxy_url: SecretStr = SecretStr("")
+    # UI 管理的 SMTP 密钥只存加密密文；API 与 Worker 共用此持久化密钥文件。
+    system_settings_key_file: str = ".local-secrets/system-settings.key"
     worker_name: str = "main"
     worker_lock_key: str = "lock:worker:main"
     worker_heartbeat_key: str = "health:worker:main"
@@ -241,11 +248,11 @@ class Settings(BaseSettings):
     def notification_channels(self) -> tuple[str, ...]:
         """已配置凭据的外部渠道名；不含凭据，可安全用于接口和日志。"""
         enabled = (
-            ("FEISHU", self.notify_feishu_webhook_url),
-            ("BARK", self.notify_bark_device_key),
-            ("TELEGRAM", self.notify_telegram_bot_token),
+            ("FEISHU", self.notify_feishu_webhook_url.get_secret_value()),
+            ("BARK", self.notify_bark_device_key.get_secret_value()),
+            ("TELEGRAM", self.notify_telegram_bot_token.get_secret_value()),
         )
-        return tuple(name for name, secret in enabled if secret.get_secret_value())
+        return tuple(name for name, configured in enabled if configured)
 
     @property
     def database_url(self) -> URL:

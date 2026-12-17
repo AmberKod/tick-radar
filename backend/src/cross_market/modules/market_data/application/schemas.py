@@ -18,7 +18,13 @@ class QuoteDTO(BaseModel):
     currency: Literal["CNY", "HKD", "USD"]
     currency_basis: Literal["MARKET_METADATA"] = "MARKET_METADATA"
     source: Literal[
-        "futu_openapi", "tencent_public", "sina_public", "tdx", "finnhub_rest", "finnhub_ws"
+        "futu_openapi",
+        "usmart_openapi",
+        "tencent_public",
+        "sina_public",
+        "tdx",
+        "finnhub_rest",
+        "finnhub_ws",
     ] = "tencent_public"
     # 主源未返回可用报价、按标的降级到备用源时为真；不代表实时性或授权通过。
     fallback_used: bool = False

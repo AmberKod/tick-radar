@@ -136,11 +136,9 @@ async def run() -> int:
             client, settings, alpaca_client=alpaca_client
         )
         minute_indicator_service = MinuteIndicatorService(minute_history_service)
-        channel_sender = None
-        if settings.notification_channels:
-            from cross_market.modules.notifications.infrastructure.channels import ChannelSender
+        from cross_market.modules.notifications.infrastructure.channels import ChannelSender
 
-            channel_sender = await resources.enter_async_context(ChannelSender(settings))
+        channel_sender = await resources.enter_async_context(ChannelSender(settings))
         runtime.tasks = registered_tasks(
             session_factory=async_sessionmaker(engine, expire_on_commit=False),
             list_targets=list_collection_targets,

@@ -8,12 +8,16 @@ import base64
 import hashlib
 import hmac
 import json
+import smtplib
+import ssl
 import time
 from contextlib import AsyncExitStack
+from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
 
 import httpx
 
-CHANNELS = ("FEISHU", "BARK", "TELEGRAM")
+CHANNELS = ("FEISHU", "BARK", "TELEGRAM", "EMAIL")
 MAX_RESPONSE_BYTES = 65_536
 TIMEOUT = httpx.Timeout(4, connect=2)
 # 单次发送的总时限，须小于 Worker 单轮 10 秒上限：否则整轮被取消、事务回滚，
@@ -57,6 +61,7 @@ class ChannelSender:
         self._transport = transport
         self._stack = AsyncExitStack()
         self._direct = self._telegram = None
+        self.email_config: dict | None = None
 
     async def __aenter__(self):
         options = dict(timeout=TIMEOUT, follow_redirects=False, trust_env=False)
@@ -98,7 +103,10 @@ class ChannelSender:
         return data
 
     async def send(self, channel: str, title: str, body: str, payload: dict) -> None:
-        if channel not in self.settings.notification_channels:
+        configured = channel in self.settings.notification_channels or (
+            channel == "EMAIL" and self.email_config is not None
+        )
+        if not configured:
             raise ChannelError(f"{channel}_NOT_CONFIGURED")
         text = render(title, body, payload)
         try:
@@ -147,3 +155,48 @@ class ChannelSender:
         if data["__status__"] != 200 or data.get("ok") is not True:
             code = _code(data.get("error_code"))
             raise ChannelError(f"TELEGRAM_HTTP_{data['__status__']}_CODE_{code}")
+
+    async def _send_email(self, title: str, text: str) -> None:
+        if self.email_config is None:
+            raise ChannelError("EMAIL_NOT_CONFIGURED")
+        try:
+            await asyncio.to_thread(self._send_email_sync, self.email_config.copy(), title, text)
+        except ChannelError:
+            raise
+        except Exception as error:
+            # SMTP 库异常可能带地址、服务器响应或认证信息，统一转换成固定错误码。
+            raise ChannelError("EMAIL_SMTP_FAILED") from error
+
+    @staticmethod
+    def _send_email_sync(config: dict, title: str, text: str) -> None:
+        sender = config["from_address"]
+        recipients = config["to_addresses"]
+        message = EmailMessage()
+        message["Subject"] = title
+        message["From"] = sender
+        message["To"] = ", ".join(recipients)
+        # 网易 163 等 SMTP 会拒收缺少 Date / Message-ID 的邮件（554 DT:SPM）。
+        message["Date"] = formatdate(localtime=True)
+        message["Message-ID"] = make_msgid(domain=sender.rsplit("@", 1)[-1])
+        message.set_content(text)
+        username, password = config["username"], config["password"]
+        timeout = 4
+        if config["security"] == "ssl":
+            client = smtplib.SMTP_SSL(
+                config["host"],
+                config["port"],
+                timeout=timeout,
+                context=ssl.create_default_context(),
+            )
+        else:
+            client = smtplib.SMTP(config["host"], config["port"], timeout=timeout)
+        with client:
+            client.ehlo()
+            if config["security"] == "starttls":
+                client.starttls(context=ssl.create_default_context())
+                client.ehlo()
+            if username:
+                client.login(username, password)
+            refused = client.send_message(message, from_addr=sender, to_addrs=recipients)
+            if refused:
+                raise ChannelError("EMAIL_RECIPIENT_REFUSED")

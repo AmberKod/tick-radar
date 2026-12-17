@@ -16,7 +16,7 @@ from cross_market.shared.exceptions import AppError
 
 Adapter = Callable[..., Awaitable[None]]
 IN_APP = "IN_APP"
-EXTERNAL_CHANNELS = ("FEISHU", "BARK", "TELEGRAM")
+EXTERNAL_CHANNELS = ("FEISHU", "BARK", "TELEGRAM", "EMAIL")
 
 
 async def _write_lock(session):
