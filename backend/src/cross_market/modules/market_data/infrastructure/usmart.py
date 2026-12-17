@@ -57,6 +57,21 @@ class UsmartSession:
     channel: str
     env: str
     private_key: rsa.RSAPrivateKey
+    expires_at: float | None = None
+
+    def expiry_note(self, now: float | None = None) -> str:
+        """令牌有效期提示；只含日期与剩余天数，不含令牌内容。"""
+        if self.expires_at is None:
+            return "令牌未声明过期时间"
+        moment = datetime.fromtimestamp(self.expires_at, tz=UTC)
+        remaining = self.expires_at - (time.time() if now is None else now)
+        days = int(remaining // 86400)
+        if days < 0:
+            return f"令牌已于 {moment:%Y-%m-%d} 过期"
+        note = f"令牌有效期至 {moment:%Y-%m-%d}（剩余 {days} 天）"
+        if days < 7:
+            note += "，请尽快重新运行 scripts/probe_usmart.py --login"
+        return note
 
 
 def _load_private_key(path: Path) -> rsa.RSAPrivateKey:
@@ -93,15 +108,25 @@ def load_usmart_session(
     if env not in QUOTE_URLS:
         return None, "uSMART 令牌文件环境无效"
     expiration = record.get("expiration")
+    expires_at: float | None = None
     if isinstance(expiration, (int, float)) and not isinstance(expiration, bool) and expiration > 0:
-        expires_at = expiration / 1000 if expiration > 10**11 else expiration
+        expires_at = expiration / 1000 if expiration > 10**11 else float(expiration)
         if expires_at <= time.time():
             return None, "uSMART 登录令牌已过期，请重新运行 scripts/probe_usmart.py --login"
     try:
         private_key = _load_private_key(private_key_file)
     except (OSError, ValueError, TypeError):
         return None, "uSMART 私钥文件不可读或格式无效"
-    return UsmartSession(token=token, channel=channel, env=env, private_key=private_key), ""
+    return (
+        UsmartSession(
+            token=token,
+            channel=channel,
+            env=env,
+            private_key=private_key,
+            expires_at=expires_at,
+        ),
+        "",
+    )
 
 
 def _sign(private_key: rsa.RSAPrivateKey, content: bytes) -> str:

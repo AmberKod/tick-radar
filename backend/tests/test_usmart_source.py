@@ -184,6 +184,34 @@ def test_load_session_reads_token_and_private_key(tmp_path):
     assert session is not None and reason == ""
     assert session.token == "test-jwt" and session.channel == "1000386688"
     assert session.env == "prod"
+    assert session.expires_at is not None
+    assert "令牌有效期至" in session.expiry_note()
+    assert "test-jwt" not in session.expiry_note()
+
+
+def test_session_expiry_note_warns_when_expiring_soon(tmp_path):
+    now = 1_800_000_000.0
+    token_file, key_file, _ = write_session(tmp_path)
+    session, _ = load_usmart_session(token_file, key_file)
+    soon = UsmartSession(
+        token=session.token,
+        channel=session.channel,
+        env=session.env,
+        private_key=session.private_key,
+        expires_at=now + 3 * 86400,
+    )
+    note = soon.expiry_note(now=now)
+    assert "剩余 3 天" in note and "probe_usmart.py --login" in note
+    far = UsmartSession(
+        token=session.token,
+        channel=session.channel,
+        env=session.env,
+        private_key=session.private_key,
+        expires_at=now + 20 * 86400,
+    )
+    assert "剩余 20 天" in far.expiry_note(now=now)
+    assert "probe_usmart.py --login" not in far.expiry_note(now=now)
+    assert soon.expiry_note(now=now + 5 * 86400).startswith("令牌已于")
 
 
 # --- 抓取与错误码 -----------------------------------------------------------

@@ -88,7 +88,7 @@ def _build_usmart_quote_source(client, settings) -> tuple[UsmartRestSource | Non
     )
     if session is None:
         return None, reason
-    return UsmartRestSource(client, session), ""
+    return UsmartRestSource(client, session), session.expiry_note()
 
 
 def _merge_with_ws_tick(
@@ -1043,6 +1043,7 @@ class QuoteService:
                 proxy_configured=False,
                 note=(
                     "港股/美股/深市快照第二顺位源（券商登录态，沪市暂未接入）"
+                    + (f"；{self.usmart_note}" if self.usmart_note else "")
                     if usmart_on
                     else self.usmart_note or "未配置 uSMART 凭据"
                 ),
