@@ -62,3 +62,25 @@ export const saveChannelSettings = (channel: NotificationChannelName, data: Chan
   apiPut<ChannelSettings>(`/system/settings/channels/${channel}`, data)
 export const disableChannelSettings = (channel: NotificationChannelName) =>
   apiDelete<void>(`/system/settings/channels/${channel}`)
+
+export interface BitgetAccountSettings {
+  venue: 'BITGET'
+  configured: boolean
+  api_key_configured: boolean
+  api_secret_configured: boolean
+  passphrase_configured: boolean
+  read_only_note: string
+}
+
+export interface BitgetAccountSettingsInput {
+  api_key: string
+  api_secret: string
+  passphrase: string
+}
+
+export const getBitgetAccountSettings = () =>
+  apiGet<BitgetAccountSettings>('/system/settings/exchange/bitget')
+export const saveBitgetAccountSettings = (data: BitgetAccountSettingsInput) =>
+  apiPut<BitgetAccountSettings>('/system/settings/exchange/bitget', data)
+export const disableBitgetAccountSettings = () =>
+  apiDelete<void>('/system/settings/exchange/bitget')

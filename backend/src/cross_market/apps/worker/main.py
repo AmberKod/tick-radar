@@ -11,6 +11,9 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from cross_market.apps.worker.exchange_quote_collector import list_exchange_targets
 from cross_market.apps.worker.runtime import WorkerRuntime
 from cross_market.apps.worker.task_registry import registered_tasks
+from cross_market.modules.exchange_account.application.service import (
+    ExchangeAccountService,
+)
 from cross_market.modules.exchange_quotes.application.service import ExchangeQuoteService
 from cross_market.modules.market_calendar.application.service import CalendarService
 from cross_market.modules.market_calendar.application.us_session import UsSessionService
@@ -139,8 +142,9 @@ async def run() -> int:
         from cross_market.modules.notifications.infrastructure.channels import ChannelSender
 
         channel_sender = await resources.enter_async_context(ChannelSender(settings))
+        session_factory = async_sessionmaker(engine, expire_on_commit=False)
         runtime.tasks = registered_tasks(
-            session_factory=async_sessionmaker(engine, expire_on_commit=False),
+            session_factory=session_factory,
             list_targets=list_collection_targets,
             quote_service=QuoteService(
                 client=client,
@@ -153,6 +157,13 @@ async def run() -> int:
             exchange_list_targets=list_exchange_targets,
             exchange_quote_service=ExchangeQuoteService(
                 client=exchange_client, redis=redis, settings=settings
+            ),
+            exchange_account_service=ExchangeAccountService(
+                exchange_client,
+                redis,
+                settings,
+                session_factory,
+                settings.system_settings_key_file,
             ),
             indicator_service=indicator_service,
             minute_indicator_service=minute_indicator_service,

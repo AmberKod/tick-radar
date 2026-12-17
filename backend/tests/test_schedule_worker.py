@@ -185,20 +185,30 @@ async def test_schedule_status_is_readonly_independent_and_hides_counts():
         "state": "partial", "checked_at": datetime.now(UTC).isoformat(),
         "symbol_count": 999, "last_error": "private secret",
     })))
-    settings = Settings(market_observation_enabled=False, exchange_quote_enabled=False)
+    settings = Settings(
+        market_observation_enabled=False,
+        exchange_quote_enabled=False,
+        exchange_account_enabled=False,
+    )
     tasks = await task_statuses(redis, settings)
-    # 独立币股 REST/WS、日终快照与外部渠道任务均禁用时不读取 Redis，共 8 项诊断。
-    assert len(tasks) == 8
+    # 独立币股 REST/WS、合约持仓、日终快照等禁用时不读取 Redis，共 9 项诊断。
+    assert len(tasks) == 9
     assert "daily_snapshot" in [task.name for task in tasks]
     schedule = next(task for task in tasks if task.name == "schedule_reminder")
     assert schedule.status == "partial"
     assert "日历不可用" in schedule.detail
     assert schedule.symbol_count is None and "secret" not in schedule.model_dump_json()
-    assert redis.get.await_count == 2
+    # 常驻的站内通知、外部渠道投递与定时提醒共读取 Redis；其余任务关闭时不读取。
+    assert redis.get.await_count == 3
     cx_task = next(task for task in tasks if task.name == "exchange_quote_collector")
     assert cx_task.status == "disabled"
+    account_task = next(
+        task for task in tasks if task.name == "exchange_account_collector"
+    )
+    assert account_task.status == "disabled"
+    # 外部渠道投递已常驻，按 Redis 心跳判定；模拟数据返回 partial。
     assert tasks[-1].name == "notification_channel_dispatcher"
-    assert tasks[-1].status == "disabled"
+    assert tasks[-1].status == "partial"
     settings.schedule_reminders_enabled = False
     again = await task_statuses(redis, settings)
     assert next(task for task in again if task.name == "schedule_reminder").status == "disabled"

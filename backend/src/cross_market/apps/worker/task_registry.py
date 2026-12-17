@@ -5,6 +5,9 @@ from cross_market.apps.worker.alert_tasks import (
     notification_channel_dispatcher,
     notification_dispatcher,
 )
+from cross_market.apps.worker.exchange_account_collector import (
+    exchange_account_collector,
+)
 from cross_market.apps.worker.exchange_quote_collector import (
     exchange_quote_collector,
 )
@@ -22,6 +25,7 @@ def registered_tasks(
     quote_service=None,
     exchange_list_targets=None,
     exchange_quote_service=None,
+    exchange_account_service=None,
     indicator_service=None,
     minute_indicator_service=None,
     settings=None,
@@ -79,6 +83,16 @@ def registered_tasks(
                     exchange_quote_service=exchange_quote_service,
                 )
             )
+    # Bitget 合约账户只读持仓：凭据在系统设置页维护，未配置时任务保持 idle。
+    if getattr(settings, "exchange_account_enabled", False) and (
+        exchange_account_service is not None
+    ):
+        tasks.append(
+            partial(
+                exchange_account_collector,
+                exchange_account_service=exchange_account_service,
+            )
+        )
     if getattr(settings, "alert_observation_enabled", True) and (
         (market_enabled and quote_service is not None)
         or (exchange_enabled and exchange_quote_service is not None)

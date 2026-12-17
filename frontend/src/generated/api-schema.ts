@@ -144,6 +144,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/settings/exchange/bitget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Bitget Account */
+        get: operations["read_bitget_account_api_v1_system_settings_exchange_bitget_get"];
+        /** Write Bitget Account */
+        put: operations["write_bitget_account_api_v1_system_settings_exchange_bitget_put"];
+        post?: never;
+        /** Delete Bitget Account */
+        delete: operations["delete_bitget_account_api_v1_system_settings_exchange_bitget_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/config": {
         parameters: {
             query?: never;
@@ -609,6 +628,46 @@ export interface paths {
         put?: never;
         /** Refresh Candles */
         post: operations["refresh_candles_api_v1_exchange_quotes_candles_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exchange-accounts/bitget/positions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bitget Positions
+         * @description 读取最近一次 Bitget USDT 永续持仓快照；缓存过期时按需刷新。
+         */
+        get: operations["bitget_positions_api_v1_exchange_accounts_bitget_positions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exchange-accounts/bitget/positions/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh Bitget Positions
+         * @description 显式强制刷新持仓与账户摘要；失败时保留旧快照并降级 STALE。
+         */
+        post: operations["refresh_bitget_positions_api_v1_exchange_accounts_bitget_positions_refresh_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2804,6 +2863,64 @@ export interface components {
             holding_bars: number;
         };
         /**
+         * BitgetAccountSettingsInput
+         * @description 三项凭据必须同时可用；留空表示沿用已保存值。
+         */
+        BitgetAccountSettingsInput: {
+            /**
+             * Api Key
+             * Format: password
+             * @default
+             */
+            api_key: string;
+            /**
+             * Api Secret
+             * Format: password
+             * @default
+             */
+            api_secret: string;
+            /**
+             * Passphrase
+             * Format: password
+             * @default
+             */
+            passphrase: string;
+        };
+        /** BitgetAccountSettingsResponse */
+        BitgetAccountSettingsResponse: {
+            /**
+             * Venue
+             * @default BITGET
+             * @constant
+             */
+            venue: "BITGET";
+            /**
+             * Configured
+             * @default false
+             */
+            configured: boolean;
+            /**
+             * Api Key Configured
+             * @default false
+             */
+            api_key_configured: boolean;
+            /**
+             * Api Secret Configured
+             * @default false
+             */
+            api_secret_configured: boolean;
+            /**
+             * Passphrase Configured
+             * @default false
+             */
+            passphrase_configured: boolean;
+            /**
+             * Read Only Note
+             * @default 仅用于只读查询 USDT 永续持仓与合约账户摘要；系统不会调用下单、撤单、划转或提币接口。
+             */
+            read_only_note: string;
+        };
+        /**
          * CalendarBasis
          * @enum {string}
          */
@@ -3490,6 +3607,30 @@ export interface components {
          * @enum {string}
          */
         Exchange: "SSE" | "SZSE" | "BSE" | "HKEX" | "NYSE" | "NASDAQ" | "AMEX";
+        /** ExchangeAccountError */
+        ExchangeAccountError: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
+        /** ExchangeAccountSummaryDTO */
+        ExchangeAccountSummaryDTO: {
+            /** Margin Coin */
+            margin_coin: string;
+            /** Account Equity */
+            account_equity: string;
+            /** Available */
+            available: string;
+            /** Unrealized Pl */
+            unrealized_pl?: string | null;
+            /** Crossed Risk Rate */
+            crossed_risk_rate?: string | null;
+            /** Usdt Equity */
+            usdt_equity?: string | null;
+            /** Max Transfer Out */
+            max_transfer_out?: string | null;
+        };
         /**
          * ExchangeCandleBar
          * @description 单根 K 线；open_time_utc 只是源端毫秒原文的确定换算，不代表已核验语义。
@@ -3621,6 +3762,110 @@ export interface components {
              */
             disclosure: string;
             error?: components["schemas"]["ExchangeQuoteError"] | null;
+            /** Warnings */
+            warnings?: string[];
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+        };
+        /** ExchangePositionDTO */
+        ExchangePositionDTO: {
+            /** Symbol */
+            symbol: string;
+            /**
+             * Hold Side
+             * @enum {string}
+             */
+            hold_side: "long" | "short";
+            /** Margin Coin */
+            margin_coin: string;
+            /** Total */
+            total: string;
+            /** Available */
+            available?: string | null;
+            /** Locked */
+            locked?: string | null;
+            /** Open Price Avg */
+            open_price_avg: string;
+            /** Mark Price */
+            mark_price: string;
+            /** Unrealized Pl */
+            unrealized_pl: string;
+            /** Leverage */
+            leverage: string;
+            /** Margin Size */
+            margin_size?: string | null;
+            /** Achieved Profits */
+            achieved_profits?: string | null;
+            /** Liquidation Price */
+            liquidation_price?: string | null;
+            /** Margin Mode */
+            margin_mode?: string | null;
+            /** Pos Mode */
+            pos_mode?: string | null;
+            /** Margin Ratio */
+            margin_ratio?: string | null;
+            /** C Time Raw */
+            c_time_raw?: string | null;
+            /** Open Time Utc */
+            open_time_utc?: string | null;
+            /** U Time Raw */
+            u_time_raw?: string | null;
+        };
+        /** ExchangePositionsResponse */
+        ExchangePositionsResponse: {
+            /**
+             * Venue
+             * @default BITGET
+             * @constant
+             */
+            venue: "BITGET";
+            /**
+             * Product Type
+             * @default USDT-FUTURES
+             * @constant
+             */
+            product_type: "USDT-FUTURES";
+            /**
+             * Source
+             * @default bitget_usdt_futures_private
+             * @constant
+             */
+            source: "bitget_usdt_futures_private";
+            /**
+             * Configured
+             * @default false
+             */
+            configured: boolean;
+            account?: components["schemas"]["ExchangeAccountSummaryDTO"] | null;
+            /** Positions */
+            positions?: components["schemas"]["ExchangePositionDTO"][];
+            /** Received At */
+            received_at?: string | null;
+            /** Attempted At */
+            attempted_at?: string | null;
+            /** Cache Age Seconds */
+            cache_age_seconds?: number | null;
+            /**
+             * Quality Status
+             * @default UNAVAILABLE
+             * @enum {string}
+             */
+            quality_status: "UNKNOWN" | "STALE" | "UNAVAILABLE" | "INVALID";
+            /**
+             * Observation Only
+             * @default true
+             * @constant
+             */
+            observation_only: true;
+            /**
+             * Disclosure
+             * @default Bitget USDT 永续合约账户只读持仓快照，非真实股票；数值为平台原文，未做保证金/盈亏口径换算。永续合约含杠杆与强制平仓风险，价格可能剧烈波动，仅供观察，不构成投资建议。
+             */
+            disclosure: string;
+            error?: components["schemas"]["ExchangeAccountError"] | null;
             /** Warnings */
             warnings?: string[];
             /**
@@ -8723,6 +8968,203 @@ export interface operations {
             };
         };
     };
+    read_bitget_account_api_v1_system_settings_exchange_bitget_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BitgetAccountSettingsResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    write_bitget_account_api_v1_system_settings_exchange_bitget_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BitgetAccountSettingsInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BitgetAccountSettingsResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_bitget_account_api_v1_system_settings_exchange_bitget_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     auth_config_api_v1_auth_config_get: {
         parameters: {
             query?: never;
@@ -10919,6 +11361,136 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExchangeCandlesResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    bitget_positions_api_v1_exchange_accounts_bitget_positions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangePositionsResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    refresh_bitget_positions_api_v1_exchange_accounts_bitget_positions_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangePositionsResponse"];
                 };
             };
             /** @description Unauthorized */

@@ -161,6 +161,12 @@ class Settings(BaseSettings):
             raise ValueError("币股代理必须是不含路径、查询或片段的 HTTP(S) 地址")
         return value
 
+    # Bitget 合约账户只读持仓观察：凭据在系统设置页加密保存（不在环境变量中），
+    # 复用 exchange_quote_proxy_url 专用代理；仅只读查询持仓与账户摘要，不含交易能力。
+    exchange_account_enabled: bool = True
+    exchange_account_refresh_interval_seconds: int = Field(default=60, ge=15, le=3600)
+    exchange_account_stale_seconds: int = Field(default=180, ge=30, le=3600)
+
     # 按交易所本地日期配置临时全日闭市；不用于单证券停牌。
     calendar_closed_dates: dict[str, str] = Field(default_factory=dict, max_length=100)
     # 飞书 / Bark / Telegram / SMTP 通知渠道均由「系统设置」页面维护，凭据加密存储；

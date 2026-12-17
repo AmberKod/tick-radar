@@ -798,6 +798,233 @@
         }
       }
     },
+    "/api/v1/system/settings/exchange/bitget": {
+      "get": {
+        "tags": [
+          "system settings"
+        ],
+        "summary": "Read Bitget Account",
+        "operationId": "read_bitget_account_api_v1_system_settings_exchange_bitget_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BitgetAccountSettingsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "system settings"
+        ],
+        "summary": "Write Bitget Account",
+        "operationId": "write_bitget_account_api_v1_system_settings_exchange_bitget_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BitgetAccountSettingsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BitgetAccountSettingsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "system settings"
+        ],
+        "summary": "Delete Bitget Account",
+        "operationId": "delete_bitget_account_api_v1_system_settings_exchange_bitget_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/auth/config": {
       "get": {
         "tags": [
@@ -3718,6 +3945,160 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ExchangeCandlesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/exchange-accounts/bitget/positions": {
+      "get": {
+        "tags": [
+          "exchange-accounts"
+        ],
+        "summary": "Bitget Positions",
+        "description": "读取最近一次 Bitget USDT 永续持仓快照；缓存过期时按需刷新。",
+        "operationId": "bitget_positions_api_v1_exchange_accounts_bitget_positions_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangePositionsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/exchange-accounts/bitget/positions/refresh": {
+      "post": {
+        "tags": [
+          "exchange-accounts"
+        ],
+        "summary": "Refresh Bitget Positions",
+        "description": "显式强制刷新持仓与账户摘要；失败时保留旧快照并降级 STALE。",
+        "operationId": "refresh_bitget_positions_api_v1_exchange_accounts_bitget_positions_refresh_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangePositionsResponse"
                 }
               }
             }
@@ -14525,6 +14906,72 @@
         ],
         "title": "BacktestTradeDTO"
       },
+      "BitgetAccountSettingsInput": {
+        "properties": {
+          "api_key": {
+            "type": "string",
+            "format": "password",
+            "title": "Api Key",
+            "default": "",
+            "writeOnly": true
+          },
+          "api_secret": {
+            "type": "string",
+            "format": "password",
+            "title": "Api Secret",
+            "default": "",
+            "writeOnly": true
+          },
+          "passphrase": {
+            "type": "string",
+            "format": "password",
+            "title": "Passphrase",
+            "default": "",
+            "writeOnly": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "BitgetAccountSettingsInput",
+        "description": "三项凭据必须同时可用；留空表示沿用已保存值。"
+      },
+      "BitgetAccountSettingsResponse": {
+        "properties": {
+          "venue": {
+            "type": "string",
+            "const": "BITGET",
+            "title": "Venue",
+            "default": "BITGET"
+          },
+          "configured": {
+            "type": "boolean",
+            "title": "Configured",
+            "default": false
+          },
+          "api_key_configured": {
+            "type": "boolean",
+            "title": "Api Key Configured",
+            "default": false
+          },
+          "api_secret_configured": {
+            "type": "boolean",
+            "title": "Api Secret Configured",
+            "default": false
+          },
+          "passphrase_configured": {
+            "type": "boolean",
+            "title": "Passphrase Configured",
+            "default": false
+          },
+          "read_only_note": {
+            "type": "string",
+            "title": "Read Only Note",
+            "default": "仅用于只读查询 USDT 永续持仓与合约账户摘要；系统不会调用下单、撤单、划转或提币接口。"
+          }
+        },
+        "type": "object",
+        "title": "BitgetAccountSettingsResponse"
+      },
       "CalendarBasis": {
         "type": "string",
         "enum": [
@@ -16163,6 +16610,91 @@
         ],
         "title": "Exchange"
       },
+      "ExchangeAccountError": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ExchangeAccountError"
+      },
+      "ExchangeAccountSummaryDTO": {
+        "properties": {
+          "margin_coin": {
+            "type": "string",
+            "title": "Margin Coin"
+          },
+          "account_equity": {
+            "type": "string",
+            "title": "Account Equity"
+          },
+          "available": {
+            "type": "string",
+            "title": "Available"
+          },
+          "unrealized_pl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrealized Pl"
+          },
+          "crossed_risk_rate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crossed Risk Rate"
+          },
+          "usdt_equity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usdt Equity"
+          },
+          "max_transfer_out": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Transfer Out"
+          }
+        },
+        "type": "object",
+        "required": [
+          "margin_coin",
+          "account_equity",
+          "available"
+        ],
+        "title": "ExchangeAccountSummaryDTO"
+      },
       "ExchangeCandleBar": {
         "properties": {
           "open_time_raw": {
@@ -16457,6 +16989,308 @@
           "checked_at"
         ],
         "title": "ExchangeCandlesResponse"
+      },
+      "ExchangePositionDTO": {
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "hold_side": {
+            "type": "string",
+            "enum": [
+              "long",
+              "short"
+            ],
+            "title": "Hold Side"
+          },
+          "margin_coin": {
+            "type": "string",
+            "title": "Margin Coin"
+          },
+          "total": {
+            "type": "string",
+            "title": "Total"
+          },
+          "available": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available"
+          },
+          "locked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked"
+          },
+          "open_price_avg": {
+            "type": "string",
+            "title": "Open Price Avg"
+          },
+          "mark_price": {
+            "type": "string",
+            "title": "Mark Price"
+          },
+          "unrealized_pl": {
+            "type": "string",
+            "title": "Unrealized Pl"
+          },
+          "leverage": {
+            "type": "string",
+            "title": "Leverage"
+          },
+          "margin_size": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin Size"
+          },
+          "achieved_profits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Achieved Profits"
+          },
+          "liquidation_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liquidation Price"
+          },
+          "margin_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin Mode"
+          },
+          "pos_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pos Mode"
+          },
+          "margin_ratio": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin Ratio"
+          },
+          "c_time_raw": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "C Time Raw"
+          },
+          "open_time_utc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Time Utc"
+          },
+          "u_time_raw": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "U Time Raw"
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbol",
+          "hold_side",
+          "margin_coin",
+          "total",
+          "open_price_avg",
+          "mark_price",
+          "unrealized_pl",
+          "leverage"
+        ],
+        "title": "ExchangePositionDTO"
+      },
+      "ExchangePositionsResponse": {
+        "properties": {
+          "venue": {
+            "type": "string",
+            "const": "BITGET",
+            "title": "Venue",
+            "default": "BITGET"
+          },
+          "product_type": {
+            "type": "string",
+            "const": "USDT-FUTURES",
+            "title": "Product Type",
+            "default": "USDT-FUTURES"
+          },
+          "source": {
+            "type": "string",
+            "const": "bitget_usdt_futures_private",
+            "title": "Source",
+            "default": "bitget_usdt_futures_private"
+          },
+          "configured": {
+            "type": "boolean",
+            "title": "Configured",
+            "default": false
+          },
+          "account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExchangeAccountSummaryDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/ExchangePositionDTO"
+            },
+            "type": "array",
+            "title": "Positions"
+          },
+          "received_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received At"
+          },
+          "attempted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempted At"
+          },
+          "cache_age_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Age Seconds"
+          },
+          "quality_status": {
+            "type": "string",
+            "enum": [
+              "UNKNOWN",
+              "STALE",
+              "UNAVAILABLE",
+              "INVALID"
+            ],
+            "title": "Quality Status",
+            "default": "UNAVAILABLE"
+          },
+          "observation_only": {
+            "type": "boolean",
+            "const": true,
+            "title": "Observation Only",
+            "default": true
+          },
+          "disclosure": {
+            "type": "string",
+            "title": "Disclosure",
+            "default": "Bitget USDT 永续合约账户只读持仓快照，非真实股票；数值为平台原文，未做保证金/盈亏口径换算。永续合约含杠杆与强制平仓风险，价格可能剧烈波动，仅供观察，不构成投资建议。"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExchangeAccountError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "checked_at"
+        ],
+        "title": "ExchangePositionsResponse"
       },
       "ExchangeQuoteDTO": {
         "properties": {

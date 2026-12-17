@@ -14,6 +14,7 @@ import {
   ClipboardCheck,
   Settings2,
   Server,
+  Wallet,
 } from 'lucide-vue-next'
 
 export type NavGroupKey = 'workbench' | 'market' | 'asset' | 'system'
@@ -61,6 +62,12 @@ export const workspaceModules: WorkspaceModule[] = [
     group: 'market', enabled: true,
     description: '币安 / Bitget 股票永续与代币化现货独立观察报价与 K 线。',
     scope: ['股票永续', '代币化现货', '五周期K线'],
+  },
+  {
+    key: 'exchange_positions', path: '/exchange-positions', label: '合约持仓', english: 'Exchange Positions', icon: Wallet,
+    group: 'market', enabled: true,
+    description: 'Bitget USDT 永续合约账户只读持仓与账户摘要观察。',
+    scope: ['只读持仓', '账户权益', '强平价'],
   },
   {
     key: 'watchlist', path: '/watchlist', label: '自选股', english: 'Watchlist', icon: Star,

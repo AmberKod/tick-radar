@@ -9,6 +9,9 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from cross_market.apps.api.bootstrap import register_modules
 from cross_market.apps.api.middleware import register_middleware
+from cross_market.modules.exchange_account.application.service import (
+    ExchangeAccountService,
+)
 from cross_market.modules.exchange_quotes.application.candle_service import (
     ExchangeCandleService,
 )
@@ -131,6 +134,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 # CX K 线：复用同一专用 client，但独立缓存/预算键与 DTO。
                 app.state.exchange_candle_service = ExchangeCandleService(
                     exchange_client, redis, settings
+                )
+                # Bitget 合约账户只读持仓：复用加密观察域专用 client/代理，凭据每轮从系统设置解密。
+                app.state.exchange_account_service = ExchangeAccountService(
+                    exchange_client,
+                    redis,
+                    settings,
+                    app.state.session_factory,
+                    settings.system_settings_key_file,
                 )
                 try:
                     yield

@@ -46,6 +46,9 @@ vi.mock('../src/modules/settings/api', () => ({
   getChannelSettings: vi.fn(),
   saveChannelSettings: vi.fn(),
   disableChannelSettings: vi.fn(),
+  getBitgetAccountSettings: vi.fn(),
+  saveBitgetAccountSettings: vi.fn(),
+  disableBitgetAccountSettings: vi.fn(),
 }))
 
 vi.mock('../src/modules/indicators/api', () => ({
@@ -279,6 +282,10 @@ describe('P0 工作台主视图与正式页面', () => {
         { channel: 'TELEGRAM', configured: false, webhook_url_configured: false, secret_configured: false, server_url: '', device_key_configured: false, chat_id: '', bot_token_configured: false, proxy_configured: false },
       ],
     })
+    vi.mocked(settingsApi.getBitgetAccountSettings).mockResolvedValue({
+      venue: 'BITGET', configured: false, api_key_configured: false,
+      api_secret_configured: false, passphrase_configured: false, read_only_note: '只读',
+    })
     const system = useSystemStore()
     system.status = {
       tasks: [{ name: 'daily_snapshot', status: 'idle', detail: '尚未创建组合账户；创建账户并录入账本后，自动快照即可开始积累', last_success_at: null, checked_at: '2026-12-10T13:00:00Z', symbol_count: 0 }],
@@ -294,6 +301,8 @@ describe('P0 工作台主视图与正式页面', () => {
     expect(wrapper.text()).toContain('外部通知渠道配置')
     expect(wrapper.text()).toContain('飞书自定义机器人')
     expect(wrapper.find('[data-testid="settings-channel-configs"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="settings-bitget-account"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Bitget 合约账户（只读）')
     await wrapper.find('[data-testid="settings-test-notify"]').trigger('click')
     await flushPromises()
     expect(notificationsApi.testNotification).toHaveBeenCalledTimes(1)

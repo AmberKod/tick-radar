@@ -12,6 +12,13 @@ from cross_market.modules.system.application.channel_settings import (
     read_one_channel_settings,
     save_channel_settings,
 )
+from cross_market.modules.system.application.exchange_account_settings import (
+    BitgetAccountSettingsInput,
+    BitgetAccountSettingsResponse,
+    delete_bitget_account_settings,
+    read_bitget_account_settings,
+    save_bitget_account_settings,
+)
 from cross_market.modules.system.application.mail_settings import (
     EmailSettingsInput,
     EmailSettingsResponse,
@@ -74,4 +81,24 @@ async def write_channel(
 @router.delete("/channels/{channel}", status_code=204)
 async def delete_channel(channel: ChannelName, session: Session):
     await delete_channel_settings(session, channel)
+    return Response(status_code=204)
+
+
+@router.get("/exchange/bitget", response_model=BitgetAccountSettingsResponse)
+async def read_bitget_account(session: Session):
+    return await read_bitget_account_settings(session)
+
+
+@router.put("/exchange/bitget", response_model=BitgetAccountSettingsResponse)
+async def write_bitget_account(
+    data: BitgetAccountSettingsInput, request: Request, session: Session
+):
+    return await save_bitget_account_settings(
+        session, request.app.state.settings.system_settings_key_file, data
+    )
+
+
+@router.delete("/exchange/bitget", status_code=204)
+async def delete_bitget_account(session: Session):
+    await delete_bitget_account_settings(session)
     return Response(status_code=204)
