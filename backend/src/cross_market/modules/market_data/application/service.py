@@ -37,6 +37,10 @@ from cross_market.modules.market_data.infrastructure.futu_token import FutuToken
 from cross_market.modules.market_data.infrastructure.sina import SinaSource
 from cross_market.modules.market_data.infrastructure.tdx_quote import TdxQuoteSource
 from cross_market.modules.market_data.infrastructure.tencent import TencentSource
+from cross_market.modules.market_data.infrastructure.usmart import (
+    UsmartRestSource,
+    load_usmart_session,
+)
 
 # Redis故障时，同进程所有服务实例共享保守预算。
 _local_budget_window = -1
@@ -70,6 +74,21 @@ def _build_futu_quote_source(client, settings) -> FutuRestSource | None:
     if not tokens.available:
         return None
     return FutuRestSource(client, tokens.current, refresh=tokens.refresh)
+
+
+def _build_usmart_quote_source(client, settings) -> tuple[UsmartRestSource | None, str]:
+    """按配置构建 uSMART 行情源；不可用时返回 (None, 原因)，原因可安全展示在健康页。"""
+    if not getattr(settings, "usmart_quote_enabled", True):
+        return None, "已关闭（TR_USMART_QUOTE_ENABLED=false）"
+    token_text = (getattr(settings, "usmart_token_file", "") or "").strip()
+    key_text = (getattr(settings, "usmart_private_key_file", "") or "").strip()
+    session, reason = load_usmart_session(
+        Path(token_text) if token_text else None,
+        Path(key_text) if key_text else None,
+    )
+    if session is None:
+        return None, reason
+    return UsmartRestSource(client, session), ""
 
 
 def _merge_with_ws_tick(
@@ -183,6 +202,7 @@ class QuoteService:
         # 配置富途 Token 后，富途作为三市场统一的**首选**主源（持牌券商授权），
         # 失败/未覆盖的标的再走下面这条原有链路，原有链路一行不改。
         self.futu_source: FutuRestSource | None = _build_futu_quote_source(client, settings)
+        self.usmart_source, self.usmart_note = _build_usmart_quote_source(client, settings)
         self.source = TencentSource(client)
         self.fallback_source = _build_fallback_source(settings, client)
         finnhub_key = getattr(settings, "finnhub_api_key", None)
@@ -246,7 +266,11 @@ class QuoteService:
             for warning in quote.warnings
             if "已降级到" not in warning
             and not warning.startswith("报价来源：富途 OpenAPI")
-            and not (quote.source == "futu_openapi" and warning == generic_unknown_source)
+            and not warning.startswith("报价来源：uSMART SG OpenAPI")
+            and not (
+                quote.source in {"futu_openapi", "usmart_openapi"}
+                and warning == generic_unknown_source
+            )
         ]
         if quote.fallback_used:
             if quote.source == "sina_public":
@@ -285,10 +309,20 @@ class QuoteService:
                     "富途主源未返回可用报价，已降级到 Finnhub 美股源；仍属授权来源，"
                     "但本轮时效以该源返回为准"
                 )
+            elif quote.source == "usmart_openapi":
+                quote.warnings.append(
+                    "主源未返回可用报价，已降级到 uSMART SG 行情源；时效以该源 latestTime 为准，"
+                    "沪市暂未接入"
+                )
         if quote.source == "futu_openapi":
             quote.warnings.append(
                 "报价来源：富途 OpenAPI（持牌券商授权下发，经本人 OAuth 取得）；"
                 "时效按源端 update_time 判定"
+            )
+        elif quote.source == "usmart_openapi":
+            quote.warnings.append(
+                "报价来源：uSMART SG OpenAPI（券商登录态授权，覆盖港股/美股/深市）；"
+                "时效按源端 latestTime 判定"
             )
         quote.source_age_seconds = source_time_age(
             quote.market,
@@ -338,6 +372,10 @@ class QuoteService:
                 quote.warnings.append(
                     "富途 update_time 是行情更新时间/最后成交时点；源端年龄不等于端到端网络延迟，"
                     "实时权限等级请以本人账号的行情权限为准"
+                )
+            elif quote.source == "usmart_openapi":
+                quote.warnings.append(
+                    "uSMART latestTime 是行情更新时间/最后成交时点；源端年龄不等于端到端网络延迟"
                 )
             else:
                 quote.warnings.append("供应商来源时间语义未核验，不等同于网络延迟或实时报价授权")
@@ -553,6 +591,55 @@ class QuoteService:
                                         invalid.add(symbol)
                             else:
                                 futu_failure = "UPSTREAM_BUDGET_EXCEEDED"
+                    # uSMART 第二顺位：富途未覆盖/失败时补位（港股、美股、深市），
+                    # 仍失败再走 Finnhub/腾讯链路。令牌过期或未配置时不构造该源。
+                    usmart_symbols: list[str] = []
+                    usmart_failure: str | None = None
+                    if self.usmart_source is not None:
+                        usmart_symbols = [
+                            symbol
+                            for symbol in pending
+                            if symbol not in parsed
+                            and self.usmart_source.symbol_key(symbol) is not None
+                        ]
+                    if usmart_symbols and self.usmart_source is not None:
+                        if not self.circuit_breaker.allow(self.usmart_source.name):
+                            usmart_failure = "PROVIDER_CIRCUIT_OPEN"
+                        else:
+                            try:
+                                usmart_allowed = await self.cache.take_budget()
+                            except Exception:
+                                cache_failed = True
+                                usmart_allowed = take_local_budget()
+                            if usmart_allowed:
+                                us_records: dict[str, str] = {}
+                                us_received: datetime | None = None
+                                try:
+                                    us_records, us_received = await self.usmart_source.fetch(
+                                        usmart_symbols
+                                    )
+                                    self.circuit_breaker.record_success(self.usmart_source.name)
+                                except ProviderFailure as exc:
+                                    usmart_failure = exc.code
+                                    self.circuit_breaker.record_failure(
+                                        self.usmart_source.name, exc.code
+                                    )
+                                for symbol in usmart_symbols:
+                                    outcome = self._parse_attempt(
+                                        self.usmart_source,
+                                        symbol,
+                                        us_records,
+                                        us_received,
+                                        usmart_failure,
+                                    )
+                                    if outcome is not None:
+                                        parsed[symbol] = outcome
+                                    elif self._has_record(
+                                        self.usmart_source, symbol, us_records, usmart_failure
+                                    ):
+                                        invalid.add(symbol)
+                            else:
+                                usmart_failure = "UPSTREAM_BUDGET_EXCEEDED"
                     finnhub_us_symbols: list[str] = []
                     finnhub_failure: str | None = None
                     if self.finnhub_source is not None:
@@ -718,9 +805,20 @@ class QuoteService:
                             merged_fields, source_name = _merge_with_ws_tick(
                                 symbol, fields, source_name, old
                             )
+                            if (
+                                source_name == "usmart_openapi"
+                                and not merged_fields.get("name")
+                                and old
+                                and old.name
+                            ):
+                                # uSMART 快照不返回名称；降级时沿用缓存里已有名称。
+                                merged_fields = {**merged_fields, "name": old.name}
                             if symbol in futu_symbols:
                                 # 富途是主源：其它来源都算降级；但保留更快的 WS 逐笔不算。
                                 used_fallback = source_name not in {"futu_openapi", "finnhub_ws"}
+                            elif symbol in usmart_symbols:
+                                # 未配置富途时 uSMART 是首选券商源；降级到公开源才算 fallback。
+                                used_fallback = source_name not in {"usmart_openapi", "finnhub_ws"}
                             elif symbol in finnhub_failed_us:
                                 used_fallback = True
                             elif source_name == "finnhub_rest":
@@ -898,6 +996,9 @@ class QuoteService:
         # 富途是否真的可用以「已构造出源」为准，而不是看配置项写没写——配置了但
         # Token 文件读不到时，链路其实没启用，健康页不能把它显示成可用。
         futu_on = bool(self.futu_source is not None and getattr(s, "futu_quote_enabled", True))
+        usmart_on = bool(
+            self.usmart_source is not None and getattr(s, "usmart_quote_enabled", True)
+        )
         finnhub_enabled = getattr(s, "finnhub_enabled", False)
         finnhub_ws = bool(finnhub_enabled and getattr(s, "finnhub_ws_enabled", True))
         alpaca_enabled = getattr(s, "alpaca_enabled", False)
@@ -932,6 +1033,20 @@ class QuoteService:
                     )
                 ),
                 **(cb_fields("futu_openapi") if futu_on else {"circuit_status": "n/a"}),
+            ),
+            SourceHealthItem(
+                name="usmart_openapi",
+                label="uSMART SG OpenAPI",
+                markets=["HK", "US", "CN(深)"],
+                transport="REST",
+                enabled=bool(usmart_on and s.market_observation_enabled),
+                proxy_configured=False,
+                note=(
+                    "港股/美股/深市快照第二顺位源（券商登录态，沪市暂未接入）"
+                    if usmart_on
+                    else self.usmart_note or "未配置 uSMART 凭据"
+                ),
+                **(cb_fields("usmart_openapi") if usmart_on else {"circuit_status": "n/a"}),
             ),
             SourceHealthItem(
                 name="tencent_public",

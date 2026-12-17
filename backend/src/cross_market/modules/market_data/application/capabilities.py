@@ -70,6 +70,12 @@ _PROVIDERS: tuple[_ProviderSpec, ...] = (
         ),
     ),
     _ProviderSpec(
+        "usmart_openapi",
+        "uSMART SG OpenAPI",
+        "usmart_openapi",
+        (("quote.realtime", ("CN", "HK", "US")),),
+    ),
+    _ProviderSpec(
         "tencent_public",
         "腾讯公开行情",
         "tencent_public",
@@ -120,10 +126,21 @@ _PROVIDERS: tuple[_ProviderSpec, ...] = (
 
 # 与运行时实际尝试顺序保持一致：已配置且未熔断的源才会出现在顺序里。
 _DATASET_ORDERS: dict[tuple[str, str], tuple[str, ...]] = {
-    ("quote.realtime", "CN"): ("futu_openapi", "tencent_public", "sina_public"),
-    ("quote.realtime", "HK"): ("futu_openapi", "tencent_public", "sina_public"),
+    ("quote.realtime", "CN"): (
+        "futu_openapi",
+        "usmart_openapi",
+        "tencent_public",
+        "sina_public",
+    ),
+    ("quote.realtime", "HK"): (
+        "futu_openapi",
+        "usmart_openapi",
+        "tencent_public",
+        "sina_public",
+    ),
     ("quote.realtime", "US"): (
         "futu_openapi",
+        "usmart_openapi",
         "finnhub",
         "tencent_public",
         "sina_public",
@@ -184,8 +201,14 @@ def _flags(settings: object) -> dict[str, tuple[bool, bool, bool, Transport]]:
         getattr(settings, "futu_quote_enabled", True)
         or getattr(settings, "futu_history_enabled", True)
     )
+    usmart_configured = bool(
+        str(getattr(settings, "usmart_token_file", "") or "").strip()
+        and str(getattr(settings, "usmart_private_key_file", "") or "").strip()
+    )
+    usmart_enabled = usmart_configured and bool(getattr(settings, "usmart_quote_enabled", True))
     return {
         "futu_openapi": (futu_enabled, futu_token, False, "REST"),
+        "usmart_openapi": (usmart_enabled, usmart_configured, False, "REST"),
         "tencent_public": (observation, observation, False, "REST"),
         "sina_public": (observation and fallback, observation and fallback, False, "REST"),
         "finnhub": (

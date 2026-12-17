@@ -12,6 +12,7 @@ const quotesWithFreshness = computed(() => props.quotes as QuoteWithFreshness[])
 // 只标注实际取数来源；备用源不代表实时性或授权通过。
 const sourceLabels: Record<string, string> = {
   futu_openapi: '富途 OpenAPI',
+  usmart_openapi: 'uSMART SG',
   tencent_public: '腾讯公开',
   sina_public: '新浪公开',
   tdx: '通达信',
