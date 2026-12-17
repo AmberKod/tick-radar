@@ -158,7 +158,9 @@ async def task_statuses(redis, settings) -> list[TaskStatus]:
         ),
         (
             "notification_channel_dispatcher",
-            bool(getattr(settings, "notification_channels", ())),
+            # 渠道凭据已迁到系统设置页，Worker 常驻该任务并按轮询加载配置；
+            # 不能再依赖已删除的环境变量字段判断是否启用。
+            True,
             getattr(settings, "notification_dispatch_interval_seconds", 2),
             CHANNEL_DETAILS,
         ),

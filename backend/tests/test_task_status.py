@@ -87,17 +87,16 @@ async def test_task_read_failure_does_not_report_collector_healthy():
         market_observation_enabled=True,
         quote_refresh_interval_seconds=30,
         probe_timeout_seconds=1,
-        notification_channels=(),
     )
     tasks = await task_statuses(redis, settings)
-    # 未配置凭据时外部渠道任务明确禁用，不读 Redis、不伪装成正常。
+    # 渠道任务常驻，Redis 不可读时与其余任务一样标为 unknown，不伪装成正常。
     assert [task.status for task in tasks] == [
         "unknown",
         "unknown",
         "unknown",
         "unknown",
         "unknown",
-        "disabled",
+        "unknown",
     ]
     assert [task.name for task in tasks] == [
         "quote_collector",
@@ -115,7 +114,6 @@ async def test_new_tasks_default_waiting_and_notifications_remain_enabled():
     settings = SimpleNamespace(
         market_observation_enabled=False,
         probe_timeout_seconds=1,
-        notification_channels=(),
     )
     tasks = await task_statuses(redis, settings)
     assert [task.status for task in tasks] == [
@@ -124,7 +122,7 @@ async def test_new_tasks_default_waiting_and_notifications_remain_enabled():
         "waiting",
         "disabled",
         "waiting",
-        "disabled",
+        "waiting",
     ]
     settings.market_observation_enabled = True
     tasks = await task_statuses(redis, settings)
@@ -134,7 +132,7 @@ async def test_new_tasks_default_waiting_and_notifications_remain_enabled():
         "waiting",
         "waiting",
         "waiting",
-        "disabled",
+        "waiting",
     ]
     settings.alert_observation_enabled = False
     assert (await task_statuses(redis, settings))[1].status == "disabled"
@@ -145,12 +143,11 @@ async def test_new_tasks_default_waiting_and_notifications_remain_enabled():
     settings.daily_snapshot_enabled = False
     assert (await task_statuses(redis, settings))[3].status == "disabled"
     settings.daily_snapshot_enabled = True
-    # 配置外部渠道后第 6 个任务参与同样的状态判定。
-    settings.notification_channels = ("FEISHU",)
+    # 渠道任务常驻，配置改由系统设置页管理，任务状态始终参与心跳判定。
     assert (await task_statuses(redis, settings))[-1].status == "waiting"
 
 
 async def test_broken_fake_redis_response_is_unknown():
     redis = SimpleNamespace(get=AsyncMock(return_value=SimpleNamespace(broken=True)))
-    settings = SimpleNamespace(probe_timeout_seconds=1, notification_channels=("FEISHU",))
+    settings = SimpleNamespace(probe_timeout_seconds=1)
     assert all(task.status == "unknown" for task in await task_statuses(redis, settings))
