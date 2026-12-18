@@ -192,6 +192,9 @@ class ExchangeTrendsService:
             return self._from_cache(old, now)
         owner = await self._acquire_lease()
         if owner is None:
+            # 另一刷新正在进行：旧快照仍在新鲜窗口内时直接返回，不误报 STALE。
+            if old is not None and self._is_fresh(old, now):
+                return self._from_cache(old, now)
             return self._fallback(
                 old, now, "REFRESH_IN_PROGRESS", ERROR_MESSAGES["REFRESH_IN_PROGRESS"]
             )

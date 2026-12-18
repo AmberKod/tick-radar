@@ -211,6 +211,7 @@ function page() {
 }
 
 beforeEach(() => {
+  localStorage.clear()
   setActivePinia(createPinia())
   vi.resetAllMocks()
   vi.mocked(trendsApi.getExchangeTrends).mockResolvedValue(response)
@@ -394,5 +395,139 @@ describe('Bitget 合约趋势页', () => {
     expect(failed.find('[data-testid="trends-error"]').text()).toContain('网络异常')
     wrapper.unmount()
     failed.unmount()
+  })
+
+  it('详情抽屉展示合约摘要并支持关闭按钮、遮罩与 Esc 关闭', async () => {
+    const wrapper = page()
+    await flushPromises()
+    await wrapper.find('[data-testid="heatmap-tile-BTCUSDT"]').trigger('click')
+    await flushPromises()
+    const summary = wrapper.find('[data-testid="trends-detail-summary"]')
+    expect(summary.text()).toContain('最新价')
+    expect(summary.text()).toContain('+2.00%')
+    expect(summary.text()).toContain('持仓')
+    expect(summary.text()).toContain('多')
+    await wrapper.find('[data-testid="trends-detail-close"]').trigger('click')
+    expect(wrapper.find('[data-testid="trends-detail"]').exists()).toBe(false)
+
+    await wrapper.find('[data-testid="heatmap-tile-BTCUSDT"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="trends-detail-mask"]').trigger('click')
+    expect(wrapper.find('[data-testid="trends-detail"]').exists()).toBe(false)
+
+    await wrapper.find('[data-testid="heatmap-tile-BTCUSDT"]').trigger('click')
+    await flushPromises()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="trends-detail"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('自动刷新每 60 秒静默刷新快照与持仓，可关闭', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      const wrapper = page()
+      await flushPromises()
+      expect(trendsApi.getExchangeTrends).toHaveBeenCalledTimes(1)
+      expect(accountApi.getBitgetPositions).toHaveBeenCalledTimes(1)
+      vi.advanceTimersByTime(60_000)
+      await flushPromises()
+      expect(trendsApi.getExchangeTrends).toHaveBeenCalledTimes(2)
+      expect(accountApi.getBitgetPositions).toHaveBeenCalledTimes(2)
+      await wrapper.find('[data-testid="trends-auto-refresh"]').setValue(false)
+      vi.advanceTimersByTime(120_000)
+      await flushPromises()
+      expect(trendsApi.getExchangeTrends).toHaveBeenCalledTimes(2)
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('全部合约支持按最新价、资金费率与持仓量排序', async () => {
+    const wrapper = page()
+    await flushPromises()
+    await wrapper.find('[data-testid="trends-tab-all"]').trigger('click')
+    await wrapper.find('[data-testid="trends-pin-held"]').setValue(false)
+    const symbols = () =>
+      wrapper.findAll('[data-testid="trend-row"]').map(row => row.find('strong').text())
+    await wrapper.find('[data-testid="sort-last-price"]').trigger('click')
+    expect(symbols()).toEqual(['ETHUSDT', 'BTCUSDT', 'SOLUSDT'])
+    await wrapper.find('[data-testid="sort-funding"]').trigger('click')
+    expect(symbols()).toEqual(['BTCUSDT', 'SOLUSDT', 'ETHUSDT'])
+    await wrapper.find('[data-testid="sort-oi"]').trigger('click')
+    expect(symbols()).toEqual(['BTCUSDT', 'ETHUSDT', 'SOLUSDT'])
+    wrapper.unmount()
+  })
+
+  it('页签与涨跌口径偏好保存在本地并在重新进入时恢复', async () => {
+    const wrapper = page()
+    await flushPromises()
+    await wrapper.find('[data-testid="trends-tab-candidates"]').trigger('click')
+    await wrapper.find('[data-testid="trends-metric-change_1h_pct"]').trigger('click')
+    wrapper.unmount()
+    const reopened = page()
+    await flushPromises()
+    expect(reopened.find('[data-testid="trends-tab-candidates"]').classes()).toContain('active')
+    expect(reopened.find('[data-testid="trends-metric-change_1h_pct"]').classes()).toContain('active')
+    reopened.unmount()
+  })
+
+  it('候选搜索支持回车加入首个匹配合约', async () => {
+    const wrapper = page()
+    await flushPromises()
+    await wrapper.find('[data-testid="trends-tab-candidates"]').trigger('click')
+    const input = wrapper.find('[data-testid="candidate-search"]')
+    await input.setValue('btc')
+    await input.trigger('keydown.enter')
+    await flushPromises()
+    expect(trendsApi.addExchangeTrendCandidate).toHaveBeenCalledWith('BTCUSDT')
+    expect(wrapper.find('[data-testid="tab-count-candidates"]').text()).toBe('2')
+    wrapper.unmount()
+  })
+
+  it('陈旧快照展示降级提示，持仓页签标记候选合约', async () => {
+    vi.mocked(trendsApi.getExchangeTrends).mockResolvedValue({
+      ...response,
+      quality_status: 'STALE',
+      error: null,
+    })
+    vi.mocked(trendsApi.getExchangeTrendCandidates).mockResolvedValue({
+      venue: 'BITGET',
+      product_type: 'USDT-FUTURES',
+      candidates: [{ symbol: 'BTCUSDT', created_at: '2026-12-18T01:00:00Z' }],
+      count: 1,
+      checked_at: '2026-12-18T02:00:00Z',
+    })
+    const wrapper = page()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="trends-stale"]').text()).toContain('陈旧')
+    expect(wrapper.find('[data-testid="trend-position-candidate-badge"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('全量列表与热力图分批渲染，可展开与加载更多', async () => {
+    const extras = Array.from({ length: 230 }, (_, index) => ({
+      ...response.contracts[0]!,
+      symbol: `C${String(index + 1).padStart(3, '0')}USDT`,
+    }))
+    vi.mocked(trendsApi.getExchangeTrends).mockResolvedValue({
+      ...response,
+      contracts: [...response.contracts, ...extras],
+    })
+    const wrapper = page()
+    await flushPromises()
+    await wrapper.find('[data-testid="trends-tab-all"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="trend-row"]')).toHaveLength(100)
+    expect(wrapper.findAll('.heatmap-tile')).toHaveLength(150)
+    expect(wrapper.find('[data-testid="trends-table-more"]').text()).toContain('100 / 233')
+    await wrapper.find('[data-testid="trends-load-more"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="trend-row"]')).toHaveLength(200)
+    await wrapper.find('[data-testid="trends-load-more"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="trend-row"]')).toHaveLength(233)
+    expect(wrapper.find('[data-testid="trends-load-more"]').exists()).toBe(false)
+    await wrapper.find('[data-testid="trends-heatmap-toggle"]').trigger('click')
+    expect(wrapper.findAll('.heatmap-tile')).toHaveLength(233)
+    wrapper.unmount()
   })
 })

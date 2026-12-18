@@ -3,9 +3,11 @@
  *
  * 顶部页签：我的持仓（合并持仓明细与趋势指标）/ 我的候选（手工候选池，可搜索添加与移除）/
  * 全部合约（全量热力图与排行，作为候选添加池）。
- * 热力图 + 可排序表 + 点击查看详情 K 线；涨跌颜色按 A 股习惯红涨绿跌；缺失锚点显示「—」，不补 0。
+ * 热力图 + 可排序表 + 右侧抽屉详情 K 线；涨跌颜色按 A 股习惯红涨绿跌；缺失锚点显示「—」，不补 0。
+ * 性能与体验：热力图与全量表格设渲染上限（可展开/加载更多），页面可见时每 60 秒静默刷新，
+ * 页签与涨跌口径偏好保存在本地。
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NAlert, NButton } from 'naive-ui'
 import { errorMessage } from '../../../shared/api/client'
 import { getBitgetPositions } from '../../exchange_account/api'
@@ -23,7 +25,14 @@ import {
   type TrendMetric,
 } from '../types'
 
-type SortKey = TrendMetric | 'usdt_volume_24h' | 'unrealized_pl' | 'total'
+type SortKey =
+  | TrendMetric
+  | 'usdt_volume_24h'
+  | 'unrealized_pl'
+  | 'total'
+  | 'last_price'
+  | 'funding_rate'
+  | 'open_interest'
 type TrendTab = 'positions' | 'candidates' | 'all'
 
 interface PositionRow {
@@ -39,6 +48,10 @@ interface CandidateRow {
 }
 
 const DETAIL_LIMIT = 120
+const HEATMAP_TILE_LIMIT = 150
+const TABLE_PAGE_SIZE = 100
+const AUTO_REFRESH_MS = 60_000
+const PREFS_KEY = 'trends:prefs:v1'
 
 const data = ref<ExchangeTrendsResponse | null>(null)
 const error = ref('')
@@ -51,6 +64,9 @@ const sortKey = ref<SortKey>('change_24h_pct')
 const sortDir = ref<'desc' | 'asc'>('desc')
 const onlyHeld = ref(false)
 const pinHeld = ref(true)
+const autoRefresh = ref(true)
+const heatmapExpanded = ref(false)
+const tableLimit = ref(TABLE_PAGE_SIZE)
 const positions = ref<ExchangePositionDTO[]>([])
 const positionsAccount = ref<ExchangeAccountSummaryDTO | null>(null)
 const positionsAccountMode = ref<'CLASSIC' | 'UTA'>('CLASSIC')
@@ -70,15 +86,22 @@ let revision = 0
 let controller: AbortController | undefined
 let detailRevision = 0
 let detailController: AbortController | undefined
+let autoTimer: ReturnType<typeof setInterval> | undefined
+
+const metrics: TrendMetric[] = ['change_1h_pct', 'change_24h_pct', 'change_7d_pct']
 
 const contracts = computed(() => data.value?.contracts ?? [])
 const disclosure = computed(() => data.value?.disclosure || '')
 const warnings = computed(() => data.value?.warnings ?? [])
-const metrics: TrendMetric[] = ['change_1h_pct', 'change_24h_pct', 'change_7d_pct']
 
 const contractMap = computed(() => new Map(contracts.value.map(item => [item.symbol, item])))
 const heldSymbols = computed(() => new Set(positions.value.map(item => item.symbol)))
 const candidateSymbols = computed(() => new Set(candidates.value.map(item => item.symbol)))
+
+const selectedContract = computed(() => contractMap.value.get(selectedSymbol.value) ?? null)
+const selectedPosition = computed(
+  () => positions.value.find(item => item.symbol === selectedSymbol.value) ?? null,
+)
 
 const positionRows = computed<PositionRow[]>(() =>
   positions.value.map(position => ({
@@ -96,6 +119,39 @@ const candidateRows = computed<CandidateRow[]>(() =>
   })),
 )
 
+function loadPrefs() {
+  try {
+    const raw = localStorage.getItem(PREFS_KEY)
+    if (!raw) return
+    const prefs = JSON.parse(raw) as Partial<{
+      tab: TrendTab
+      metric: TrendMetric
+      autoRefresh: boolean
+    }>
+    if (prefs.tab === 'positions' || prefs.tab === 'candidates' || prefs.tab === 'all') {
+      activeTab.value = prefs.tab
+    }
+    if (prefs.metric && metrics.includes(prefs.metric)) {
+      metric.value = prefs.metric
+      sortKey.value = prefs.metric
+    }
+    if (typeof prefs.autoRefresh === 'boolean') autoRefresh.value = prefs.autoRefresh
+  } catch {
+    // 本地偏好损坏时回退默认值，不影响页面加载。
+  }
+}
+
+function savePrefs() {
+  try {
+    localStorage.setItem(
+      PREFS_KEY,
+      JSON.stringify({ tab: activeTab.value, metric: metric.value, autoRefresh: autoRefresh.value }),
+    )
+  } catch {
+    // 存储不可用时忽略。
+  }
+}
+
 function numberOrNull(value?: string | number | null): number | null {
   if (value == null || value === '') return null
   const parsed = Number(value)
@@ -109,6 +165,9 @@ function metricValue(item: ExchangeTrendContract, key: TrendMetric = metric.valu
 function sortValueFor(contract: ExchangeTrendContract | null, key: SortKey): number | null {
   if (!contract) return null
   if (key === 'usdt_volume_24h') return numberOrNull(contract.usdt_volume_24h)
+  if (key === 'last_price') return numberOrNull(contract.last_price)
+  if (key === 'funding_rate') return numberOrNull(contract.funding_rate)
+  if (key === 'open_interest') return numberOrNull(contract.open_interest)
   if (key === 'unrealized_pl' || key === 'total') return null
   return numberOrNull(contract[key])
 }
@@ -116,6 +175,9 @@ function sortValueFor(contract: ExchangeTrendContract | null, key: SortKey): num
 function positionSortValue(row: PositionRow, key: SortKey): number | null {
   if (key === 'unrealized_pl') return numberOrNull(row.position.unrealized_pl)
   if (key === 'total') return numberOrNull(row.position.total)
+  if (key === 'last_price') {
+    return numberOrNull(row.contract?.last_price ?? row.position.mark_price)
+  }
   return sortValueFor(row.contract, key)
 }
 
@@ -251,6 +313,11 @@ const filteredContracts = computed(() => {
   })
 })
 
+const visibleContracts = computed(() => filteredContracts.value.slice(0, tableLimit.value))
+const hiddenContractCount = computed(() =>
+  Math.max(0, filteredContracts.value.length - visibleContracts.value.length),
+)
+
 const activeContracts = computed<ExchangeTrendContract[]>(() => {
   if (activeTab.value === 'positions') {
     return positionRows.value
@@ -329,6 +396,11 @@ const heatmapItems = computed<ExchangeTrendContract[]>(() => {
   )
 })
 
+const heatmapVisible = computed(() =>
+  heatmapExpanded.value ? heatmapItems.value : heatmapItems.value.slice(0, HEATMAP_TILE_LIMIT),
+)
+const heatmapTruncated = computed(() => heatmapItems.value.length > HEATMAP_TILE_LIMIT)
+
 const heatmapEmptyText = computed(() => {
   if (loading.value) return '正在读取合约趋势…'
   if (activeTab.value === 'positions') {
@@ -388,12 +460,14 @@ function heatmapStyle(item: ExchangeTrendContract): Record<string, string> {
 
 function switchTab(tab: TrendTab) {
   activeTab.value = tab
+  savePrefs()
 }
 
 function changeMetric(next: TrendMetric) {
   metric.value = next
   sortKey.value = next
   sortDir.value = 'desc'
+  savePrefs()
 }
 
 function toggleSort(key: SortKey) {
@@ -410,12 +484,12 @@ function sortIndicator(key: SortKey): string {
   return sortDir.value === 'desc' ? ' ↓' : ' ↑'
 }
 
-async function load(forceRefresh = false) {
+async function load(forceRefresh = false, silent = false) {
   const current = ++revision
   controller?.abort()
   controller = new AbortController()
-  error.value = ''
-  loading.value = !forceRefresh
+  if (!silent) error.value = ''
+  loading.value = !forceRefresh && !silent
   refreshing.value = forceRefresh
   try {
     const response = forceRefresh
@@ -426,6 +500,7 @@ async function load(forceRefresh = false) {
       throw new Error('合约趋势响应格式异常，请重试。')
     }
     data.value = response
+    error.value = ''
   } catch (cause) {
     if (current !== revision) return
     error.value = errorMessage(cause)
@@ -438,7 +513,6 @@ async function load(forceRefresh = false) {
 }
 
 async function loadPositions() {
-  positionsError.value = ''
   try {
     const response = await getBitgetPositions()
     const list = Array.isArray(response?.positions) ? response.positions : []
@@ -446,7 +520,7 @@ async function loadPositions() {
     positionsAccount.value = response?.account ?? null
     positionsAccountMode.value = response?.account_mode === 'UTA' ? 'UTA' : 'CLASSIC'
     positionsConfigured.value = response?.configured !== false
-    if (response?.error) positionsError.value = response.error.message
+    positionsError.value = response?.error ? response.error.message : ''
   } catch (cause) {
     positions.value = []
     positionsAccount.value = null
@@ -482,6 +556,11 @@ async function addCandidate(symbol: string) {
   }
 }
 
+function addFirstSuggestion() {
+  const first = candidateSuggestions.value[0]
+  if (first) void addCandidate(first.symbol)
+}
+
 async function removeCandidate(symbol: string) {
   if (!symbol || candidateBusy.value) return
   candidateBusy.value = symbol
@@ -500,6 +579,29 @@ function toggleCandidate(symbol: string) {
   if (candidateBusy.value) return
   if (isCandidate(symbol)) void removeCandidate(symbol)
   else void addCandidate(symbol)
+}
+
+function startAutoRefresh() {
+  stopAutoRefresh()
+  if (!autoRefresh.value) return
+  autoTimer = setInterval(() => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+    if (loading.value || refreshing.value) return
+    void load(false, true)
+    void loadPositions()
+  }, AUTO_REFRESH_MS)
+}
+
+function stopAutoRefresh() {
+  if (autoTimer !== undefined) {
+    clearInterval(autoTimer)
+    autoTimer = undefined
+  }
+}
+
+function toggleAutoRefresh() {
+  savePrefs()
+  startAutoRefresh()
 }
 
 async function loadDetail() {
@@ -536,18 +638,43 @@ function selectSymbol(symbol: string) {
   void loadDetail()
 }
 
+function closeDetail() {
+  ++detailRevision
+  detailController?.abort()
+  selectedSymbol.value = ''
+  detail.value = null
+  detailError.value = ''
+  detailLoading.value = false
+}
+
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && selectedSymbol.value) closeDetail()
+}
+
 function changeDetailInterval(next: '1h' | '1d') {
   if (detailInterval.value === next) return
   detailInterval.value = next
   if (selectedSymbol.value) void loadDetail()
 }
 
+// 筛选、排序或页签变化时回到首批渲染，避免保留旧列表的展开状态。
+watch([query, onlyHeld, pinHeld, sortKey, sortDir, activeTab, metric], () => {
+  tableLimit.value = TABLE_PAGE_SIZE
+  heatmapExpanded.value = false
+})
+
+loadPrefs()
+
 onMounted(() => {
+  window.addEventListener('keydown', onKeydown)
+  startAutoRefresh()
   void load()
   void loadPositions()
   void loadCandidates()
 })
 onBeforeUnmount(() => {
+  stopAutoRefresh()
+  window.removeEventListener('keydown', onKeydown)
   ++revision
   controller?.abort()
   ++detailRevision
@@ -561,7 +688,7 @@ onBeforeUnmount(() => {
       <div>
         <div class="eyebrow">EXCHANGE TRENDS / BITGET</div>
         <h1>合约趋势</h1>
-        <p>围绕「我的持仓」和「我的候选」观察 Bitget USDT 永续合约的 1 小时 / 24 小时 / 7 天变化；全量合约作为候选添加池，点击合约查看 K 线走势。</p>
+        <p>围绕「我的持仓」和「我的候选」观察 Bitget USDT 永续合约的 1 小时 / 24 小时 / 7 天变化；全量合约作为候选添加池，点击合约在右侧抽屉查看 K 线走势。</p>
       </div>
       <div class="toolbar trends-head-actions">
         <NButton size="small" :loading="loading" :disabled="loading || refreshing" @click="load()">读取快照</NButton>
@@ -573,6 +700,9 @@ onBeforeUnmount(() => {
     <NAlert v-if="error" type="error" data-testid="trends-error">{{ error }}</NAlert>
     <NAlert v-if="data?.error" type="error" data-testid="trends-provider-error">
       {{ data.error.code }}：{{ data.error.message }}
+    </NAlert>
+    <NAlert v-else-if="data?.quality_status === 'STALE'" type="warning" data-testid="trends-stale">
+      合约趋势快照已陈旧（接收龄超过阈值），当前展示的是上一次成功快照，等待后台刷新。
     </NAlert>
 
     <nav class="trends-tabs" role="tablist" aria-label="合约趋势视角" data-testid="trends-tabs">
@@ -644,9 +774,14 @@ onBeforeUnmount(() => {
           持仓置顶
         </label>
       </template>
+      <label class="trends-check" title="页面可见时每 60 秒静默刷新趋势快照与持仓">
+        <input v-model="autoRefresh" type="checkbox" data-testid="trends-auto-refresh" @change="toggleAutoRefresh">
+        自动刷新
+      </label>
       <span class="trends-meta" data-testid="trends-meta">
         {{ contracts.length }} 个合约 · {{ qualityText }} · 1h 锚点 {{ data?.anchors_1h_ready ?? 0 }} / 7d 锚点 {{ data?.anchors_7d_ready ?? 0 }}
         <template v-if="cacheAge"> · {{ cacheAge }}</template>
+        <template v-if="autoRefresh"> · 自动刷新 60 秒</template>
         · 检查 {{ checkedAt }}
       </span>
     </section>
@@ -694,7 +829,7 @@ onBeforeUnmount(() => {
       </div>
       <div v-if="heatmapItems.length" class="heatmap-grid" data-testid="trends-heatmap">
         <button
-          v-for="item in heatmapItems"
+          v-for="item in heatmapVisible"
           :key="item.symbol"
           type="button"
           class="heatmap-tile"
@@ -711,6 +846,18 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <p v-else class="small-empty" data-testid="trends-empty">{{ heatmapEmptyText }}</p>
+      <div v-if="heatmapTruncated" class="trends-more" data-testid="trends-heatmap-more">
+        <span v-if="!heatmapExpanded">已展示幅度最大的 {{ HEATMAP_TILE_LIMIT }} / {{ heatmapItems.length }} 个合约</span>
+        <span v-else>已展开全部 {{ heatmapItems.length }} 个合约</span>
+        <button
+          type="button"
+          class="trends-more-btn"
+          data-testid="trends-heatmap-toggle"
+          @click="heatmapExpanded = !heatmapExpanded"
+        >
+          {{ heatmapExpanded ? '收起' : `展开全部 ${heatmapItems.length} 个` }}
+        </button>
+      </div>
     </section>
 
     <!-- 我的持仓 -->
@@ -727,7 +874,7 @@ onBeforeUnmount(() => {
               <tr>
                 <th>合约</th>
                 <th>方向</th>
-                <th>最新价</th>
+                <th><button type="button" class="sort-btn" data-testid="sort-last-price" @click="toggleSort('last_price')">最新价{{ sortIndicator('last_price') }}</button></th>
                 <th><button type="button" class="sort-btn" data-testid="sort-1h" @click="toggleSort('change_1h_pct')">1 小时{{ sortIndicator('change_1h_pct') }}</button></th>
                 <th><button type="button" class="sort-btn" data-testid="sort-24h" @click="toggleSort('change_24h_pct')">24 小时{{ sortIndicator('change_24h_pct') }}</button></th>
                 <th><button type="button" class="sort-btn" data-testid="sort-7d" @click="toggleSort('change_7d_pct')">7 天{{ sortIndicator('change_7d_pct') }}</button></th>
@@ -736,7 +883,7 @@ onBeforeUnmount(() => {
                 <th>标记价</th>
                 <th>强平价</th>
                 <th><button type="button" class="sort-btn" data-testid="sort-unrealized" @click="toggleSort('unrealized_pl')">未实现盈亏{{ sortIndicator('unrealized_pl') }}</button></th>
-                <th>资金费率</th>
+                <th><button type="button" class="sort-btn" data-testid="sort-funding" @click="toggleSort('funding_rate')">资金费率{{ sortIndicator('funding_rate') }}</button></th>
                 <th>走势</th>
               </tr>
             </thead>
@@ -749,6 +896,7 @@ onBeforeUnmount(() => {
               >
                 <td>
                   <strong>{{ row.symbol }}</strong>
+                  <span v-if="isCandidate(row.symbol)" class="candidate-badge" data-testid="trend-position-candidate-badge">候选</span>
                   <small v-if="!row.contract" class="row-note">不在当前快照</small>
                 </td>
                 <td>
@@ -801,9 +949,10 @@ onBeforeUnmount(() => {
             v-model.trim="candidateInput"
             class="trends-search candidate-search"
             type="search"
-            placeholder="搜索全量合约并加入候选，如 BTC / 龙虾"
+            placeholder="搜索全量合约并加入候选，如 BTC / 龙虾（回车加入首个匹配）"
             aria-label="搜索并添加候选合约"
             data-testid="candidate-search"
+            @keydown.enter.prevent="addFirstSuggestion"
           >
           <div v-if="candidateSuggestions.length" class="candidate-suggestions" data-testid="candidate-suggestions">
             <button
@@ -828,14 +977,14 @@ onBeforeUnmount(() => {
             <thead>
               <tr>
                 <th>标的</th>
-                <th>最新价</th>
+                <th><button type="button" class="sort-btn" data-testid="sort-last-price" @click="toggleSort('last_price')">最新价{{ sortIndicator('last_price') }}</button></th>
                 <th><button type="button" class="sort-btn" data-testid="sort-1h" @click="toggleSort('change_1h_pct')">1 小时{{ sortIndicator('change_1h_pct') }}</button></th>
                 <th><button type="button" class="sort-btn" data-testid="sort-24h" @click="toggleSort('change_24h_pct')">24 小时{{ sortIndicator('change_24h_pct') }}</button></th>
                 <th><button type="button" class="sort-btn" data-testid="sort-7d" @click="toggleSort('change_7d_pct')">7 天{{ sortIndicator('change_7d_pct') }}</button></th>
                 <th>24h 高 / 低</th>
                 <th><button type="button" class="sort-btn" data-testid="sort-volume" @click="toggleSort('usdt_volume_24h')">24h 成交额{{ sortIndicator('usdt_volume_24h') }}</button></th>
-                <th>资金费率</th>
-                <th>持仓量 OI</th>
+                <th><button type="button" class="sort-btn" data-testid="sort-funding" @click="toggleSort('funding_rate')">资金费率{{ sortIndicator('funding_rate') }}</button></th>
+                <th><button type="button" class="sort-btn" data-testid="sort-oi" @click="toggleSort('open_interest')">持仓量 OI{{ sortIndicator('open_interest') }}</button></th>
                 <th>操作</th>
               </tr>
             </thead>
@@ -900,20 +1049,20 @@ onBeforeUnmount(() => {
           <thead>
             <tr>
               <th>标的</th>
-              <th>最新价</th>
+              <th><button type="button" class="sort-btn" data-testid="sort-last-price" @click="toggleSort('last_price')">最新价{{ sortIndicator('last_price') }}</button></th>
               <th><button type="button" class="sort-btn" data-testid="sort-1h" @click="toggleSort('change_1h_pct')">1 小时{{ sortIndicator('change_1h_pct') }}</button></th>
               <th><button type="button" class="sort-btn" data-testid="sort-24h" @click="toggleSort('change_24h_pct')">24 小时{{ sortIndicator('change_24h_pct') }}</button></th>
               <th><button type="button" class="sort-btn" data-testid="sort-7d" @click="toggleSort('change_7d_pct')">7 天{{ sortIndicator('change_7d_pct') }}</button></th>
               <th>24h 高 / 低</th>
               <th><button type="button" class="sort-btn" data-testid="sort-volume" @click="toggleSort('usdt_volume_24h')">24h 成交额{{ sortIndicator('usdt_volume_24h') }}</button></th>
-              <th>资金费率</th>
-              <th>持仓量 OI</th>
+              <th><button type="button" class="sort-btn" data-testid="sort-funding" @click="toggleSort('funding_rate')">资金费率{{ sortIndicator('funding_rate') }}</button></th>
+              <th><button type="button" class="sort-btn" data-testid="sort-oi" @click="toggleSort('open_interest')">持仓量 OI{{ sortIndicator('open_interest') }}</button></th>
               <th>操作</th>
             </tr>
           </thead>
           <tbody>
             <tr
-              v-for="item in filteredContracts"
+              v-for="item in visibleContracts"
               :key="item.symbol"
               :class="{ 'held-row': isHeld(item.symbol), 'active-row': selectedSymbol === item.symbol }"
               data-testid="trend-row"
@@ -957,14 +1106,67 @@ onBeforeUnmount(() => {
           </tbody>
         </table>
       </div>
+      <div v-if="filteredContracts.length > TABLE_PAGE_SIZE" class="trends-more" data-testid="trends-table-more">
+        <span>已显示 {{ visibleContracts.length }} / {{ filteredContracts.length }} 个合约</span>
+        <button
+          v-if="hiddenContractCount > 0"
+          type="button"
+          class="trends-more-btn"
+          data-testid="trends-load-more"
+          @click="tableLimit += TABLE_PAGE_SIZE"
+        >
+          加载更多（剩余 {{ hiddenContractCount }} 个）
+        </button>
+      </div>
       <p v-if="!filteredContracts.length && !loading" class="small-empty" data-testid="trends-table-empty">
         {{ contracts.length ? '没有符合筛选条件的合约。' : '暂无合约趋势数据。' }}
       </p>
     </section>
 
-    <section v-if="selectedSymbol" class="panel business-panel trends-detail" data-testid="trends-detail">
-      <div class="trends-panel-heading">
-        <h2>{{ selectedSymbol }} 走势 <small>详情 K 线复用币股观察公开接口</small></h2>
+    <!-- 详情抽屉：不打断当前页签位置 -->
+    <div
+      v-if="selectedSymbol"
+      class="trends-drawer-mask"
+      data-testid="trends-detail-mask"
+      @click.self="closeDetail"
+    >
+      <aside
+        class="trends-drawer"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="`${selectedSymbol} 走势`"
+        data-testid="trends-detail"
+      >
+        <div class="trends-drawer-head">
+          <div>
+            <div class="eyebrow">CONTRACT TREND / K-LINE</div>
+            <h2>{{ selectedSymbol }} 走势 <small>详情 K 线复用币股观察公开接口 · 按 Esc 或点击遮罩关闭</small></h2>
+          </div>
+          <button
+            type="button"
+            class="trends-drawer-close"
+            data-testid="trends-detail-close"
+            aria-label="关闭详情"
+            @click="closeDetail"
+          >
+            关闭
+          </button>
+        </div>
+        <div v-if="selectedContract || selectedPosition" class="trends-drawer-chips" data-testid="trends-detail-summary">
+          <template v-if="selectedContract">
+            <span>最新价 <strong>{{ selectedContract.last_price }}</strong></span>
+            <span>1h <strong :class="pctClass(selectedContract.change_1h_pct)">{{ formatPct(selectedContract.change_1h_pct) }}</strong></span>
+            <span>24h <strong :class="pctClass(selectedContract.change_24h_pct)">{{ formatPct(selectedContract.change_24h_pct) }}</strong></span>
+            <span>7d <strong :class="pctClass(selectedContract.change_7d_pct)">{{ formatPct(selectedContract.change_7d_pct) }}</strong></span>
+            <span>资金费率 <strong>{{ formatFunding(selectedContract.funding_rate) }}</strong></span>
+          </template>
+          <span v-if="selectedPosition" class="drawer-position">
+            持仓
+            <strong :class="selectedPosition.hold_side === 'long' ? 'price-up' : 'price-down'">{{ selectedPosition.hold_side === 'long' ? '多' : '空' }}</strong>
+            {{ selectedPosition.total }} · 开仓 {{ selectedPosition.open_price_avg }} · 未实现盈亏
+            <strong :class="pctClass(selectedPosition.unrealized_pl)">{{ selectedPosition.unrealized_pl }}</strong>
+          </span>
+        </div>
         <div class="trends-detail-pills" role="group" aria-label="详情 K 线周期">
           <button
             type="button"
@@ -987,23 +1189,23 @@ onBeforeUnmount(() => {
             日线
           </button>
         </div>
-      </div>
-      <p v-if="detailError" class="trends-detail-error" data-testid="trends-detail-error">{{ detailError }}</p>
-      <p v-else-if="detailLoading" class="small-empty" role="status">正在读取 {{ selectedSymbol }} 的 {{ detailInterval }} K 线…</p>
-      <template v-else-if="detail">
-        <div class="trends-detail-meta">
-          <span>{{ detail.venue_symbol }} · {{ detail.interval_parameter }} · {{ detail.bars.length }} 根</span>
-          <span>接收 {{ time(detail.received_at) }}</span>
-          <span>最后一根是否收盘未核验</span>
-        </div>
-        <ExchangeCandleChart v-if="detail.bars.length" :bars="detail.bars" :interval="detail.interval" />
-        <p v-else class="small-empty">本轮未取得可绘制的 K 线（不补零、不拼接）。</p>
-      </template>
-    </section>
+        <p v-if="detailError" class="trends-detail-error" data-testid="trends-detail-error">{{ detailError }}</p>
+        <p v-else-if="detailLoading" class="small-empty" role="status">正在读取 {{ selectedSymbol }} 的 {{ detailInterval }} K 线…</p>
+        <template v-else-if="detail">
+          <div class="trends-detail-meta">
+            <span>{{ detail.venue_symbol }} · {{ detail.interval_parameter }} · {{ detail.bars.length }} 根</span>
+            <span>接收 {{ time(detail.received_at) }}</span>
+            <span>最后一根是否收盘未核验</span>
+          </div>
+          <ExchangeCandleChart v-if="detail.bars.length" :bars="detail.bars" :interval="detail.interval" />
+          <p v-else class="small-empty">本轮未取得可绘制的 K 线（不补零、不拼接）。</p>
+        </template>
+      </aside>
+    </div>
 
     <details class="trends-footnote" data-testid="trends-footnote">
       <summary>口径说明、警告与源端信息（公开接口只读快照）</summary>
-      <p>1 小时变化 = 最新价相对上一完整小时收盘锚点；7 天变化 = 最新价相对 7 个自然日前 UTC 日收盘锚点；24 小时变化来自平台 ticker 原文比率换算。锚点由后台 1H K 线补齐，缺失时显示「—」。候选合约由你手工维护，加入时对照当前全量快照校验。</p>
+      <p>1 小时变化 = 最新价相对上一完整小时收盘锚点；7 天变化 = 最新价相对 7 个自然日前 UTC 日收盘锚点；24 小时变化来自平台 ticker 原文比率换算。锚点由后台 1H K 线补齐，缺失时显示「—」。候选合约由你手工维护，加入时对照当前全量快照校验。页面可见时每 60 秒静默刷新趋势快照与持仓，可在工具栏关闭。</p>
       <ul v-if="warnings.length">
         <li v-for="warning in warnings" :key="warning">{{ warning }}</li>
       </ul>
@@ -1106,8 +1308,18 @@ onBeforeUnmount(() => {
   background: #f59e0b; color: #fff; font-size: 9px; line-height: 15px;
 }
 
+.trends-more {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  margin-top: 10px; font-size: 11px; color: #64748b;
+}
+.trends-more-btn {
+  padding: 4px 12px; border: 1px solid #bfdbfe; border-radius: 6px;
+  background: #eff6ff; color: #1d4ed8; font-size: 12px; cursor: pointer;
+}
+.trends-more-btn:hover { background: #dbeafe; }
+
 .candidate-add { margin-bottom: 12px; }
-.candidate-search { min-width: 280px; }
+.candidate-search { min-width: 300px; }
 .candidate-suggestions {
   display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px;
 }
@@ -1163,7 +1375,32 @@ onBeforeUnmount(() => {
 .price-up { color: #d03050; font-weight: 600; }
 .price-down { color: #16804a; font-weight: 600; }
 
-.trends-detail { padding: 16px 18px; margin-bottom: 14px; }
+.trends-drawer-mask {
+  position: fixed; inset: 0; z-index: 60; background: rgba(15, 23, 42, .38);
+  display: flex; justify-content: flex-end;
+}
+.trends-drawer {
+  width: min(620px, 100vw); height: 100%; overflow-y: auto; background: #fff;
+  box-shadow: -12px 0 32px rgba(15, 23, 42, .2); padding: 18px 20px 24px;
+  display: flex; flex-direction: column; gap: 12px;
+}
+.trends-drawer-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.trends-drawer-head h2 { margin: 4px 0 0; font-size: 17px; }
+.trends-drawer-head h2 small { display: block; margin: 3px 0 0; font-size: 11px; color: #8793a5; font-weight: 400; }
+.trends-drawer-close {
+  padding: 5px 12px; border: 1px solid #cbd5e1; border-radius: 6px;
+  background: #fff; color: #475569; font-size: 12px; cursor: pointer; white-space: nowrap;
+}
+.trends-drawer-close:hover { border-color: #93c5fd; color: #1d4ed8; }
+.trends-drawer-chips {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px;
+  padding: 9px 12px; border: 1px solid #e2e8f0; border-radius: 8px;
+  background: #f8fafc; font-size: 12px; color: #475569; font-variant-numeric: tabular-nums;
+}
+.trends-drawer-chips strong { color: #1e293b; }
+.trends-drawer-chips strong.price-up { color: #d03050; }
+.trends-drawer-chips strong.price-down { color: #16804a; }
+.drawer-position { flex-basis: 100%; color: #64748b; }
 .trends-detail-meta {
   display: flex; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 10px;
   font-size: 11px; color: #64748b; font-variant-numeric: tabular-nums;
@@ -1182,5 +1419,6 @@ onBeforeUnmount(() => {
   .trends-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .trends-meta { margin-left: 0; width: 100%; }
   .heatmap-grid { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); max-height: 420px; }
+  .candidate-search { min-width: 0; width: 100%; }
 }
 </style>

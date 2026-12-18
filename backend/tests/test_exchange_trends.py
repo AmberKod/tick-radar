@@ -29,6 +29,7 @@ from cross_market.modules.exchange_trends.application.schemas import (
 from cross_market.modules.exchange_trends.application.service import (
     ANCHORS_KEY,
     CACHE_KEY,
+    LOCK_KEY,
     ExchangeTrendsService,
 )
 from cross_market.modules.exchange_trends.domain.trends import (
@@ -422,6 +423,38 @@ async def test_service_without_cache_returns_empty_on_failure():
     assert response.contracts == []
     assert response.quality_status == "UNAVAILABLE"
     assert response.error is not None and response.error.code == "PROVIDER_HTTP_ERROR"
+
+
+async def test_service_returns_fresh_cache_when_refresh_lease_is_held():
+    seen: list[httpx.Request] = []
+    redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    async with httpx.AsyncClient(transport=make_transport(seen)) as client:
+        service = build_service(client, redis)
+        first = await service.get_trends(refresh=True)
+        assert first.error is None
+        await redis.set(LOCK_KEY, "another-worker")
+        during_refresh = await service.get_trends(refresh=True)
+        assert len(seen) == 1
+    assert during_refresh.error is None
+    assert during_refresh.quality_status == "UNKNOWN"
+    assert [item.symbol for item in during_refresh.contracts] == ["BTCUSDT", "ETHUSDT"]
+
+
+async def test_service_reports_in_progress_when_cache_is_stale_and_lease_held():
+    seen: list[httpx.Request] = []
+    redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    async with httpx.AsyncClient(transport=make_transport(seen)) as client:
+        service = build_service(client, redis)
+        seeded = await service.get_trends(refresh=True)
+    await redis.set(LOCK_KEY, "another-worker")
+    async with httpx.AsyncClient(transport=make_transport(seen)) as client:
+        # 用 0 秒陈旧阈值让旧快照离开新鲜窗口，再验证租约占用时的降级语义。
+        stale_service = build_service(client, redis, exchange_trends_stale_seconds=0)
+        blocked = await stale_service.get_trends(refresh=True)
+    assert seeded.error is None
+    assert blocked.quality_status == "STALE"
+    assert blocked.error is not None and blocked.error.code == "REFRESH_IN_PROGRESS"
+    assert len(seen) == 1
 
 
 async def test_service_disabled_makes_no_request():
