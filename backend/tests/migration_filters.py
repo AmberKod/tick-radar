@@ -7,8 +7,14 @@ def later_alert_object(obj, name, kind):
     include_object 回调返回 True 表示「排除该差异」。
     """
     table = getattr(getattr(obj, "table", None), "name", None)
-    # 0018 尾盘工作流、0019 策略观察台账、0020 组合观察台账：在旧版本结构比对中整体忽略。
-    later_tables = {"t_tail_session", "t_strategy_observation", "t_portfolio_backtest_observation"}
+    # 0018 尾盘工作流、0019 策略观察台账、0020 组合观察台账、0021 合约候选池：
+    # 在旧版本结构比对中整体忽略。
+    later_tables = {
+        "t_tail_session",
+        "t_strategy_observation",
+        "t_portfolio_backtest_observation",
+        "t_exchange_trend_candidate",
+    }
     if kind == "table" and name in later_tables:
         return True
     if table in later_tables:

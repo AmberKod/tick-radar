@@ -239,6 +239,13 @@ class ExchangeTrendsService:
         finally:
             await self._release_lease(owner)
 
+    async def known_symbols(self) -> set[str] | None:
+        """当前快照内的全部合约代码；无快照时返回 None（不触网）。"""
+        old = await self._read_cache()
+        if old is None or not old.contracts:
+            return None
+        return {item.symbol for item in old.contracts}
+
     async def pending_anchor_count(self) -> int:
         old = await self._read_cache()
         if old is None or not old.contracts:

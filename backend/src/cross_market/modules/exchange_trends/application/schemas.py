@@ -7,7 +7,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 DISCLOSURE = (
     "Bitget USDT 永续合约公开行情趋势观察，非真实股票；"
@@ -66,3 +66,22 @@ class ExchangeTrendsResponse(BaseModel):
         ]
     )
     checked_at: datetime
+
+
+class ExchangeTrendCandidateDTO(BaseModel):
+    symbol: str
+    created_at: datetime
+
+
+class ExchangeTrendCandidatesResponse(BaseModel):
+    venue: Literal["BITGET"] = "BITGET"
+    product_type: Literal["USDT-FUTURES"] = "USDT-FUTURES"
+    candidates: list[ExchangeTrendCandidateDTO] = Field(default_factory=list)
+    count: int = 0
+    checked_at: datetime
+
+
+class ExchangeTrendCandidateCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    symbol: str = Field(min_length=2, max_length=40)

@@ -5,6 +5,9 @@ import { flushPromises, mount } from '@vue/test-utils'
 vi.mock('../src/modules/exchange_trends/api', () => ({
   getExchangeTrends: vi.fn(),
   refreshExchangeTrends: vi.fn(),
+  getExchangeTrendCandidates: vi.fn(),
+  addExchangeTrendCandidate: vi.fn(),
+  removeExchangeTrendCandidate: vi.fn(),
 }))
 vi.mock('../src/modules/exchange_account/api', () => ({
   getBitgetPositions: vi.fn(),
@@ -99,6 +102,64 @@ const response: ExchangeTrendsResponse = {
   checked_at: '2026-12-18T02:00:01Z',
 }
 
+const positionsResponse = {
+  venue: 'BITGET',
+  product_type: 'USDT-FUTURES',
+  account_mode: 'UTA',
+  source: 'bitget_usdt_futures_private',
+  configured: true,
+  account: {
+    margin_coin: 'USDT',
+    account_equity: '1000.00',
+    available: '820.00',
+    unrealized_pl: '15.00',
+    crossed_risk_rate: '0.05',
+    usdt_equity: '1000.00',
+    max_transfer_out: '800.00',
+    margin_ratio: '0.05',
+    position_value: '180.00',
+    mmr: '5.00',
+    effective_equity: '1000.00',
+  },
+  positions: [
+    {
+      symbol: 'BTCUSDT',
+      hold_side: 'long',
+      margin_coin: 'USDT',
+      total: '1.5',
+      available: '1.5',
+      locked: '0',
+      open_price_avg: '90',
+      mark_price: '100.05',
+      unrealized_pl: '15.00',
+      leverage: '5',
+      margin_size: '30',
+      position_balance: '150',
+      achieved_profits: '0',
+      liquidation_price: '60',
+      margin_mode: 'crossed',
+      pos_mode: 'one_way',
+      margin_ratio: '0.05',
+      profit_rate: '0.5',
+      mmr: '5',
+      break_even_price: '90.1',
+      position_status: 'normal',
+      c_time_raw: null,
+      open_time_utc: null,
+      u_time_raw: null,
+    },
+  ],
+  received_at: '2026-12-18T02:00:00Z',
+  attempted_at: '2026-12-18T02:00:00Z',
+  cache_age_seconds: 2,
+  quality_status: 'UNKNOWN',
+  observation_only: true,
+  disclosure: '只读持仓',
+  error: null,
+  warnings: [],
+  checked_at: '2026-12-18T02:00:00Z',
+}
+
 const candles = {
   symbol: 'CX:BITGET:PERP:BTCUSDT',
   venue: 'BITGET',
@@ -154,9 +215,19 @@ beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(trendsApi.getExchangeTrends).mockResolvedValue(response)
   vi.mocked(trendsApi.refreshExchangeTrends).mockResolvedValue(response)
-  vi.mocked(accountApi.getBitgetPositions).mockResolvedValue({
-    positions: [{ symbol: 'BTCUSDT' }],
-  } as never)
+  vi.mocked(trendsApi.getExchangeTrendCandidates).mockResolvedValue({
+    venue: 'BITGET',
+    product_type: 'USDT-FUTURES',
+    candidates: [{ symbol: 'ETHUSDT', created_at: '2026-12-18T01:00:00Z' }],
+    count: 1,
+    checked_at: '2026-12-18T02:00:00Z',
+  })
+  vi.mocked(trendsApi.addExchangeTrendCandidate).mockImplementation(async (symbol: string) => ({
+    symbol,
+    created_at: '2026-12-18T02:00:00Z',
+  }))
+  vi.mocked(trendsApi.removeExchangeTrendCandidate).mockResolvedValue(undefined)
+  vi.mocked(accountApi.getBitgetPositions).mockResolvedValue(positionsResponse as never)
   vi.mocked(quotesApi.getExchangeCandles).mockResolvedValue(candles as never)
 })
 
@@ -167,12 +238,66 @@ describe('Bitget 合约趋势页', () => {
     expect(item?.group).toBe('market')
   })
 
-  it('渲染热力图、排行表、披露与持仓高亮置顶', async () => {
+  it('默认展示我的持仓页签，合并持仓明细与趋势指标', async () => {
     const wrapper = page()
     await flushPromises()
     expect(trendsApi.getExchangeTrends).toHaveBeenCalledTimes(1)
+    expect(trendsApi.getExchangeTrendCandidates).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="trends-tab-positions"]').classes()).toContain('active')
+    expect(wrapper.find('[data-testid="tab-count-positions"]').text()).toBe('1')
+    expect(wrapper.find('[data-testid="tab-count-candidates"]').text()).toBe('1')
+    expect(wrapper.find('[data-testid="tab-count-all"]').text()).toBe('3')
     expect(wrapper.find('[data-testid="trends-disclosure"]').text()).toContain('永续合约')
-    expect(wrapper.find('[data-testid="trends-heatmap"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="trends-account-strip"]').text()).toContain('统一交易账户')
+    expect(wrapper.find('[data-testid="trends-account-strip"]').text()).toContain('1000.00')
+    const rows = wrapper.findAll('[data-testid="trend-position-row"]')
+    expect(rows).toHaveLength(1)
+    const row = rows[0]!
+    expect(row.text()).toContain('BTCUSDT')
+    expect(row.text()).toContain('多')
+    expect(row.text()).toContain('1.5')
+    expect(row.text()).toContain('90')
+    expect(row.text()).toContain('60')
+    expect(row.find('[data-testid="trend-change-1h"]').text()).toBe('+5.26%')
+    expect(row.find('[data-testid="trend-change-24h"]').text()).toBe('+2.00%')
+    expect(row.find('[data-testid="trend-change-7d"]').text()).toBe('+25.00%')
+    expect(row.find('[data-testid="trend-position-pl"]').text()).toBe('15.00')
+    expect(wrapper.find('[data-testid="heatmap-tile-BTCUSDT"]').text()).toContain('+2.00%')
+    expect(wrapper.find('[data-testid="summary-count"]').text()).toBe('1')
+    wrapper.unmount()
+  })
+
+  it('我的候选页签支持搜索添加与移除候选合约', async () => {
+    const wrapper = page()
+    await flushPromises()
+    await wrapper.find('[data-testid="trends-tab-candidates"]').trigger('click')
+    expect(wrapper.find('[data-testid="trends-tab-candidates"]').classes()).toContain('active')
+    const rows = wrapper.findAll('[data-testid="trend-candidate-row"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.text()).toContain('ETHUSDT')
+    expect(rows[0]!.find('[data-testid="trend-change-24h"]').text()).toBe('+9.99%')
+
+    await wrapper.find('[data-testid="candidate-search"]').setValue('sol')
+    expect(wrapper.find('[data-testid="candidate-suggestion-SOLUSDT"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="candidate-suggestion-ETHUSDT"]').exists()).toBe(false)
+    await wrapper.find('[data-testid="candidate-suggestion-SOLUSDT"]').trigger('click')
+    await flushPromises()
+    expect(trendsApi.addExchangeTrendCandidate).toHaveBeenCalledWith('SOLUSDT')
+    expect(wrapper.find('[data-testid="tab-count-candidates"]').text()).toBe('2')
+    expect(wrapper.findAll('[data-testid="trend-candidate-row"]')).toHaveLength(2)
+
+    await wrapper.find('[data-testid="candidate-remove-ETHUSDT"]').trigger('click')
+    await flushPromises()
+    expect(trendsApi.removeExchangeTrendCandidate).toHaveBeenCalledWith('ETHUSDT')
+    expect(wrapper.find('[data-testid="tab-count-candidates"]').text()).toBe('1')
+    expect(wrapper.find('[data-testid="trend-candidate-row"]').text()).toContain('SOLUSDT')
+    wrapper.unmount()
+  })
+
+  it('全部合约页签渲染热力图与排行，支持持仓置顶、口径切换与筛选', async () => {
+    const wrapper = page()
+    await flushPromises()
+    await wrapper.find('[data-testid="trends-tab-all"]').trigger('click')
     expect(wrapper.find('[data-testid="heatmap-tile-BTCUSDT"]').text()).toContain('+2.00%')
     expect(wrapper.find('[data-testid="heatmap-tile-BTCUSDT"]').text()).toContain('持仓')
     expect(wrapper.find('[data-testid="heatmap-tile-SOLUSDT"]').text()).toContain('—')
@@ -185,13 +310,8 @@ describe('Bitget 合约趋势页', () => {
     expect(rows[0]!.find('[data-testid="trend-change-24h"]').text()).toBe('+2.00%')
     expect(rows[0]!.find('[data-testid="trend-change-7d"]').text()).toBe('+25.00%')
     expect(rows[2]!.find('[data-testid="trend-change-1h"]').text()).toBe('—')
-    expect(wrapper.find('[data-testid="trends-held-count"]').text()).toContain('1')
-    wrapper.unmount()
-  })
+    expect(wrapper.find('[data-testid="trends-all-held-count"]').text()).toContain('1')
 
-  it('切换热力图口径与仅看持仓筛选', async () => {
-    const wrapper = page()
-    await flushPromises()
     await wrapper.find('[data-testid="trends-metric-change_1h_pct"]').trigger('click')
     expect(wrapper.find('[data-testid="summary-up"]').text()).toBe('1')
     expect(wrapper.find('[data-testid="summary-down"]').text()).toBe('1')
@@ -199,22 +319,31 @@ describe('Bitget 合约趋势页', () => {
     await wrapper.find('[data-testid="trends-only-held"]').setValue(true)
     expect(wrapper.findAll('[data-testid="trend-row"]')).toHaveLength(1)
     expect(wrapper.find('[data-testid="trend-row"]').text()).toContain('BTCUSDT')
-    wrapper.unmount()
-  })
+    await wrapper.find('[data-testid="trends-only-held"]').setValue(false)
 
-  it('搜索与表头排序生效', async () => {
-    const wrapper = page()
-    await flushPromises()
     await wrapper.find('[data-testid="trends-search"]').setValue('eth')
     expect(wrapper.findAll('[data-testid="trend-row"]')).toHaveLength(1)
     expect(wrapper.find('[data-testid="trend-row"]').text()).toContain('ETHUSDT')
+    expect(wrapper.find('[data-testid="trend-row"]').find('[data-testid="trend-candidate-badge"]').exists()).toBe(true)
     await wrapper.find('[data-testid="trends-search"]').setValue('')
     await wrapper.find('[data-testid="sort-24h"]').trigger('click')
     // 首次点击已排序键切换为升序：持仓 BTC 置顶，其后 ETH(2.00) 再 SOL(缺失排最后)。
-    const rows = wrapper.findAll('[data-testid="trend-row"]')
-    expect(rows[0]!.text()).toContain('BTCUSDT')
-    expect(rows[1]!.text()).toContain('ETHUSDT')
-    expect(rows[2]!.text()).toContain('SOLUSDT')
+    const sorted = wrapper.findAll('[data-testid="trend-row"]')
+    expect(sorted[0]!.text()).toContain('BTCUSDT')
+    expect(sorted[1]!.text()).toContain('ETHUSDT')
+    expect(sorted[2]!.text()).toContain('SOLUSDT')
+    wrapper.unmount()
+  })
+
+  it('全部合约页签可一键加入候选', async () => {
+    const wrapper = page()
+    await flushPromises()
+    await wrapper.find('[data-testid="trends-tab-all"]').trigger('click')
+    await wrapper.find('[data-testid="candidate-toggle-BTCUSDT"]').trigger('click')
+    await flushPromises()
+    expect(trendsApi.addExchangeTrendCandidate).toHaveBeenCalledWith('BTCUSDT')
+    expect(wrapper.find('[data-testid="candidate-toggle-BTCUSDT"]').text()).toBe('已候选')
+    expect(wrapper.find('[data-testid="tab-count-candidates"]').text()).toBe('2')
     wrapper.unmount()
   })
 
@@ -239,6 +368,17 @@ describe('Bitget 合约趋势页', () => {
       120,
       expect.anything(),
     )
+    wrapper.unmount()
+  })
+
+  it('持仓读取失败时在持仓页签提示且不影响趋势展示', async () => {
+    vi.mocked(accountApi.getBitgetPositions).mockRejectedValue(new Error('持仓接口异常'))
+    const wrapper = page()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="trends-positions-error"]').text()).toContain('持仓接口异常')
+    expect(wrapper.find('[data-testid="trends-positions-empty"]').exists()).toBe(true)
+    await wrapper.find('[data-testid="trends-tab-all"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="trend-row"]')).toHaveLength(3)
     wrapper.unmount()
   })
 

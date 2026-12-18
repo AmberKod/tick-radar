@@ -44,6 +44,19 @@ export interface ExchangeTrendsResponse {
   checked_at: string
 }
 
+export interface ExchangeTrendCandidate {
+  symbol: string
+  created_at: string
+}
+
+export interface ExchangeTrendCandidatesResponse {
+  venue: 'BITGET'
+  product_type: 'USDT-FUTURES'
+  candidates: ExchangeTrendCandidate[]
+  count: number
+  checked_at: string
+}
+
 export const trendMetricLabels: Record<TrendMetric, string> = {
   change_1h_pct: '1 小时',
   change_24h_pct: '24 小时',

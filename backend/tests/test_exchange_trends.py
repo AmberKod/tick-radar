@@ -15,12 +15,14 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from cross_market.apps.worker.exchange_trends_collector import (
     TASK_NAME,
     collect_trends_once,
 )
 from cross_market.apps.worker.task_registry import registered_tasks
+from cross_market.modules.exchange_trends.application import candidates as candidate_service
 from cross_market.modules.exchange_trends.application.schemas import (
     ExchangeTrendsResponse,
 )
@@ -44,9 +46,11 @@ from cross_market.modules.exchange_trends.infrastructure.bitget_public import (
     BitgetPublicTrendSource,
     ExchangeTrendsFailure,
 )
+from cross_market.modules.exchange_trends.infrastructure.models import ExchangeTrendCandidate
 from cross_market.modules.exchange_trends.interfaces.router import router
 from cross_market.shared.config import Settings
-from cross_market.shared.exceptions import register_exception_handlers
+from cross_market.shared.database import Base
+from cross_market.shared.exceptions import AppError, register_exception_handlers
 
 TOKEN = {"Authorization": "Bearer test-token"}
 NOW = datetime(2026, 12, 18, 3, 20, tzinfo=UTC)
@@ -490,3 +494,120 @@ def test_registry_registers_trends_collector_when_enabled():
         settings=Settings(exchange_trends_enabled=False),
     )
     assert TASK_NAME not in [task.func.__name__ for task in disabled]
+
+
+# ---------- 候选合约池 ----------
+
+
+async def _candidate_db(tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'candidates.db'}")
+    async with engine.begin() as connection:
+        await connection.run_sync(
+            lambda sync: Base.metadata.create_all(sync, tables=[ExchangeTrendCandidate.__table__])
+        )
+    return engine, async_sessionmaker(engine, expire_on_commit=False)
+
+
+async def test_candidate_service_add_list_remove_and_validation(tmp_path):
+    engine, factory = await _candidate_db(tmp_path)
+    known = {"BTCUSDT", "ETHUSDT", "龙虾USDT"}
+    async with factory() as session:
+        empty = await candidate_service.list_candidates(session)
+        assert empty.count == 0 and empty.candidates == []
+        dto, created = await candidate_service.add_candidate(session, " btcusdt ", known)
+        assert created is True and dto.symbol == "BTCUSDT"
+        again, created_again = await candidate_service.add_candidate(session, "BTCUSDT", known)
+        assert created_again is False and again.symbol == "BTCUSDT"
+        await candidate_service.add_candidate(session, "龙虾USDT", known)
+        await session.commit()
+    async with factory() as session:
+        listed = await candidate_service.list_candidates(session)
+        assert listed.count == 2
+        assert {item.symbol for item in listed.candidates} == {"BTCUSDT", "龙虾USDT"}
+        with pytest.raises(AppError) as unknown:
+            await candidate_service.add_candidate(session, "DOGEUSDT", known)
+        assert unknown.value.code == "CONTRACT_NOT_FOUND"
+        with pytest.raises(AppError) as unavailable:
+            await candidate_service.add_candidate(session, "BTCUSDT", None)
+        assert unavailable.value.code == "TRENDS_SNAPSHOT_UNAVAILABLE"
+        with pytest.raises(AppError) as invalid:
+            await candidate_service.add_candidate(session, "bad-symbol", known)
+        assert invalid.value.code == "INVALID_CANDIDATE_SYMBOL"
+        await candidate_service.remove_candidate(session, "btcusdt")
+        await session.commit()
+    async with factory() as session:
+        listed = await candidate_service.list_candidates(session)
+        assert [item.symbol for item in listed.candidates] == ["龙虾USDT"]
+        with pytest.raises(AppError) as missing:
+            await candidate_service.remove_candidate(session, "BTCUSDT")
+        assert missing.value.code == "CANDIDATE_NOT_FOUND"
+    await engine.dispose()
+
+
+async def test_candidate_router_requires_auth_and_supports_crud(tmp_path):
+    engine, factory = await _candidate_db(tmp_path)
+    trends = SimpleNamespace(
+        get_trends=AsyncMock(),
+        known_symbols=AsyncMock(return_value={"BTCUSDT", "龙虾USDT"}),
+    )
+    app = FastAPI()
+    app.state.settings = SimpleNamespace(api_token=SecretStr("test-token"))
+    app.state.exchange_trends_service = trends
+    app.state.engine = engine
+    app.state.session_factory = factory
+    register_exception_handlers(app)
+    app.include_router(router)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        path = "/api/v1/exchange-trends/bitget/candidates"
+        assert (await client.get(path)).status_code == 401
+        listed = await client.get(path, headers=TOKEN)
+        assert listed.status_code == 200 and listed.json()["count"] == 0
+        created = await client.post(path, json={"symbol": "龙虾USDT"}, headers=TOKEN)
+        assert created.status_code == 201 and created.json()["symbol"] == "龙虾USDT"
+        duplicate = await client.post(path, json={"symbol": "龙虾USDT"}, headers=TOKEN)
+        assert duplicate.status_code == 200
+        await client.post(path, json={"symbol": "BTCUSDT"}, headers=TOKEN)
+        unknown = await client.post(path, json={"symbol": "DOGEUSDT"}, headers=TOKEN)
+        assert unknown.status_code == 404
+        listed = await client.get(path, headers=TOKEN)
+        assert listed.status_code == 200 and listed.json()["count"] == 2
+        removed = await client.delete(f"{path}/龙虾USDT", headers=TOKEN)
+        assert removed.status_code == 204
+        listed = await client.get(path, headers=TOKEN)
+        assert [item["symbol"] for item in listed.json()["candidates"]] == ["BTCUSDT"]
+        missing = await client.delete(f"{path}/ETHUSDT", headers=TOKEN)
+        assert missing.status_code == 404
+    await engine.dispose()
+
+
+def test_0021_migration_creates_candidate_table_and_guards_downgrade(tmp_path):
+    from pathlib import Path
+
+    import sqlalchemy as sa
+    from alembic import command
+    from alembic.config import Config
+
+    root = Path(__file__).resolve().parents[1]
+    path = tmp_path / "candidate-migration.db"
+    config = Config(str(root / "alembic.ini"))
+    config.attributes["connection_url"] = f"sqlite+aiosqlite:///{path}"
+    command.upgrade(config, "head")
+    engine = sa.create_engine(f"sqlite:///{path}")
+    with engine.begin() as connection:
+        assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == "0021"
+        columns = {
+            row[1]
+            for row in connection.execute(sa.text("PRAGMA table_info(t_exchange_trend_candidate)"))
+        }
+        assert {"id", "symbol", "created_at"} <= columns
+        insert = sa.text(
+            "INSERT INTO t_exchange_trend_candidate (id, symbol, created_at) "
+            "VALUES (:id, :symbol, '2026-12-18 03:00:00')"
+        )
+        connection.execute(insert, {"id": "c1", "symbol": "BTCUSDT"})
+        with pytest.raises(sa.exc.IntegrityError):
+            connection.execute(insert, {"id": "c2", "symbol": "BTCUSDT"})
+    engine.dispose()
+    with pytest.raises(RuntimeError, match="拒绝降级"):
+        command.downgrade(config, "0020")
+
