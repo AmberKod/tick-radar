@@ -15,7 +15,7 @@ function changeTab(value: string) { tab.value = value; if (value === 'events') v
 </script>
 <template>
   <div class="business-page alerts-page">
-    <section class="page-heading"><div><div class="eyebrow">ALERTS & NOTIFICATIONS</div><h1>预警与通知</h1><p>观察行情条件、追溯触发快照，管理站内通知。</p></div><button :disabled="busy" @click="alerts.load">刷新规则列表</button></section>
+    <section class="page-heading"><div><h1>预警与通知</h1></div><button :disabled="busy" @click="alerts.load">刷新规则列表</button></section>
     <p class="panel alert-business-panel">观察模式仅接收新鲜且未报错的缓存快照，源延迟未知，不作为实时止损。最多保存 200 条未归档规则；股票域每轮采集最多 50 个标的（满额预留最多 10 个规则轮转名额），币股永续（CX）走独立采集配额与缓存键（默认最多 20 个、仅支持价格上穿/下穿、7×24 无收盘概念），互不挤占槽位。</p>
     <nav class="toolbar" aria-label="预警中心标签"><button v-for="item in [{ key: 'rules', label: '预警规则' }, { key: 'events', label: '触发记录' }, { key: 'notifications', label: '站内通知与投递' }, { key: 'schedules', label: '交易日尾盘提醒' }]" :key="item.key" :aria-pressed="tab === item.key" :disabled="busy" @click="changeTab(item.key)">{{ item.label }}</button></nav>
     <p v-if="error" role="alert">{{ error }}</p>

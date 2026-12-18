@@ -102,9 +102,7 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
   <div class="business-page positions-page" data-testid="positions-page">
     <section class="page-heading">
       <div>
-        <div class="eyebrow">EXCHANGE ACCOUNT / BITGET</div>
         <h1>合约持仓</h1>
-        <p>Bitget USDT 永续合约账户的只读持仓快照与账户摘要。凭据在系统设置页加密保存，系统不含任何交易能力。</p>
       </div>
       <div class="toolbar positions-head-actions">
         <NButton size="small" :loading="loading" :disabled="loading || refreshing" @click="load()">读取持仓</NButton>

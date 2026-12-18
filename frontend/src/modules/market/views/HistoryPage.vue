@@ -195,7 +195,7 @@ function time(value: string) {
 </script>
 <template>
   <div class="business-page history-page">
-    <section class="page-heading"><div><div class="eyebrow">MARKET HISTORY</div><h1>{{ title }}</h1><p>公共历史数据，只读观察；历史数据不是实时行情。休市期间仍可查询。</p></div></section>
+    <section class="page-heading"><div><h1>{{ title }}</h1></div></section>
     <section class="panel business-panel">
       <form class="toolbar history-form" @submit.prevent="lookup()">
         <NInput v-model:value="symbol" placeholder="CN:600519、HK:00700、US:AAPL" aria-label="历史证券代码" />

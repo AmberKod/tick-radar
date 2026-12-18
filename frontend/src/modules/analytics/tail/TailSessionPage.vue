@@ -151,9 +151,7 @@ onBeforeUnmount(() => { mounted = false; revision++; controller?.abort() })
   <div class="business-page tail-page">
     <section class="page-heading">
       <div>
-        <div class="eyebrow">TAIL SESSION</div>
         <h1>A股尾盘工作流</h1>
-        <p>14:30 筛选 → 14:40 复盘 → 14:50–14:57 执行 → 盘后七项复盘归档；每一步都要留下可回溯记录。</p>
       </div>
       <div class="toolbar">
         <label class="date-field">交易日

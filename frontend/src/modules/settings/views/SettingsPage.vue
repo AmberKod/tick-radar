@@ -276,9 +276,7 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
   <div class="business-page settings-page" data-testid="settings-page">
     <section class="page-heading">
       <div>
-        <div class="eyebrow">SYSTEM SETTINGS</div>
         <h1>系统设置</h1>
-        <p>查看通知渠道接入状态、一键测试推送、后台任务运行配置与当前会话安全策略。</p>
       </div>
       <div class="set-actions">
         <RouterLink to="/system" class="tr-btn">底层健康诊断 <NIcon :component="ArrowUpRight" size="14" /></RouterLink>

@@ -207,9 +207,7 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
   <div class="business-page analytics-page" data-testid="analytics-page">
     <section class="page-heading">
       <div>
-        <div class="eyebrow">PORTFOLIO ANALYTICS</div>
         <h1>分析研究</h1>
-        <p>由后端十进制引擎统一聚合：回报拆解、跨市场/币种结构、单票集中度 HHI 与观察净值最大回撤。</p>
       </div>
       <div class="an-actions">
         <div class="currency-pills" role="group" aria-label="分析基准币种">

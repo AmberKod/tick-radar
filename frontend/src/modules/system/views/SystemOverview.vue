@@ -30,7 +30,7 @@ const overall = computed(() => {
 
 <template>
   <div class="overview-page">
-    <section class="page-heading"><div><div class="eyebrow">SYSTEM OVERVIEW</div><h1>系统概览<span class="heading-tag">基础工程</span></h1><p>掌握服务健康状态，查看工作台能力接入进度。</p></div><span class="environment-tag"><span class="status-dot blue"></span> 本地工作空间</span></section>
+    <section class="page-heading"><div><h1>系统概览<span class="heading-tag">基础工程</span></h1></div><span class="environment-tag"><span class="status-dot blue"></span> 本地工作空间</span></section>
     <section class="foundation-banner">
       <div class="banner-art" aria-hidden="true"><NIcon :component="PlugZap" size="30" /></div>
       <div><div class="banner-title">运行诊断<span>SYSTEM STATUS</span></div><p>{{ system.status?.market_data_enabled ? '观察报价已启用，自选由后台统一采集；开市时效未验收，价格预警继续关闭。' : '观察报价尚未启用，当前不执行行情采集或价格预警。' }}</p></div>

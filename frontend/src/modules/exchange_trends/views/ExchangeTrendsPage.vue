@@ -33,7 +33,8 @@ type SortKey =
   | 'last_price'
   | 'funding_rate'
   | 'open_interest'
-type TrendTab = 'positions' | 'candidates' | 'all'
+type TrendTab = 'positions' | 'candidates' | 'leaderboard' | 'all'
+type LeaderboardMode = 'gainers' | 'losers'
 
 interface PositionRow {
   symbol: string
@@ -50,6 +51,7 @@ interface CandidateRow {
 const DETAIL_LIMIT = 120
 const HEATMAP_TILE_LIMIT = 150
 const TABLE_PAGE_SIZE = 100
+const LEADERBOARD_LIMIT = 50
 const AUTO_REFRESH_MS = 60_000
 const PREFS_KEY = 'trends:prefs:v1'
 
@@ -65,6 +67,7 @@ const sortDir = ref<'desc' | 'asc'>('desc')
 const onlyHeld = ref(false)
 const pinHeld = ref(true)
 const autoRefresh = ref(true)
+const leaderboardMode = ref<LeaderboardMode>('gainers')
 const heatmapExpanded = ref(false)
 const tableLimit = ref(TABLE_PAGE_SIZE)
 const positions = ref<ExchangePositionDTO[]>([])
@@ -127,8 +130,14 @@ function loadPrefs() {
       tab: TrendTab
       metric: TrendMetric
       autoRefresh: boolean
+      leaderboardMode: LeaderboardMode
     }>
-    if (prefs.tab === 'positions' || prefs.tab === 'candidates' || prefs.tab === 'all') {
+    if (
+      prefs.tab === 'positions' ||
+      prefs.tab === 'candidates' ||
+      prefs.tab === 'leaderboard' ||
+      prefs.tab === 'all'
+    ) {
       activeTab.value = prefs.tab
     }
     if (prefs.metric && metrics.includes(prefs.metric)) {
@@ -136,6 +145,9 @@ function loadPrefs() {
       sortKey.value = prefs.metric
     }
     if (typeof prefs.autoRefresh === 'boolean') autoRefresh.value = prefs.autoRefresh
+    if (prefs.leaderboardMode === 'gainers' || prefs.leaderboardMode === 'losers') {
+      leaderboardMode.value = prefs.leaderboardMode
+    }
   } catch {
     // 本地偏好损坏时回退默认值，不影响页面加载。
   }
@@ -145,7 +157,12 @@ function savePrefs() {
   try {
     localStorage.setItem(
       PREFS_KEY,
-      JSON.stringify({ tab: activeTab.value, metric: metric.value, autoRefresh: autoRefresh.value }),
+      JSON.stringify({
+        tab: activeTab.value,
+        metric: metric.value,
+        autoRefresh: autoRefresh.value,
+        leaderboardMode: leaderboardMode.value,
+      }),
     )
   } catch {
     // 存储不可用时忽略。
@@ -318,6 +335,73 @@ const hiddenContractCount = computed(() =>
   Math.max(0, filteredContracts.value.length - visibleContracts.value.length),
 )
 
+const leaderboardUniverse = computed(() => {
+  const keyword = query.value.trim().toUpperCase()
+  return keyword
+    ? contracts.value.filter(item => item.symbol.toUpperCase().includes(keyword))
+    : contracts.value
+})
+
+function rankLeaderboard(
+  list: ExchangeTrendContract[],
+  mode: LeaderboardMode,
+): ExchangeTrendContract[] {
+  return [...list].sort((left, right) => {
+    const leftValue = metricValue(left)
+    const rightValue = metricValue(right)
+    if (leftValue == null && rightValue == null) return left.symbol.localeCompare(right.symbol)
+    if (leftValue == null) return 1
+    if (rightValue == null) return -1
+    const diff = mode === 'gainers' ? rightValue - leftValue : leftValue - rightValue
+    if (diff !== 0) return diff
+    const volumeDiff =
+      (numberOrNull(right.usdt_volume_24h) ?? 0) - (numberOrNull(left.usdt_volume_24h) ?? 0)
+    return volumeDiff !== 0 ? volumeDiff : left.symbol.localeCompare(right.symbol)
+  })
+}
+
+const leaderboardGainers = computed(() =>
+  rankLeaderboard(
+    leaderboardUniverse.value.filter(item => (metricValue(item) ?? 0) > 0),
+    'gainers',
+  ),
+)
+const leaderboardLosers = computed(() =>
+  rankLeaderboard(
+    leaderboardUniverse.value.filter(item => (metricValue(item) ?? 0) < 0),
+    'losers',
+  ),
+)
+const leaderboardAll = computed(() =>
+  leaderboardMode.value === 'gainers' ? leaderboardGainers.value : leaderboardLosers.value,
+)
+const leaderboardRows = computed(() =>
+  leaderboardAll.value.slice(0, LEADERBOARD_LIMIT).map((contract, index) => ({
+    rank: index + 1,
+    contract,
+  })),
+)
+const leaderboardTop = computed(() => leaderboardRows.value[0]?.contract ?? null)
+const gainersCount = computed(() => leaderboardGainers.value.length)
+const losersCount = computed(() => leaderboardLosers.value.length)
+const leaderboardFlatCount = computed(
+  () => leaderboardUniverse.value.filter(item => metricValue(item) === 0).length,
+)
+const leaderboardMissingCount = computed(
+  () => leaderboardUniverse.value.filter(item => metricValue(item) == null).length,
+)
+const leaderboardModeLabel = computed(() =>
+  leaderboardMode.value === 'gainers' ? '涨幅榜' : '跌幅榜',
+)
+const leaderboardEmptyText = computed(() => {
+  if (loading.value) return '正在读取合约趋势…'
+  if (!contracts.value.length) return '暂无合约趋势数据。'
+  if (query.value.trim()) return '没有符合筛选条件的合约。'
+  return leaderboardMode.value === 'gainers'
+    ? `当前周期没有上涨合约（平盘 ${leaderboardFlatCount.value} 个、缺失 ${leaderboardMissingCount.value} 个不参与排名）。`
+    : `当前周期没有下跌合约（平盘 ${leaderboardFlatCount.value} 个、缺失 ${leaderboardMissingCount.value} 个不参与排名）。`
+})
+
 const activeContracts = computed<ExchangeTrendContract[]>(() => {
   if (activeTab.value === 'positions') {
     return positionRows.value
@@ -460,6 +544,11 @@ function heatmapStyle(item: ExchangeTrendContract): Record<string, string> {
 
 function switchTab(tab: TrendTab) {
   activeTab.value = tab
+  savePrefs()
+}
+
+function setLeaderboardMode(mode: LeaderboardMode) {
+  leaderboardMode.value = mode
   savePrefs()
 }
 
@@ -686,9 +775,7 @@ onBeforeUnmount(() => {
   <div class="business-page trends-page" data-testid="trends-page">
     <section class="page-heading">
       <div>
-        <div class="eyebrow">EXCHANGE TRENDS / BITGET</div>
         <h1>合约趋势</h1>
-        <p>围绕「我的持仓」和「我的候选」观察 Bitget USDT 永续合约的 1 小时 / 24 小时 / 7 天变化；全量合约作为候选添加池，点击合约在右侧抽屉查看 K 线走势。</p>
       </div>
       <div class="toolbar trends-head-actions">
         <NButton size="small" :loading="loading" :disabled="loading || refreshing" @click="load()">读取快照</NButton>
@@ -732,6 +819,17 @@ onBeforeUnmount(() => {
         type="button"
         role="tab"
         class="trends-tab"
+        :class="{ active: activeTab === 'leaderboard' }"
+        :aria-selected="activeTab === 'leaderboard'"
+        data-testid="trends-tab-leaderboard"
+        @click="switchTab('leaderboard')"
+      >
+        趋势排行榜 <span class="tab-count" data-testid="tab-count-leaderboard">{{ leaderboardAll.length }}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="trends-tab"
         :class="{ active: activeTab === 'all' }"
         :aria-selected="activeTab === 'all'"
         data-testid="trends-tab-all"
@@ -742,7 +840,7 @@ onBeforeUnmount(() => {
     </nav>
 
     <section class="panel business-panel trends-controls" data-testid="trends-controls">
-      <div class="trends-metric-pills" role="group" aria-label="热力图涨跌口径">
+      <div class="trends-metric-pills" role="group" aria-label="涨跌周期口径">
         <button
           v-for="item in metrics"
           :key="item"
@@ -822,7 +920,7 @@ onBeforeUnmount(() => {
       <small>平台原文，未换算口径</small>
     </section>
 
-    <section class="panel business-panel trends-panel" data-testid="trends-heatmap-panel">
+    <section v-if="activeTab !== 'leaderboard'" class="panel business-panel trends-panel" data-testid="trends-heatmap-panel">
       <div class="trends-panel-heading">
         <h2>{{ heatmapTitle }} <small>{{ trendMetricLabels[metric] }}口径 · 颜色越深幅度越大 · 点击方块查看 K 线</small></h2>
         <span class="trends-legend"><i class="legend-up" />涨（红） <i class="legend-down" />跌（绿）</span>
@@ -860,8 +958,123 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
+    <!-- 趋势排行榜 -->
+    <template v-if="activeTab === 'leaderboard'">
+      <section class="panel business-panel trends-panel" data-testid="trends-leaderboard-panel">
+        <div class="trends-panel-heading">
+          <h2>趋势排行榜 <small>{{ trendMetricLabels[metric] }}口径 · {{ leaderboardModeLabel }} · 最多展示前 {{ LEADERBOARD_LIMIT }} 名</small></h2>
+          <div class="leaderboard-modes" role="group" aria-label="排行榜方向">
+            <button
+              type="button"
+              class="trends-pill"
+              :class="{ active: leaderboardMode === 'gainers' }"
+              :aria-pressed="leaderboardMode === 'gainers'"
+              data-testid="leaderboard-mode-gainers"
+              @click="setLeaderboardMode('gainers')"
+            >
+              涨幅榜 {{ gainersCount }}
+            </button>
+            <button
+              type="button"
+              class="trends-pill"
+              :class="{ active: leaderboardMode === 'losers' }"
+              :aria-pressed="leaderboardMode === 'losers'"
+              data-testid="leaderboard-mode-losers"
+              @click="setLeaderboardMode('losers')"
+            >
+              跌幅榜 {{ losersCount }}
+            </button>
+          </div>
+        </div>
+        <div class="leaderboard-stats" data-testid="leaderboard-stats">
+          <span>参与{{ leaderboardModeLabel }} <strong>{{ leaderboardAll.length }}</strong> 个</span>
+          <span v-if="leaderboardTop">
+            榜首
+            <strong>{{ leaderboardTop.symbol }}</strong>
+            <strong :class="pctClass(metricValue(leaderboardTop))">{{ formatPct(metricValue(leaderboardTop)) }}</strong>
+          </span>
+          <span>平盘 {{ leaderboardFlatCount }} · 缺失 {{ leaderboardMissingCount }}（不参与排名）</span>
+          <button type="button" class="trends-more-btn" data-testid="leaderboard-open-all" @click="switchTab('all')">在全部合约中查看</button>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table trends-table leaderboard-table">
+            <thead>
+              <tr>
+                <th>排名</th>
+                <th>合约</th>
+                <th>最新价</th>
+                <th :class="{ 'metric-col': metric === 'change_1h_pct' }">1 小时</th>
+                <th :class="{ 'metric-col': metric === 'change_24h_pct' }">24 小时</th>
+                <th :class="{ 'metric-col': metric === 'change_7d_pct' }">7 天</th>
+                <th>24h 高 / 低</th>
+                <th>24h 成交额</th>
+                <th>资金费率</th>
+                <th>持仓量 OI</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="row in leaderboardRows"
+                :key="row.contract.symbol"
+                :class="{
+                  'held-row': isHeld(row.contract.symbol),
+                  'active-row': selectedSymbol === row.contract.symbol,
+                  'top-row': row.rank <= 3,
+                }"
+                data-testid="leaderboard-row"
+              >
+                <td>
+                  <span class="rank-badge" :class="`rank-${row.rank <= 3 ? row.rank : 'plain'}`" data-testid="leaderboard-rank">{{ row.rank }}</span>
+                </td>
+                <td>
+                  <strong>{{ row.contract.symbol }}</strong>
+                  <span v-if="isHeld(row.contract.symbol)" class="held-badge" data-testid="trend-held-badge">持仓</span>
+                  <span v-if="isCandidate(row.contract.symbol)" class="candidate-badge" data-testid="trend-candidate-badge">候选</span>
+                </td>
+                <td class="price-cell">{{ row.contract.last_price }}</td>
+                <td :class="pctClass(row.contract.change_1h_pct)" data-testid="trend-change-1h">{{ formatPct(row.contract.change_1h_pct) }}</td>
+                <td :class="pctClass(row.contract.change_24h_pct)" data-testid="trend-change-24h">{{ formatPct(row.contract.change_24h_pct) }}</td>
+                <td :class="pctClass(row.contract.change_7d_pct)" data-testid="trend-change-7d">{{ formatPct(row.contract.change_7d_pct) }}</td>
+                <td>{{ row.contract.high_24h ?? '—' }} / {{ row.contract.low_24h ?? '—' }}</td>
+                <td :title="row.contract.usdt_volume_24h ? `原始值 ${row.contract.usdt_volume_24h}` : ''">{{ formatVolume(row.contract.usdt_volume_24h) }}</td>
+                <td :title="row.contract.funding_rate ? `原始值 ${row.contract.funding_rate}` : ''">{{ formatFunding(row.contract.funding_rate) }}</td>
+                <td :title="row.contract.open_interest ? `原始值 ${row.contract.open_interest}` : ''">{{ formatVolume(row.contract.open_interest) }}</td>
+                <td class="row-actions">
+                  <button
+                    type="button"
+                    class="kline-link"
+                    :class="{ active: selectedSymbol === row.contract.symbol }"
+                    :data-testid="`trend-kline-${row.contract.symbol}`"
+                    @click="selectSymbol(row.contract.symbol)"
+                  >
+                    {{ selectedSymbol === row.contract.symbol ? '查看中' : 'K 线' }}
+                  </button>
+                  <button
+                    type="button"
+                    class="candidate-toggle"
+                    :class="{ active: isCandidate(row.contract.symbol) }"
+                    :disabled="candidateBusy === row.contract.symbol"
+                    :data-testid="`candidate-toggle-${row.contract.symbol}`"
+                    @click="toggleCandidate(row.contract.symbol)"
+                  >
+                    {{ isCandidate(row.contract.symbol) ? '已候选' : '＋候选' }}
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p v-if="!leaderboardRows.length && !loading" class="small-empty" data-testid="leaderboard-empty">{{ leaderboardEmptyText }}</p>
+        <p v-else class="leaderboard-footnote" data-testid="leaderboard-footnote">
+          <template v-if="leaderboardAll.length > leaderboardRows.length">仅展示前 {{ LEADERBOARD_LIMIT }} 名，共 {{ leaderboardAll.length }} 个合约参与{{ leaderboardModeLabel }}排名。</template>
+          <template v-else>缺失{{ trendMetricLabels[metric] }}涨跌数据或平盘的合约不参与排名；涨跌幅相同时按 24h 成交额降序。</template>
+        </p>
+      </section>
+    </template>
+
     <!-- 我的持仓 -->
-    <template v-if="activeTab === 'positions'">
+    <template v-else-if="activeTab === 'positions'">
       <NAlert v-if="positionsError" type="error" class="trends-tab-alert" data-testid="trends-positions-error">{{ positionsError }}</NAlert>
       <section class="panel business-panel trends-panel" data-testid="trends-positions-panel">
         <div class="trends-panel-heading">
@@ -1041,7 +1254,7 @@ onBeforeUnmount(() => {
     <!-- 全部合约 -->
     <section v-else class="panel business-panel trends-panel" data-testid="trends-table-panel">
       <div class="trends-panel-heading">
-        <h2>全部合约涨跌排行 <small>{{ filteredContracts.length }} 个合约 · 点击表头排序 · 可加入候选</small></h2>
+        <h2>全部合约 <small>{{ filteredContracts.length }} 个合约 · 点击表头排序 · 可加入候选</small></h2>
         <span v-if="heldSymbols.size" class="trends-held-count" data-testid="trends-all-held-count">我的持仓 {{ heldSymbols.size }} 个（已高亮）</span>
       </div>
       <div class="table-scroll">
@@ -1139,8 +1352,7 @@ onBeforeUnmount(() => {
       >
         <div class="trends-drawer-head">
           <div>
-            <div class="eyebrow">CONTRACT TREND / K-LINE</div>
-            <h2>{{ selectedSymbol }} 走势 <small>详情 K 线复用币股观察公开接口 · 按 Esc 或点击遮罩关闭</small></h2>
+            <h2>{{ selectedSymbol }} 走势</h2>
           </div>
           <button
             type="button"
@@ -1317,6 +1529,30 @@ onBeforeUnmount(() => {
   background: #eff6ff; color: #1d4ed8; font-size: 12px; cursor: pointer;
 }
 .trends-more-btn:hover { background: #dbeafe; }
+
+.leaderboard-modes {
+  display: inline-flex; border: 1px solid #cbd5e1; border-radius: 6px; overflow: hidden; background: #f8fafc;
+}
+.leaderboard-stats {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-bottom: 12px;
+  font-size: 12px; color: #475569; font-variant-numeric: tabular-nums;
+}
+.leaderboard-stats strong { color: #1e293b; }
+.leaderboard-stats .trends-more-btn { margin-left: auto; }
+.leaderboard-table .metric-col { color: #1d4ed8; background: #f5f9ff; }
+.leaderboard-table .top-row td { background: #fffdf5; }
+.leaderboard-table .top-row.held-row td { background: #fffaf0; }
+.leaderboard-table .top-row.active-row td { background: #eff6ff; }
+.rank-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 24px; height: 24px; padding: 0 6px; border-radius: 999px;
+  font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.rank-1 { background: #f59e0b; color: #fff; }
+.rank-2 { background: #94a3b8; color: #fff; }
+.rank-3 { background: #b45309; color: #fff; }
+.rank-plain { background: #f1f5f9; color: #475569; }
+.leaderboard-footnote { margin: 10px 0 0; font-size: 11px; color: #8793a5; }
 
 .candidate-add { margin-bottom: 12px; }
 .candidate-search { min-width: 300px; }

@@ -134,9 +134,7 @@ onBeforeUnmount(() => { window.removeEventListener('auth:cleared', clearPrivate)
   <div class="business-page cx-page">
     <section class="page-heading">
       <div>
-        <div class="eyebrow">EXCHANGE QUOTES / CX</div>
         <h1>币股观察</h1>
-        <p>币安 / Bitget 股票永续与代币化现货的独立只读报价。7×24、无收盘概念；时效、授权与源独立性均未验收，仅供观察。</p>
       </div>
       <div class="toolbar cx-head-actions">
         <NButton type="primary" :loading="refreshing" :disabled="!canRefresh" @click="load(true)">强制刷新</NButton>

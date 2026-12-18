@@ -54,9 +54,7 @@ onBeforeUnmount(() => { window.removeEventListener('auth:cleared', subscription.
   <div class="business-page">
     <section class="page-heading">
       <div>
-        <div class="eyebrow">WATCHLIST</div>
         <h1>自选股</h1>
-        <p>管理股票域（CN / HK / US）关注证券与观察备注，共享报价自动读取；延迟状态未知，如需条件提醒请前往「预警与通知」（实时风控未启用）。</p>
       </div>
       <div class="toolbar">
         <RouterLink class="watchlist-sec-link" to="/securities">证券主数据</RouterLink>

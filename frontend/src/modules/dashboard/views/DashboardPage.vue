@@ -240,9 +240,7 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
   <div class="business-page dashboard-page" data-testid="dashboard-page">
     <section class="dash-header">
       <div>
-        <div class="eyebrow">WORKBENCH OVERVIEW</div>
         <h1>工作台总览</h1>
-        <p class="dash-subtitle">跨市场资产净值、交易时段状态、自选焦点行情与预警提醒一屏掌控。</p>
       </div>
       <div class="dash-header-actions">
         <div class="currency-pills" role="group" aria-label="折算基准币种">

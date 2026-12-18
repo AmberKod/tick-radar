@@ -73,8 +73,8 @@ export const workspaceModules: WorkspaceModule[] = [
   {
     key: 'exchange_trends', path: '/exchange-trends', label: '合约趋势', english: 'Exchange Trends', icon: TrendingUp,
     group: 'market', enabled: true,
-    description: 'Bitget 全量 USDT 永续合约 1 小时 / 24 小时 / 7 天涨跌热力图与排行，持仓高亮置顶。',
-    scope: ['全合约热力图', '涨跌排行', '持仓高亮'],
+    description: 'Bitget 全量 USDT 永续合约趋势观察：我的持仓、我的候选、1h/24h/7d 涨跌趋势排行榜与热力图。',
+    scope: ['我的持仓', '我的候选', '趋势排行榜', '涨跌热力图'],
   },
   {
     key: 'watchlist', path: '/watchlist', label: '自选股', english: 'Watchlist', icon: Star,

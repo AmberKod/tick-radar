@@ -54,9 +54,7 @@ function handleLoadProfile(loaded: IndicatorParameters) {
   <div class="business-page indicators-page" data-testid="indicators-page">
     <section class="page-heading">
       <div>
-        <div class="eyebrow">INDICATOR CENTER</div>
         <h1>指标中心</h1>
-        <p>统一管理 MA / MACD / KDJ / ATR 参数档案、上下文默认配置与历史版本归档。</p>
       </div>
       <div class="ind-head-actions">
         <NButton size="small" @click="applyPreset(SCALPING_PRESET)">套用短线观察组合 (6/13/5 · 13/5/5)</NButton>

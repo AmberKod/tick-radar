@@ -13,7 +13,7 @@ async function save(body: CreateSecurity | UpdateSecurity) { if (await store.sav
 </script>
 <template>
   <div class="business-page">
-    <section class="page-heading"><div><div class="eyebrow">SECURITY MASTER</div><h1>证券主数据</h1><p>维护真实证券身份与资料，供自选分组使用。</p></div><NButton type="primary" :disabled="store.saving" @click="editing = undefined; open = true">手工录入</NButton></section>
+    <section class="page-heading"><div><h1>证券主数据</h1></div><NButton type="primary" :disabled="store.saving" @click="editing = undefined; open = true">手工录入</NButton></section>
     <NAlert type="warning">手工资料未经供应商验证，请核对证券代码、交易所与名称。行情尚未接入，当前不提供报价。</NAlert>
     <section class="panel business-panel">
       <form class="toolbar" @submit.prevent="search"><NInput v-model:value="store.q" placeholder="代码或名称" aria-label="搜索证券" /><NSelect v-model:value="store.market" :options="[{label:'全部市场',value:''},...['CN','HK','US'].map(value=>({label:value,value}))]" aria-label="筛选市场" /><NButton attr-type="submit" :loading="store.loading" :disabled="store.loading">查询</NButton></form>
