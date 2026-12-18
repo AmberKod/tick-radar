@@ -11,6 +11,9 @@ from cross_market.apps.worker.exchange_account_collector import (
 from cross_market.apps.worker.exchange_quote_collector import (
     exchange_quote_collector,
 )
+from cross_market.apps.worker.exchange_trends_collector import (
+    exchange_trends_collector,
+)
 from cross_market.apps.worker.exchange_ws_collector import exchange_ws_collector
 from cross_market.apps.worker.finnhub_ws_collector import finnhub_ws_collector
 from cross_market.apps.worker.quote_collector import quote_collector
@@ -26,6 +29,7 @@ def registered_tasks(
     exchange_list_targets=None,
     exchange_quote_service=None,
     exchange_account_service=None,
+    exchange_trends_service=None,
     indicator_service=None,
     minute_indicator_service=None,
     settings=None,
@@ -91,6 +95,16 @@ def registered_tasks(
             partial(
                 exchange_account_collector,
                 exchange_account_service=exchange_account_service,
+            )
+        )
+    # Bitget 全量合约趋势：公开行情，无需凭据；未启用时不注册。
+    if getattr(settings, "exchange_trends_enabled", False) and (
+        exchange_trends_service is not None
+    ):
+        tasks.append(
+            partial(
+                exchange_trends_collector,
+                exchange_trends_service=exchange_trends_service,
             )
         )
     if getattr(settings, "alert_observation_enabled", True) and (

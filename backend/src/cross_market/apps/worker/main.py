@@ -15,6 +15,9 @@ from cross_market.modules.exchange_account.application.service import (
     ExchangeAccountService,
 )
 from cross_market.modules.exchange_quotes.application.service import ExchangeQuoteService
+from cross_market.modules.exchange_trends.application.service import (
+    ExchangeTrendsService,
+)
 from cross_market.modules.market_calendar.application.service import CalendarService
 from cross_market.modules.market_calendar.application.us_session import UsSessionService
 from cross_market.modules.market_calendar.infrastructure.finnhub_session import (
@@ -164,6 +167,9 @@ async def run() -> int:
                 settings,
                 session_factory,
                 settings.system_settings_key_file,
+            ),
+            exchange_trends_service=ExchangeTrendsService(
+                exchange_client, redis, settings
             ),
             indicator_service=indicator_service,
             minute_indicator_service=minute_indicator_service,

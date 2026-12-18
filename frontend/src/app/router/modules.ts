@@ -15,6 +15,7 @@ import {
   Settings2,
   Server,
   Wallet,
+  TrendingUp,
 } from 'lucide-vue-next'
 
 export type NavGroupKey = 'workbench' | 'market' | 'asset' | 'system'
@@ -68,6 +69,12 @@ export const workspaceModules: WorkspaceModule[] = [
     group: 'market', enabled: true,
     description: 'Bitget USDT 永续合约账户只读持仓与账户摘要观察。',
     scope: ['只读持仓', '账户权益', '强平价'],
+  },
+  {
+    key: 'exchange_trends', path: '/exchange-trends', label: '合约趋势', english: 'Exchange Trends', icon: TrendingUp,
+    group: 'market', enabled: true,
+    description: 'Bitget 全量 USDT 永续合约 1 小时 / 24 小时 / 7 天涨跌热力图与排行，持仓高亮置顶。',
+    scope: ['全合约热力图', '涨跌排行', '持仓高亮'],
   },
   {
     key: 'watchlist', path: '/watchlist', label: '自选股', english: 'Watchlist', icon: Star,

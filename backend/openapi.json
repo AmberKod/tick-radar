@@ -4161,6 +4161,160 @@
         ]
       }
     },
+    "/api/v1/exchange-trends/bitget/contracts": {
+      "get": {
+        "tags": [
+          "exchange-trends"
+        ],
+        "summary": "Bitget Contract Trends",
+        "description": "读取最近一次全量合约趋势快照；缓存过期时按需刷新一次全量 ticker。",
+        "operationId": "bitget_contract_trends_api_v1_exchange_trends_bitget_contracts_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeTrendsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/exchange-trends/bitget/contracts/refresh": {
+      "post": {
+        "tags": [
+          "exchange-trends"
+        ],
+        "summary": "Refresh Bitget Contract Trends",
+        "description": "显式强制刷新全量合约趋势；失败时保留旧快照并降级 STALE。",
+        "operationId": "refresh_bitget_contract_trends_api_v1_exchange_trends_bitget_contracts_refresh_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeTrendsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/events/stream": {
       "get": {
         "tags": [
@@ -17733,6 +17887,313 @@
           "checked_at"
         ],
         "title": "ExchangeQuotesResponse"
+      },
+      "ExchangeTrendContractDTO": {
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "last_price": {
+            "type": "string",
+            "title": "Last Price"
+          },
+          "mark_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mark Price"
+          },
+          "index_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index Price"
+          },
+          "change_1h_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change 1H Pct"
+          },
+          "change_24h_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change 24H Pct"
+          },
+          "change_7d_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change 7D Pct"
+          },
+          "high_24h": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High 24H"
+          },
+          "low_24h": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low 24H"
+          },
+          "open_24h": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open 24H"
+          },
+          "usdt_volume_24h": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usdt Volume 24H"
+          },
+          "base_volume_24h": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Volume 24H"
+          },
+          "funding_rate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Funding Rate"
+          },
+          "open_interest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Interest"
+          },
+          "source_time_raw": {
+            "type": "string",
+            "title": "Source Time Raw"
+          },
+          "symbol_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbol",
+          "last_price",
+          "source_time_raw"
+        ],
+        "title": "ExchangeTrendContractDTO"
+      },
+      "ExchangeTrendsError": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ExchangeTrendsError"
+      },
+      "ExchangeTrendsResponse": {
+        "properties": {
+          "venue": {
+            "type": "string",
+            "const": "BITGET",
+            "title": "Venue",
+            "default": "BITGET"
+          },
+          "product_type": {
+            "type": "string",
+            "const": "USDT-FUTURES",
+            "title": "Product Type",
+            "default": "USDT-FUTURES"
+          },
+          "source": {
+            "type": "string",
+            "const": "bitget_usdt_futures_public",
+            "title": "Source",
+            "default": "bitget_usdt_futures_public"
+          },
+          "contracts": {
+            "items": {
+              "$ref": "#/components/schemas/ExchangeTrendContractDTO"
+            },
+            "type": "array",
+            "title": "Contracts"
+          },
+          "anchors_1h_ready": {
+            "type": "integer",
+            "title": "Anchors 1H Ready",
+            "default": 0
+          },
+          "anchors_7d_ready": {
+            "type": "integer",
+            "title": "Anchors 7D Ready",
+            "default": 0
+          },
+          "received_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received At"
+          },
+          "attempted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempted At"
+          },
+          "cache_age_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Age Seconds"
+          },
+          "quality_status": {
+            "type": "string",
+            "enum": [
+              "UNKNOWN",
+              "STALE",
+              "UNAVAILABLE",
+              "INVALID"
+            ],
+            "title": "Quality Status",
+            "default": "UNAVAILABLE"
+          },
+          "observation_only": {
+            "type": "boolean",
+            "const": true,
+            "title": "Observation Only",
+            "default": true
+          },
+          "disclosure": {
+            "type": "string",
+            "title": "Disclosure",
+            "default": "Bitget USDT 永续合约公开行情趋势观察，非真实股票；价格、成交量与资金费率为平台公开接口原文，涨跌幅按原文价格确定换算，1 小时/7 天变化基于公开 K 线锚点与最新价计算；7×24 交易无收盘概念，数据时效与展示授权未核验，含杠杆与强制平仓风险，仅供观察，不构成投资建议。"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExchangeTrendsError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "checked_at"
+        ],
+        "title": "ExchangeTrendsResponse"
       },
       "FxBatchDTO": {
         "properties": {

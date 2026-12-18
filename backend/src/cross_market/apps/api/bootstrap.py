@@ -12,6 +12,9 @@ from cross_market.modules.exchange_account.interfaces.router import (
 from cross_market.modules.exchange_quotes.interfaces.router import (
     router as exchange_quotes_router,
 )
+from cross_market.modules.exchange_trends.interfaces.router import (
+    router as exchange_trends_router,
+)
 from cross_market.modules.indicators.interfaces.profile_archive import (
     router as profile_archive_router,
 )
@@ -146,6 +149,7 @@ def register_modules(app):
     app.include_router(market_router)
     app.include_router(exchange_quotes_router)
     app.include_router(exchange_account_router)
+    app.include_router(exchange_trends_router)
     app.include_router(market_events_router)
     app.include_router(calendar_router)
     app.include_router(indicators_router)

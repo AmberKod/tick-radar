@@ -189,10 +189,11 @@ async def test_schedule_status_is_readonly_independent_and_hides_counts():
         market_observation_enabled=False,
         exchange_quote_enabled=False,
         exchange_account_enabled=False,
+        exchange_trends_enabled=False,
     )
     tasks = await task_statuses(redis, settings)
-    # 独立币股 REST/WS、合约持仓、日终快照等禁用时不读取 Redis，共 9 项诊断。
-    assert len(tasks) == 9
+    # 独立币股 REST/WS、合约持仓/趋势、日终快照等禁用时不读取 Redis，共 10 项诊断。
+    assert len(tasks) == 10
     assert "daily_snapshot" in [task.name for task in tasks]
     schedule = next(task for task in tasks if task.name == "schedule_reminder")
     assert schedule.status == "partial"
@@ -206,6 +207,10 @@ async def test_schedule_status_is_readonly_independent_and_hides_counts():
         task for task in tasks if task.name == "exchange_account_collector"
     )
     assert account_task.status == "disabled"
+    trends_task = next(
+        task for task in tasks if task.name == "exchange_trends_collector"
+    )
+    assert trends_task.status == "disabled"
     # 外部渠道投递已常驻，按 Redis 心跳判定；模拟数据返回 partial。
     assert tasks[-1].name == "notification_channel_dispatcher"
     assert tasks[-1].status == "partial"

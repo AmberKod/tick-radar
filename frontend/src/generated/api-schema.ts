@@ -674,6 +674,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/exchange-trends/bitget/contracts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bitget Contract Trends
+         * @description 读取最近一次全量合约趋势快照；缓存过期时按需刷新一次全量 ticker。
+         */
+        get: operations["bitget_contract_trends_api_v1_exchange_trends_bitget_contracts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exchange-trends/bitget/contracts/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh Bitget Contract Trends
+         * @description 显式强制刷新全量合约趋势；失败时保留旧快照并降级 STALE。
+         */
+        post: operations["refresh_bitget_contract_trends_api_v1_exchange_trends_bitget_contracts_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events/stream": {
         parameters: {
             query?: never;
@@ -4023,6 +4063,112 @@ export interface components {
              * @constant
              */
             observation_only: true;
+        };
+        /** ExchangeTrendContractDTO */
+        ExchangeTrendContractDTO: {
+            /** Symbol */
+            symbol: string;
+            /** Last Price */
+            last_price: string;
+            /** Mark Price */
+            mark_price?: string | null;
+            /** Index Price */
+            index_price?: string | null;
+            /** Change 1H Pct */
+            change_1h_pct?: string | null;
+            /** Change 24H Pct */
+            change_24h_pct?: string | null;
+            /** Change 7D Pct */
+            change_7d_pct?: string | null;
+            /** High 24H */
+            high_24h?: string | null;
+            /** Low 24H */
+            low_24h?: string | null;
+            /** Open 24H */
+            open_24h?: string | null;
+            /** Usdt Volume 24H */
+            usdt_volume_24h?: string | null;
+            /** Base Volume 24H */
+            base_volume_24h?: string | null;
+            /** Funding Rate */
+            funding_rate?: string | null;
+            /** Open Interest */
+            open_interest?: string | null;
+            /** Source Time Raw */
+            source_time_raw: string;
+            /** Symbol Status */
+            symbol_status?: string | null;
+        };
+        /** ExchangeTrendsError */
+        ExchangeTrendsError: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
+        /** ExchangeTrendsResponse */
+        ExchangeTrendsResponse: {
+            /**
+             * Venue
+             * @default BITGET
+             * @constant
+             */
+            venue: "BITGET";
+            /**
+             * Product Type
+             * @default USDT-FUTURES
+             * @constant
+             */
+            product_type: "USDT-FUTURES";
+            /**
+             * Source
+             * @default bitget_usdt_futures_public
+             * @constant
+             */
+            source: "bitget_usdt_futures_public";
+            /** Contracts */
+            contracts?: components["schemas"]["ExchangeTrendContractDTO"][];
+            /**
+             * Anchors 1H Ready
+             * @default 0
+             */
+            anchors_1h_ready: number;
+            /**
+             * Anchors 7D Ready
+             * @default 0
+             */
+            anchors_7d_ready: number;
+            /** Received At */
+            received_at?: string | null;
+            /** Attempted At */
+            attempted_at?: string | null;
+            /** Cache Age Seconds */
+            cache_age_seconds?: number | null;
+            /**
+             * Quality Status
+             * @default UNAVAILABLE
+             * @enum {string}
+             */
+            quality_status: "UNKNOWN" | "STALE" | "UNAVAILABLE" | "INVALID";
+            /**
+             * Observation Only
+             * @default true
+             * @constant
+             */
+            observation_only: true;
+            /**
+             * Disclosure
+             * @default Bitget USDT 永续合约公开行情趋势观察，非真实股票；价格、成交量与资金费率为平台公开接口原文，涨跌幅按原文价格确定换算，1 小时/7 天变化基于公开 K 线锚点与最新价计算；7×24 交易无收盘概念，数据时效与展示授权未核验，含杠杆与强制平仓风险，仅供观察，不构成投资建议。
+             */
+            disclosure: string;
+            error?: components["schemas"]["ExchangeTrendsError"] | null;
+            /** Warnings */
+            warnings?: string[];
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
         };
         /** FxBatchDTO */
         FxBatchDTO: {
@@ -11515,6 +11661,136 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExchangePositionsResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    bitget_contract_trends_api_v1_exchange_trends_bitget_contracts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangeTrendsResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    refresh_bitget_contract_trends_api_v1_exchange_trends_bitget_contracts_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangeTrendsResponse"];
                 };
             };
             /** @description Unauthorized */

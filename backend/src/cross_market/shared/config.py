@@ -167,6 +167,12 @@ class Settings(BaseSettings):
     exchange_account_refresh_interval_seconds: int = Field(default=60, ge=15, le=3600)
     exchange_account_stale_seconds: int = Field(default=180, ge=30, le=3600)
 
+    # Bitget 全量 USDT 永续合约趋势观察：公开行情 + 1 小时/7 天锚点，复用加密观察域专用代理。
+    exchange_trends_enabled: bool = True
+    exchange_trends_refresh_interval_seconds: int = Field(default=60, ge=15, le=3600)
+    exchange_trends_stale_seconds: int = Field(default=180, ge=30, le=3600)
+    exchange_trends_bootstrap_concurrency: int = Field(default=6, ge=1, le=16)
+
     # 按交易所本地日期配置临时全日闭市；不用于单证券停牌。
     calendar_closed_dates: dict[str, str] = Field(default_factory=dict, max_length=100)
     # 飞书 / Bark / Telegram / SMTP 通知渠道均由「系统设置」页面维护，凭据加密存储；

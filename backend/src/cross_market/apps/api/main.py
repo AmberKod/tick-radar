@@ -16,6 +16,9 @@ from cross_market.modules.exchange_quotes.application.candle_service import (
     ExchangeCandleService,
 )
 from cross_market.modules.exchange_quotes.application.service import ExchangeQuoteService
+from cross_market.modules.exchange_trends.application.service import (
+    ExchangeTrendsService,
+)
 from cross_market.modules.indicators.application.minute import MinuteIndicatorService
 from cross_market.modules.indicators.application.service import IndicatorService
 from cross_market.modules.market_calendar.application.service import CalendarService
@@ -142,6 +145,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     settings,
                     app.state.session_factory,
                     settings.system_settings_key_file,
+                )
+                # Bitget 全量合约趋势：公开行情，复用加密观察域专用 client/代理。
+                app.state.exchange_trends_service = ExchangeTrendsService(
+                    exchange_client, redis, settings
                 )
                 try:
                     yield

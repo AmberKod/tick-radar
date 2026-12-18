@@ -67,6 +67,12 @@ EXCHANGE_ACCOUNT_DETAILS = {
     "error": "Bitget 合约账户只读查询失败，请检查 API 凭据或网络",
     "idle": "尚未在系统设置页配置 Bitget 只读 API 凭据",
 }
+EXCHANGE_TRENDS_DETAILS = {
+    "success": "Bitget 全量合约趋势快照已更新；1 小时/7 天锚点后台补齐",
+    "partial": "部分合约趋势字段缺失，已保留原始记录",
+    "error": "Bitget 合约趋势采集失败，请检查网络出口或代理配置",
+    "idle": "暂无可用合约趋势数据",
+}
 
 
 def _snapshot_detail(state: str, code: object) -> str:
@@ -202,6 +208,16 @@ async def task_statuses(redis, settings) -> list[TaskStatus]:
                 EXCHANGE_ACCOUNT_DETAILS,
             ),
         )
+    if hasattr(settings, "exchange_trends_enabled"):
+        specs.insert(
+            7,
+            (
+                "exchange_trends_collector",
+                bool(getattr(settings, "exchange_trends_enabled", False)),
+                getattr(settings, "exchange_trends_refresh_interval_seconds", 60),
+                EXCHANGE_TRENDS_DETAILS,
+            ),
+        )
     # 仅在显式配置了 Finnhub Key 时暴露美股 WebSocket 推流状态，未配置时保持既有任务列表不变。
     if getattr(settings, "finnhub_enabled", False):
         specs.insert(
@@ -218,6 +234,7 @@ async def task_statuses(redis, settings) -> list[TaskStatus]:
         "exchange_quote_collector": "独立币股观察采集已关闭",
         "exchange_ws_collector": "Bitget 币股 WebSocket 推流已关闭",
         "exchange_account_collector": "Bitget 合约持仓采集已关闭",
+        "exchange_trends_collector": "Bitget 合约趋势采集已关闭",
         "daily_snapshot": "日终自动快照已关闭",
         "schedule_reminder": "定时提醒任务已关闭",
         "notification_channel_dispatcher": "未配置外部通知渠道",
