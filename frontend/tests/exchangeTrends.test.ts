@@ -573,4 +573,29 @@ describe('Bitget 合约趋势页', () => {
     expect(trendsApi.addExchangeTrendCandidate).toHaveBeenCalledWith('BTCUSDT')
     wrapper.unmount()
   })
+
+  it('趋势排行榜周期列带排序箭头，点击切换口径与方向', async () => {
+    const wrapper = page()
+    await flushPromises()
+    await wrapper.find('[data-testid="trends-tab-leaderboard"]').trigger('click')
+    expect(wrapper.find('[data-testid="leaderboard-sort-24h"]').text()).toContain('↓')
+    expect(wrapper.find('[data-testid="leaderboard-sort-1h"]').text()).toContain('⇅')
+
+    // 点击 1 小时列：切到 1h 口径，保持涨幅榜，箭头变为 ↓。
+    await wrapper.find('[data-testid="leaderboard-sort-1h"]').trigger('click')
+    let rows = wrapper.findAll('[data-testid="leaderboard-row"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.find('strong').text()).toBe('BTCUSDT')
+    expect(wrapper.find('[data-testid="leaderboard-sort-1h"]').text()).toContain('↓')
+    expect(wrapper.find('[data-testid="leaderboard-sort-24h"]').text()).toContain('⇅')
+
+    // 再次点击 1 小时列：切换为跌幅榜，箭头变为 ↑。
+    await wrapper.find('[data-testid="leaderboard-sort-1h"]').trigger('click')
+    rows = wrapper.findAll('[data-testid="leaderboard-row"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.find('strong').text()).toBe('ETHUSDT')
+    expect(wrapper.find('[data-testid="leaderboard-sort-1h"]').text()).toContain('↑')
+    expect(wrapper.find('[data-testid="leaderboard-mode-losers"]').attributes('aria-pressed')).toBe('true')
+    wrapper.unmount()
+  })
 })

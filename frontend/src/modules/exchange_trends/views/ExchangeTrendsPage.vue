@@ -552,6 +552,25 @@ function setLeaderboardMode(mode: LeaderboardMode) {
   savePrefs()
 }
 
+function leaderboardSortMark(key: TrendMetric): string {
+  if (metric.value !== key) return '⇅'
+  return leaderboardMode.value === 'gainers' ? '↓' : '↑'
+}
+
+function leaderboardAriaSort(key: TrendMetric): 'descending' | 'ascending' | 'none' {
+  if (metric.value !== key) return 'none'
+  return leaderboardMode.value === 'gainers' ? 'descending' : 'ascending'
+}
+
+function sortLeaderboardBy(next: TrendMetric) {
+  if (metric.value === next) {
+    leaderboardMode.value = leaderboardMode.value === 'gainers' ? 'losers' : 'gainers'
+    savePrefs()
+    return
+  }
+  changeMetric(next)
+}
+
 function changeMetric(next: TrendMetric) {
   metric.value = next
   sortKey.value = next
@@ -1003,9 +1022,42 @@ onBeforeUnmount(() => {
                 <th>排名</th>
                 <th>合约</th>
                 <th>最新价</th>
-                <th :class="{ 'metric-col': metric === 'change_1h_pct' }">1 小时</th>
-                <th :class="{ 'metric-col': metric === 'change_24h_pct' }">24 小时</th>
-                <th :class="{ 'metric-col': metric === 'change_7d_pct' }">7 天</th>
+                <th :class="{ 'metric-col': metric === 'change_1h_pct' }" :aria-sort="leaderboardAriaSort('change_1h_pct')">
+                  <button
+                    type="button"
+                    class="sort-btn leaderboard-sort"
+                    :class="{ active: metric === 'change_1h_pct' }"
+                    data-testid="leaderboard-sort-1h"
+                    title="按 1 小时涨跌排名；再次点击切换涨幅榜 / 跌幅榜"
+                    @click="sortLeaderboardBy('change_1h_pct')"
+                  >
+                    1 小时<span class="sort-mark">{{ leaderboardSortMark('change_1h_pct') }}</span>
+                  </button>
+                </th>
+                <th :class="{ 'metric-col': metric === 'change_24h_pct' }" :aria-sort="leaderboardAriaSort('change_24h_pct')">
+                  <button
+                    type="button"
+                    class="sort-btn leaderboard-sort"
+                    :class="{ active: metric === 'change_24h_pct' }"
+                    data-testid="leaderboard-sort-24h"
+                    title="按 24 小时涨跌排名；再次点击切换涨幅榜 / 跌幅榜"
+                    @click="sortLeaderboardBy('change_24h_pct')"
+                  >
+                    24 小时<span class="sort-mark">{{ leaderboardSortMark('change_24h_pct') }}</span>
+                  </button>
+                </th>
+                <th :class="{ 'metric-col': metric === 'change_7d_pct' }" :aria-sort="leaderboardAriaSort('change_7d_pct')">
+                  <button
+                    type="button"
+                    class="sort-btn leaderboard-sort"
+                    :class="{ active: metric === 'change_7d_pct' }"
+                    data-testid="leaderboard-sort-7d"
+                    title="按 7 天涨跌排名；再次点击切换涨幅榜 / 跌幅榜"
+                    @click="sortLeaderboardBy('change_7d_pct')"
+                  >
+                    7 天<span class="sort-mark">{{ leaderboardSortMark('change_7d_pct') }}</span>
+                  </button>
+                </th>
                 <th>24h 高 / 低</th>
                 <th>24h 成交额</th>
                 <th>资金费率</th>
@@ -1577,6 +1629,11 @@ onBeforeUnmount(() => {
   padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer;
 }
 .sort-btn:hover { color: #2563eb; }
+.leaderboard-sort { display: inline-flex; align-items: center; gap: 3px; }
+.leaderboard-sort .sort-mark { font-size: 11px; opacity: .35; }
+.leaderboard-sort:hover .sort-mark { opacity: .8; }
+.leaderboard-sort.active { font-weight: 700; }
+.leaderboard-sort.active .sort-mark { opacity: 1; }
 .held-row td { background: #fffaf0; }
 .active-row td { background: #eff6ff; }
 .held-badge, .candidate-badge {
