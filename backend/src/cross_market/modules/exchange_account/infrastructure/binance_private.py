@@ -2,7 +2,8 @@
 
 只调用四个只读 GET 端点，不包含下单、撤单、划转、提币等任何写操作：
 - `GET /fapi/v1/time`（合约服务器时间，用于校准签名时间戳）
-- `GET /fapi/v3/positionRisk`（USDⓈ-M 全部持仓，含单向 BOTH 与双向 LONG/SHORT）
+- `GET /fapi/v2/positionRisk`（USDⓈ-M 全部持仓，含单向 BOTH 与双向 LONG/SHORT；v2 才返回
+  `leverage` 与 `marginType`，v3 已不含这两项）
 - `GET /fapi/v3/account`（USDⓈ-M 账户摘要）
 - `GET /api/v3/time` + `GET /api/v3/account`（现货余额；私有现货端点只在 api.binance.com 提供）
 
@@ -35,7 +36,7 @@ from cross_market.modules.exchange_account.infrastructure.bitget_private import 
 USD_M_HOST = "https://fapi.binance.com"
 SPOT_HOST = "https://api.binance.com"
 USD_M_TIME_PATH = "/fapi/v1/time"
-USD_M_POSITIONS_PATH = "/fapi/v3/positionRisk"
+USD_M_POSITIONS_PATH = "/fapi/v2/positionRisk"
 USD_M_ACCOUNT_PATH = "/fapi/v3/account"
 SPOT_TIME_PATH = "/api/v3/time"
 SPOT_ACCOUNT_PATH = "/api/v3/account"

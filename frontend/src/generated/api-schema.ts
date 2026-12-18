@@ -4078,7 +4078,7 @@ export interface components {
             /** Unrealized Pl */
             unrealized_pl: string;
             /** Leverage */
-            leverage: string;
+            leverage?: string | null;
             /** Margin Size */
             margin_size?: string | null;
             /** Position Balance */

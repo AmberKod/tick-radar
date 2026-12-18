@@ -18337,7 +18337,14 @@
             "title": "Unrealized Pl"
           },
           "leverage": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Leverage"
           },
           "margin_size": {
@@ -18515,8 +18522,7 @@
           "total",
           "open_price_avg",
           "mark_price",
-          "unrealized_pl",
-          "leverage"
+          "unrealized_pl"
         ],
         "title": "ExchangePositionDTO"
       },

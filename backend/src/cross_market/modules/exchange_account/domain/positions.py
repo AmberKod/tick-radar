@@ -17,6 +17,8 @@ from decimal import Decimal, InvalidOperation
 
 POSITION_SIDE = frozenset({"long", "short"})
 SYMBOL_PATTERN = re.compile(r"[A-Z0-9\u4e00-\u9fff]{2,40}")
+# 现货余额里存在单字母币种代码（如 T、W、G 等零余额占位），币种名校验允许 1 位。
+ASSET_PATTERN = re.compile(r"[A-Z0-9\u4e00-\u9fff]{1,40}")
 
 
 class AccountRecordError(ValueError):
@@ -274,11 +276,12 @@ def _binance_payload(payload: object) -> object:
 
 
 def parse_binance_positions(payload: object) -> list[dict]:
-    """解析 `fapi/v3/positionRisk`。
+    """解析 `fapi/v2/positionRisk`（v3 无 leverage/marginType，兼容这两项缺失）。
 
     `positionAmt` 为带符号数量：单向模式（BOTH）正数做多、负数做空；双向模式由
     `positionSide` 明确方向。`positionAmt == 0` 表示当前无仓位，不作为持仓展示；
-    `total` 取 `positionAmt` 绝对值，其余数值保留平台原文。
+    `total` 取 `positionAmt` 绝对值，其余数值保留平台原文；`leverage` 缺失为 None，
+    `marginAsset` 缺失时按 USDⓈ-M 默认保证金资产 USDT 标注。
     """
     data = _binance_payload(payload)
     if not isinstance(data, list):
@@ -302,8 +305,12 @@ def parse_binance_positions(payload: object) -> list[dict]:
             pos_mode = "hedge_mode"
         else:
             raise AccountRecordError("INVALID_PROVIDER_RECORD")
+        # v2 positionRisk 不返回 marginAsset（v3 才有）；USDⓈ-M 合约默认保证金资产为 USDT，
+        # 多资产保证金模式未单独识别（披露文案已说明）。
         margin_asset = record.get("marginAsset")
-        if not isinstance(margin_asset, str) or not margin_asset:
+        if margin_asset is None or margin_asset == "":
+            margin_asset = "USDT"
+        if not isinstance(margin_asset, str):
             raise AccountRecordError("INVALID_PROVIDER_RECORD")
         liquidation_price = _optional_decimal(record.get("liquidationPrice"))
         positions.append(
@@ -318,7 +325,7 @@ def parse_binance_positions(payload: object) -> list[dict]:
                 "open_price_avg": _finite_decimal(record.get("entryPrice"), positive=True),
                 "mark_price": _finite_decimal(record.get("markPrice"), positive=True),
                 "unrealized_pl": _finite_decimal(record.get("unRealizedProfit")),
-                "leverage": _finite_decimal(record.get("leverage"), positive=True),
+                "leverage": _optional_decimal(record.get("leverage"), positive=True),
                 "margin_size": _optional_decimal(
                     record.get("isolatedMargin"), non_negative=True
                 ),
@@ -382,12 +389,13 @@ def parse_binance_spot_balances(payload: object) -> list[dict]:
     for record in balances:
         if not isinstance(record, dict):
             raise AccountRecordError("INVALID_PROVIDER_RECORD")
-        asset = record.get("asset")
-        if not isinstance(asset, str) or SYMBOL_PATTERN.fullmatch(asset) is None:
-            raise AccountRecordError("INVALID_PROVIDER_RECORD")
         free = _finite_decimal(record.get("free"), non_negative=True)
         locked = _finite_decimal(record.get("locked"), non_negative=True)
+        # 先跳过零余额记录：线上返回数百个零余额币种（含单字母占位代码），不展示也不校验其名称。
         if Decimal(free) == 0 and Decimal(locked) == 0:
             continue
+        asset = record.get("asset")
+        if not isinstance(asset, str) or ASSET_PATTERN.fullmatch(asset) is None:
+            raise AccountRecordError("INVALID_PROVIDER_RECORD")
         result.append({"asset": asset, "free": free, "locked": locked})
     return result

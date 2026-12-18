@@ -44,7 +44,8 @@ class ExchangePositionDTO(BaseModel):
     open_price_avg: str
     mark_price: str
     unrealized_pl: str
-    leverage: str
+    # 币安 v3 positionRisk 不返回杠杆；缺失时为 None，不补默认值。
+    leverage: str | None = None
     margin_size: str | None = None
     position_balance: str | None = None
     achieved_profits: str | None = None

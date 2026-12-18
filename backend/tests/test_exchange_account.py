@@ -894,9 +894,9 @@ def make_binance_transport(
             return override
         if path.endswith("/time"):
             return httpx.Response(200, json={"serverTime": int(time.time() * 1000)})
-        if path == "/fapi/v3/positionRisk":
+        if path == "/fapi/v2/positionRisk":
             if skew_first and not any(
-                item.url.path == "/fapi/v3/positionRisk" for item in seen[:-1]
+                item.url.path == "/fapi/v2/positionRisk" for item in seen[:-1]
             ):
                 return httpx.Response(
                     400, json={"code": -1021, "msg": "Timestamp outside recvWindow"}
@@ -992,6 +992,32 @@ def test_parse_binance_account_and_spot_balances():
     ]
     with pytest.raises(AccountRecordError):
         parse_binance_spot_balances({"balances": [{"asset": "BTC", "free": "NaN", "locked": "0"}]})
+    # 线上 v3 positionRisk 不返回 leverage/marginType：缺失为 None，不补默认值、不整份拒绝。
+    v3_style = json.loads(json.dumps(BINANCE_POSITIONS_RAW[:1]))
+    for field in ("leverage", "marginType", "breakEvenPrice"):
+        v3_style[0].pop(field)
+    minimal = parse_binance_positions(v3_style)
+    assert minimal[0]["leverage"] is None and minimal[0]["margin_mode"] is None
+    assert minimal[0]["break_even_price"] is None
+    # 线上现货余额含单字母零余额占位币种：零余额跳过；非零单字母币种可保留。
+    mixed = {
+        "balances": [
+            {"asset": "T", "free": "0.00000000", "locked": "0.00000000"},
+            {"asset": "USDC", "free": "0.54794520", "locked": "0.00000000"},
+            {"asset": "X", "free": "1.5", "locked": "0.0"},
+        ]
+    }
+    assert parse_binance_spot_balances(mixed) == [
+        {"asset": "USDC", "free": "0.54794520", "locked": "0.00000000"},
+        {"asset": "X", "free": "1.5", "locked": "0.0"},
+    ]
+    # 线上 v2 positionRisk 不返回 marginAsset：USDⓈ-M 按 USDT 标注，不整份拒绝。
+    v2_style = json.loads(json.dumps(BINANCE_POSITIONS_RAW[:1]))
+    v2_style[0].pop("marginAsset")
+    assert parse_binance_positions(v2_style)[0]["margin_coin"] == "USDT"
+    v2_style[0]["marginAsset"] = 123
+    with pytest.raises(AccountRecordError):
+        parse_binance_positions(v2_style)
     with pytest.raises(AccountRecordError):
         parse_binance_account({"code": -2015, "msg": "Invalid API-key"})
 
@@ -1007,7 +1033,7 @@ async def test_binance_private_source_syncs_clock_and_signs_every_request():
     assert received_at.tzinfo is not None
     assert [(request.url.host, request.url.path) for request in seen] == [
         ("fapi.binance.com", "/fapi/v1/time"),
-        ("fapi.binance.com", "/fapi/v3/positionRisk"),
+        ("fapi.binance.com", "/fapi/v2/positionRisk"),
         ("fapi.binance.com", "/fapi/v3/account"),
         ("api.binance.com", "/api/v3/time"),
         ("api.binance.com", "/api/v3/account"),
@@ -1043,9 +1069,9 @@ async def test_binance_private_source_resyncs_clock_after_skew_rejection():
     assert len(positions) == 3
     assert [request.url.path for request in seen] == [
         "/fapi/v1/time",
-        "/fapi/v3/positionRisk",
+        "/fapi/v2/positionRisk",
         "/fapi/v1/time",
-        "/fapi/v3/positionRisk",
+        "/fapi/v2/positionRisk",
     ]
 
 
@@ -1061,13 +1087,13 @@ async def test_binance_private_source_maps_failures_to_stable_codes():
 
     denied = httpx.Response(401, json={"code": -2015, "msg": "Invalid API-key, IP, or permissions"})
     limited = httpx.Response(429, json={"code": -1003, "msg": "Too many requests"})
-    assert await run(statuses={"/fapi/v3/positionRisk": denied}) == "AUTH_FAILED"
-    assert await run(statuses={"/fapi/v3/positionRisk": limited}) == "PROVIDER_RATE_LIMIT"
+    assert await run(statuses={"/fapi/v2/positionRisk": denied}) == "AUTH_FAILED"
+    assert await run(statuses={"/fapi/v2/positionRisk": limited}) == "PROVIDER_RATE_LIMIT"
     assert (
-        await run(statuses={"/fapi/v3/positionRisk": httpx.Response(451)}) == "LOCATION_RESTRICTED"
+        await run(statuses={"/fapi/v2/positionRisk": httpx.Response(451)}) == "LOCATION_RESTRICTED"
     )
     assert (
-        await run(statuses={"/fapi/v3/positionRisk": httpx.Response(503, text="<html>")})
+        await run(statuses={"/fapi/v2/positionRisk": httpx.Response(503, text="<html>")})
         == "INVALID_PROVIDER_RECORD"
     )
     assert (
@@ -1225,7 +1251,7 @@ async def test_binance_service_degrades_and_reports_not_configured(factory, tmp_
         await save_binance(factory, key_file)
         await service.get_positions(refresh=True)
     denied = httpx.Response(401, json={"code": -2015, "msg": "Invalid API-key"})
-    transport = make_binance_transport(seen, statuses={"/fapi/v3/positionRisk": denied})
+    transport = make_binance_transport(seen, statuses={"/fapi/v2/positionRisk": denied})
     async with httpx.AsyncClient(transport=transport) as client:
         service = ExchangeAccountService(
             client, redis, Settings(), factory, key_file, venue="BINANCE"

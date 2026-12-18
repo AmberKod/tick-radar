@@ -261,7 +261,7 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
                 {{ text(item.unrealized_pl) }}
                 <small v-if="item.profit_rate != null">盈亏率 {{ item.profit_rate }}</small>
               </td>
-              <td>{{ text(item.leverage) }}x</td>
+              <td>{{ item.leverage != null ? `${item.leverage}x` : '—' }}</td>
               <td>{{ marginText(item) }}</td>
               <td>{{ text(item.liquidation_price) }}</td>
               <td>{{ marginModeLabel(item.margin_mode) }}<small v-if="item.pos_mode">{{ posModeLabel(item.pos_mode) }}</small></td>
