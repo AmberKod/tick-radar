@@ -163,6 +163,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/settings/exchange/binance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Binance Account */
+        get: operations["read_binance_account_api_v1_system_settings_exchange_binance_get"];
+        /** Write Binance Account */
+        put: operations["write_binance_account_api_v1_system_settings_exchange_binance_put"];
+        post?: never;
+        /** Delete Binance Account */
+        delete: operations["delete_binance_account_api_v1_system_settings_exchange_binance_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/config": {
         parameters: {
             query?: never;
@@ -674,6 +693,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/exchange-accounts/binance/positions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Binance Positions
+         * @description 读取最近一次币安 USDⓈ-M 持仓、账户摘要与现货余额快照。
+         */
+        get: operations["binance_positions_api_v1_exchange_accounts_binance_positions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exchange-accounts/binance/positions/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh Binance Positions
+         * @description 显式强制刷新币安持仓、账户摘要与现货余额；失败时保留旧快照并降级 STALE。
+         */
+        post: operations["refresh_binance_positions_api_v1_exchange_accounts_binance_positions_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/exchange-trends/bitget/contracts": {
         parameters: {
             query?: never;
@@ -683,7 +742,7 @@ export interface paths {
         };
         /**
          * Bitget Contract Trends
-         * @description 读取最近一次全量合约趋势快照；缓存过期时按需刷新一次全量 ticker。
+         * @description 读取最近一次 Bitget 全量合约趋势快照；缓存过期时按需刷新一次全量 ticker。
          */
         get: operations["bitget_contract_trends_api_v1_exchange_trends_bitget_contracts_get"];
         put?: never;
@@ -705,7 +764,7 @@ export interface paths {
         put?: never;
         /**
          * Refresh Bitget Contract Trends
-         * @description 显式强制刷新全量合约趋势；失败时保留旧快照并降级 STALE。
+         * @description 显式强制刷新 Bitget 全量合约趋势；失败时保留旧快照并降级 STALE。
          */
         post: operations["refresh_bitget_contract_trends_api_v1_exchange_trends_bitget_contracts_refresh_post"];
         delete?: never;
@@ -723,13 +782,13 @@ export interface paths {
         };
         /**
          * List Bitget Candidates
-         * @description 读取已保存的候选合约名单。
+         * @description 读取已保存的 Bitget 候选合约名单。
          */
         get: operations["list_bitget_candidates_api_v1_exchange_trends_bitget_candidates_get"];
         put?: never;
         /**
          * Add Bitget Candidate
-         * @description 把全量快照中的合约加入候选池；已存在时幂等返回 200。
+         * @description 把 Bitget 全量快照中的合约加入候选池；已存在时幂等返回 200。
          */
         post: operations["add_bitget_candidate_api_v1_exchange_trends_bitget_candidates_post"];
         delete?: never;
@@ -750,9 +809,93 @@ export interface paths {
         post?: never;
         /**
          * Remove Bitget Candidate
-         * @description 从候选池移除合约。
+         * @description 从 Bitget 候选池移除合约。
          */
         delete: operations["remove_bitget_candidate_api_v1_exchange_trends_bitget_candidates__symbol__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exchange-trends/binance/contracts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Binance Contract Trends
+         * @description 读取最近一次币安全量合约趋势快照；缓存过期时按需刷新一次全量 ticker。
+         */
+        get: operations["binance_contract_trends_api_v1_exchange_trends_binance_contracts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exchange-trends/binance/contracts/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh Binance Contract Trends
+         * @description 显式强制刷新币安全量合约趋势；失败时保留旧快照并降级 STALE。
+         */
+        post: operations["refresh_binance_contract_trends_api_v1_exchange_trends_binance_contracts_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exchange-trends/binance/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Binance Candidates
+         * @description 读取已保存的币安候选合约名单。
+         */
+        get: operations["list_binance_candidates_api_v1_exchange_trends_binance_candidates_get"];
+        put?: never;
+        /**
+         * Add Binance Candidate
+         * @description 把币安全量快照中的合约加入候选池；已存在时幂等返回 200。
+         */
+        post: operations["add_binance_candidate_api_v1_exchange_trends_binance_candidates_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exchange-trends/binance/candidates/{symbol}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Binance Candidate
+         * @description 从币安候选池移除合约。
+         */
+        delete: operations["remove_binance_candidate_api_v1_exchange_trends_binance_candidates__symbol__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2947,6 +3090,53 @@ export interface components {
             holding_bars: number;
         };
         /**
+         * BinanceAccountSettingsInput
+         * @description 两项凭据必须同时可用；留空表示沿用已保存值。
+         */
+        BinanceAccountSettingsInput: {
+            /**
+             * Api Key
+             * Format: password
+             * @default
+             */
+            api_key: string;
+            /**
+             * Api Secret
+             * Format: password
+             * @default
+             */
+            api_secret: string;
+        };
+        /** BinanceAccountSettingsResponse */
+        BinanceAccountSettingsResponse: {
+            /**
+             * Venue
+             * @default BINANCE
+             * @constant
+             */
+            venue: "BINANCE";
+            /**
+             * Configured
+             * @default false
+             */
+            configured: boolean;
+            /**
+             * Api Key Configured
+             * @default false
+             */
+            api_key_configured: boolean;
+            /**
+             * Api Secret Configured
+             * @default false
+             */
+            api_secret_configured: boolean;
+            /**
+             * Read Only Note
+             * @default 仅用于只读查询 USDⓈ-M 永续持仓、合约账户摘要与现货余额；系统不会调用下单、撤单、划转或提币接口。
+             */
+            read_only_note: string;
+        };
+        /**
          * BitgetAccountSettingsInput
          * @description 三项凭据必须同时可用；留空表示沿用已保存值。
          */
@@ -3875,6 +4065,8 @@ export interface components {
             margin_coin: string;
             /** Total */
             total: string;
+            /** Position Amt */
+            position_amt?: string | null;
             /** Available */
             available?: string | null;
             /** Locked */
@@ -3909,6 +4101,8 @@ export interface components {
             break_even_price?: string | null;
             /** Position Status */
             position_status?: string | null;
+            /** Notional */
+            notional?: string | null;
             /** C Time Raw */
             c_time_raw?: string | null;
             /** Open Time Utc */
@@ -3921,27 +4115,27 @@ export interface components {
             /**
              * Venue
              * @default BITGET
-             * @constant
+             * @enum {string}
              */
-            venue: "BITGET";
+            venue: "BITGET" | "BINANCE";
             /**
              * Product Type
              * @default USDT-FUTURES
-             * @constant
+             * @enum {string}
              */
-            product_type: "USDT-FUTURES";
+            product_type: "USDT-FUTURES" | "USDM-PERPETUAL";
             /**
              * Account Mode
              * @default CLASSIC
              * @enum {string}
              */
-            account_mode: "CLASSIC" | "UTA";
+            account_mode: "CLASSIC" | "UTA" | "ONE_WAY" | "HEDGE";
             /**
              * Source
              * @default bitget_usdt_futures_private
-             * @constant
+             * @enum {string}
              */
-            source: "bitget_usdt_futures_private";
+            source: "bitget_usdt_futures_private" | "binance_usdm_private";
             /**
              * Configured
              * @default false
@@ -3950,6 +4144,8 @@ export interface components {
             account?: components["schemas"]["ExchangeAccountSummaryDTO"] | null;
             /** Positions */
             positions?: components["schemas"]["ExchangePositionDTO"][];
+            /** Spot Balances */
+            spot_balances?: components["schemas"]["ExchangeSpotBalanceDTO"][];
             /** Received At */
             received_at?: string | null;
             /** Attempted At */
@@ -4108,6 +4304,15 @@ export interface components {
              */
             observation_only: true;
         };
+        /** ExchangeSpotBalanceDTO */
+        ExchangeSpotBalanceDTO: {
+            /** Asset */
+            asset: string;
+            /** Free */
+            free: string;
+            /** Locked */
+            locked: string;
+        };
         /** ExchangeTrendCandidateCreate */
         ExchangeTrendCandidateCreate: {
             /** Symbol */
@@ -4128,9 +4333,9 @@ export interface components {
             /**
              * Venue
              * @default BITGET
-             * @constant
+             * @enum {string}
              */
-            venue: "BITGET";
+            venue: "BITGET" | "BINANCE";
             /**
              * Product Type
              * @default USDT-FUTURES
@@ -4184,6 +4389,8 @@ export interface components {
             source_time_raw: string;
             /** Symbol Status */
             symbol_status?: string | null;
+            /** Contract Type */
+            contract_type?: string | null;
         };
         /** ExchangeTrendsError */
         ExchangeTrendsError: {
@@ -4197,9 +4404,9 @@ export interface components {
             /**
              * Venue
              * @default BITGET
-             * @constant
+             * @enum {string}
              */
-            venue: "BITGET";
+            venue: "BITGET" | "BINANCE";
             /**
              * Product Type
              * @default USDT-FUTURES
@@ -4209,9 +4416,9 @@ export interface components {
             /**
              * Source
              * @default bitget_usdt_futures_public
-             * @constant
+             * @enum {string}
              */
-            source: "bitget_usdt_futures_public";
+            source: "bitget_usdt_futures_public" | "binance_usdm_futures_public";
             /** Contracts */
             contracts?: components["schemas"]["ExchangeTrendContractDTO"][];
             /**
@@ -9421,6 +9628,203 @@ export interface operations {
             };
         };
     };
+    read_binance_account_api_v1_system_settings_exchange_binance_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BinanceAccountSettingsResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    write_binance_account_api_v1_system_settings_exchange_binance_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BinanceAccountSettingsInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BinanceAccountSettingsResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_binance_account_api_v1_system_settings_exchange_binance_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     auth_config_api_v1_auth_config_get: {
         parameters: {
             query?: never;
@@ -11796,6 +12200,136 @@ export interface operations {
             };
         };
     };
+    binance_positions_api_v1_exchange_accounts_binance_positions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangePositionsResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    refresh_binance_positions_api_v1_exchange_accounts_binance_positions_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangePositionsResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     bitget_contract_trends_api_v1_exchange_trends_bitget_contracts_get: {
         parameters: {
             query?: never;
@@ -12061,6 +12595,335 @@ export interface operations {
         };
     };
     remove_bitget_candidate_api_v1_exchange_trends_bitget_candidates__symbol__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                symbol: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    binance_contract_trends_api_v1_exchange_trends_binance_contracts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangeTrendsResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    refresh_binance_contract_trends_api_v1_exchange_trends_binance_contracts_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangeTrendsResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_binance_candidates_api_v1_exchange_trends_binance_candidates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangeTrendCandidatesResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    add_binance_candidate_api_v1_exchange_trends_binance_candidates_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExchangeTrendCandidateCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangeTrendCandidateDTO"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    remove_binance_candidate_api_v1_exchange_trends_binance_candidates__symbol__delete: {
         parameters: {
             query?: never;
             header?: never;

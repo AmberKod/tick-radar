@@ -16,14 +16,22 @@ import { beijingTime } from '../../portfolio/composables/format'
 import { disableEmailSettings, getEmailSettings, saveEmailSettings } from '../api'
 import type { EmailSettings } from '../api'
 import {
+  disableBinanceAccountSettings,
   disableBitgetAccountSettings,
   disableChannelSettings,
+  getBinanceAccountSettings,
   getBitgetAccountSettings,
   getChannelSettings,
   saveBitgetAccountSettings,
+  saveBinanceAccountSettings,
   saveChannelSettings,
 } from '../api'
-import type { BitgetAccountSettings, ChannelSettings, NotificationChannelName } from '../api'
+import type {
+  BinanceAccountSettings,
+  BitgetAccountSettings,
+  ChannelSettings,
+  NotificationChannelName,
+} from '../api'
 
 const system = useSystemStore()
 const auth = useAuthStore()
@@ -37,6 +45,9 @@ const savingChannel = ref<NotificationChannelName | ''>('')
 const bitgetSettings = ref<BitgetAccountSettings | null>(null)
 const bitgetForm = ref({ api_key: '', api_secret: '', passphrase: '' })
 const savingBitget = ref(false)
+const binanceSettings = ref<BinanceAccountSettings | null>(null)
+const binanceForm = ref({ api_key: '', api_secret: '' })
+const savingBinance = ref(false)
 const channelForms = ref({
   FEISHU: { webhook_url: '', secret: '', clear_secret: false },
   BARK: { server_url: 'https://api.day.app', device_key: '', clear_device_key: false },
@@ -57,7 +68,7 @@ const taskLabels: Record<string, string> = {
   finnhub_ws_collector: 'Finnhub 美股 WebSocket 实时推流',
   exchange_quote_collector: '币股独立观察采集（20 槽位）',
   exchange_ws_collector: 'Bitget 币股 WebSocket 实时推流',
-  exchange_account_collector: 'Bitget 合约持仓只读采集',
+  exchange_account_collector: 'Bitget / 币安合约持仓只读采集',
   alert_engine: '预警规则评估引擎',
   notification_dispatcher: '站内通知投递器',
   daily_snapshot: '组合日终观察快照',
@@ -91,13 +102,14 @@ async function refresh() {
   loading.value = true
   error.value = ''
   try {
-    const [ch, src, cap, email, channelConfig, bitget] = await Promise.all([
+    const [ch, src, cap, email, channelConfig, bitget, binance] = await Promise.all([
       getChannels({ signal: request.signal }),
       getSourcesHealth({ signal: request.signal }).catch(() => null),
       getCapabilities({ signal: request.signal }).catch(() => null),
       getEmailSettings(),
       getChannelSettings(),
       getBitgetAccountSettings(),
+      getBinanceAccountSettings(),
       system.refresh(),
     ])
     if (request.signal.aborted || current !== revision) return
@@ -116,6 +128,8 @@ async function refresh() {
     channelSettings.value = channelConfig.items
     bitgetSettings.value = bitget
     bitgetForm.value = { api_key: '', api_secret: '', passphrase: '' }
+    binanceSettings.value = binance
+    binanceForm.value = { api_key: '', api_secret: '' }
     const bark = channelConfig.items.find(item => item.channel === 'BARK')
     const telegram = channelConfig.items.find(item => item.channel === 'TELEGRAM')
     channelForms.value = {
@@ -233,6 +247,38 @@ async function disableBitget() {
     error.value = `删除 Bitget 凭据失败：${errorMessage(cause)}`
   } finally {
     savingBitget.value = false
+  }
+}
+
+async function saveBinance() {
+  if (savingBinance.value) return
+  savingBinance.value = true
+  notice.value = ''
+  error.value = ''
+  try {
+    await saveBinanceAccountSettings(binanceForm.value)
+    notice.value = '币安只读凭据已保存并加密存储，后台 Worker 会自动加载。'
+    await refresh()
+  } catch (cause) {
+    error.value = `保存币安凭据失败：${errorMessage(cause)}`
+  } finally {
+    savingBinance.value = false
+  }
+}
+
+async function disableBinance() {
+  if (savingBinance.value) return
+  savingBinance.value = true
+  notice.value = ''
+  error.value = ''
+  try {
+    await disableBinanceAccountSettings()
+    notice.value = '币安只读凭据已删除，币安持仓采集将保持待机。'
+    await refresh()
+  } catch (cause) {
+    error.value = `删除币安凭据失败：${errorMessage(cause)}`
+  } finally {
+    savingBinance.value = false
   }
 }
 
@@ -480,6 +526,37 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
           <div class="email-actions">
             <NButton type="primary" size="small" :loading="savingBitget" attr-type="submit" data-testid="settings-save-bitget">保存 Bitget 凭据</NButton>
             <NButton v-if="bitgetSettings?.configured" size="small" :loading="savingBitget" @click="disableBitget">停用并删除凭据</NButton>
+          </div>
+        </form>
+      </section>
+
+      <!-- 币安合约账户（含现货余额）只读凭据 -->
+      <section class="panel business-panel set-card" data-testid="settings-binance-account">
+        <header class="set-card-head">
+          <div class="set-title-row">
+            <NIcon :component="Wallet" size="18" class="set-icon" />
+            <div>
+              <h2>币安合约账户（只读）</h2>
+              <p class="set-sub">仅用于读取 USDⓈ-M 永续持仓、合约账户摘要与现货余额；凭据加密存储且不回显，不含交易能力</p>
+            </div>
+          </div>
+          <span class="tr-pill" :class="binanceSettings?.configured ? 'down' : 'neutral'">
+            {{ binanceSettings?.configured ? '已启用' : '未配置' }}
+          </span>
+        </header>
+        <form class="email-config" autocomplete="off" @submit.prevent="saveBinance">
+          <div class="email-grid">
+            <label class="email-wide">API Key
+              <input v-model="binanceForm.api_key" type="password" autocomplete="new-password" maxlength="128" :required="!binanceSettings?.configured" :placeholder="binanceSettings?.api_key_configured ? '留空则保留已保存 Key' : '填写币安 API Key'">
+            </label>
+            <label class="email-wide">API Secret
+              <input v-model="binanceForm.api_secret" type="password" autocomplete="new-password" maxlength="256" :required="!binanceSettings?.configured" :placeholder="binanceSettings?.api_secret_configured ? '留空则保留已保存 Secret' : '填写币安 API Secret'">
+            </label>
+          </div>
+          <p class="set-tip">权限建议：仅开启「读取」权限，不要开启合约交易、现货交易、划转或提币权限，并建议绑定 IP 白名单。币安 HMAC Key 无需 Passphrase；凭据由服务端 AES-GCM 加密保存，与 Bitget 凭据相互独立。</p>
+          <div class="email-actions">
+            <NButton type="primary" size="small" :loading="savingBinance" attr-type="submit" data-testid="settings-save-binance">保存币安凭据</NButton>
+            <NButton v-if="binanceSettings?.configured" size="small" :loading="savingBinance" @click="disableBinance">停用并删除凭据</NButton>
           </div>
         </form>
       </section>

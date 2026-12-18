@@ -84,3 +84,23 @@ export const saveBitgetAccountSettings = (data: BitgetAccountSettingsInput) =>
   apiPut<BitgetAccountSettings>('/system/settings/exchange/bitget', data)
 export const disableBitgetAccountSettings = () =>
   apiDelete<void>('/system/settings/exchange/bitget')
+
+export interface BinanceAccountSettings {
+  venue: 'BINANCE'
+  configured: boolean
+  api_key_configured: boolean
+  api_secret_configured: boolean
+  read_only_note: string
+}
+
+export interface BinanceAccountSettingsInput {
+  api_key: string
+  api_secret: string
+}
+
+export const getBinanceAccountSettings = () =>
+  apiGet<BinanceAccountSettings>('/system/settings/exchange/binance')
+export const saveBinanceAccountSettings = (data: BinanceAccountSettingsInput) =>
+  apiPut<BinanceAccountSettings>('/system/settings/exchange/binance', data)
+export const disableBinanceAccountSettings = () =>
+  apiDelete<void>('/system/settings/exchange/binance')

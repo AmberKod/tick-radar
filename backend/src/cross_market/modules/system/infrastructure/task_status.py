@@ -62,10 +62,10 @@ EXCHANGE_WS_DETAILS = {
     "idle": "暂无已登记活跃 Bitget 币股永续标的，显式登记后自动订阅",
 }
 EXCHANGE_ACCOUNT_DETAILS = {
-    "success": "Bitget 合约账户只读持仓快照已更新",
-    "partial": "Bitget 合约账户持仓部分字段缺失",
-    "error": "Bitget 合约账户只读查询失败，请检查 API 凭据或网络",
-    "idle": "尚未在系统设置页配置 Bitget 只读 API 凭据",
+    "success": "Bitget / 币安合约账户只读持仓快照已更新",
+    "partial": "部分交易所已更新持仓，其余尚未配置只读 API 凭据",
+    "error": "合约账户只读查询失败，请检查 API 凭据或网络",
+    "idle": "尚未在系统设置页配置 Bitget 或币安只读 API 凭据",
 }
 EXCHANGE_TRENDS_DETAILS = {
     "success": "Bitget 全量合约趋势快照已更新；1 小时/7 天锚点后台补齐",
@@ -233,8 +233,8 @@ async def task_statuses(redis, settings) -> list[TaskStatus]:
         "finnhub_ws_collector": "Finnhub 美股 WebSocket 推流已关闭",
         "exchange_quote_collector": "独立币股观察采集已关闭",
         "exchange_ws_collector": "Bitget 币股 WebSocket 推流已关闭",
-        "exchange_account_collector": "Bitget 合约持仓采集已关闭",
-        "exchange_trends_collector": "Bitget 合约趋势采集已关闭",
+        "exchange_account_collector": "Bitget / 币安合约持仓采集已关闭",
+        "exchange_trends_collector": "Bitget / 币安合约趋势采集已关闭",
         "daily_snapshot": "日终自动快照已关闭",
         "schedule_reminder": "定时提醒任务已关闭",
         "notification_channel_dispatcher": "未配置外部通知渠道",

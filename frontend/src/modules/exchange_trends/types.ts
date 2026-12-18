@@ -1,4 +1,5 @@
-/** Bitget 全量 USDT 永续合约趋势契约；与后端 ExchangeTrendsResponse 逐字段镜像。 */
+/** Bitget / 币安全量 USDT 永续合约趋势契约；与后端 ExchangeTrendsResponse 逐字段镜像。 */
+export type ExchangeTrendVenue = 'BITGET' | 'BINANCE'
 export type TrendMetric = 'change_1h_pct' | 'change_24h_pct' | 'change_7d_pct'
 export type TrendQualityStatus = 'UNKNOWN' | 'STALE' | 'UNAVAILABLE' | 'INVALID'
 
@@ -24,12 +25,13 @@ export interface ExchangeTrendContract {
   open_interest?: string | null
   source_time_raw: string
   symbol_status?: string | null
+  contract_type?: string | null
 }
 
 export interface ExchangeTrendsResponse {
-  venue: 'BITGET'
-  product_type: 'USDT-FUTURES'
-  source: 'bitget_usdt_futures_public'
+  venue: ExchangeTrendVenue
+  product_type: 'USDT-FUTURES' | 'USDM-PERPETUAL'
+  source: 'bitget_usdt_futures_public' | 'binance_usdm_futures_public'
   contracts: ExchangeTrendContract[]
   anchors_1h_ready: number
   anchors_7d_ready: number
@@ -50,11 +52,16 @@ export interface ExchangeTrendCandidate {
 }
 
 export interface ExchangeTrendCandidatesResponse {
-  venue: 'BITGET'
-  product_type: 'USDT-FUTURES'
+  venue: ExchangeTrendVenue
+  product_type: 'USDT-FUTURES' | 'USDM-PERPETUAL'
   candidates: ExchangeTrendCandidate[]
   count: number
   checked_at: string
+}
+
+export const trendVenueLabels: Record<ExchangeTrendVenue, string> = {
+  BITGET: 'Bitget',
+  BINANCE: '币安',
 }
 
 export const trendMetricLabels: Record<TrendMetric, string> = {

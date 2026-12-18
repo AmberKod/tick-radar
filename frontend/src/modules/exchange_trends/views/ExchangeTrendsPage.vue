@@ -10,8 +10,13 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NAlert, NButton } from 'naive-ui'
 import { errorMessage } from '../../../shared/api/client'
-import { getBitgetPositions } from '../../exchange_account/api'
-import type { ExchangeAccountSummaryDTO, ExchangePositionDTO } from '../../exchange_account/types'
+import { getPositions } from '../../exchange_account/api'
+import { accountModeLabels } from '../../exchange_account/types'
+import type {
+  ExchangeAccountMode,
+  ExchangeAccountSummaryDTO,
+  ExchangePositionDTO,
+} from '../../exchange_account/types'
 import { getExchangeCandles } from '../../exchange_quotes/api'
 import ExchangeCandleChart from '../../exchange_quotes/components/ExchangeCandleChart.vue'
 import type { ExchangeCandlesResponse } from '../../exchange_quotes/types'
@@ -19,9 +24,11 @@ import * as api from '../api'
 import {
   trendMetricLabels,
   trendQualityLabels,
+  trendVenueLabels,
   type ExchangeTrendCandidate,
   type ExchangeTrendContract,
   type ExchangeTrendsResponse,
+  type ExchangeTrendVenue,
   type TrendMetric,
 } from '../types'
 
@@ -55,6 +62,20 @@ const LEADERBOARD_LIMIT = 50
 const AUTO_REFRESH_MS = 60_000
 const PREFS_KEY = 'trends:prefs:v1'
 
+const VENUE_KEY = 'trends:venue:v1'
+
+function readVenue(): ExchangeTrendVenue {
+  try {
+    return localStorage.getItem(VENUE_KEY) === 'BINANCE' ? 'BINANCE' : 'BITGET'
+  } catch {
+    return 'BITGET'
+  }
+}
+
+// 顶部交易所切换：持仓、候选池、趋势榜单、全部合约与 K 线均跟随所选交易所。
+const venue = ref<ExchangeTrendVenue>(readVenue())
+const venueLabel = computed(() => trendVenueLabels[venue.value])
+
 const data = ref<ExchangeTrendsResponse | null>(null)
 const error = ref('')
 const loading = ref(false)
@@ -72,7 +93,7 @@ const heatmapExpanded = ref(false)
 const tableLimit = ref(TABLE_PAGE_SIZE)
 const positions = ref<ExchangePositionDTO[]>([])
 const positionsAccount = ref<ExchangeAccountSummaryDTO | null>(null)
-const positionsAccountMode = ref<'CLASSIC' | 'UTA'>('CLASSIC')
+const positionsAccountMode = ref<ExchangeAccountMode>('CLASSIC')
 const positionsConfigured = ref(true)
 const positionsError = ref('')
 const candidates = ref<ExchangeTrendCandidate[]>([])
@@ -269,9 +290,7 @@ const cacheAge = computed(() => {
 const qualityText = computed(() =>
   data.value ? trendQualityLabels[data.value.quality_status] : '—',
 )
-const accountModeLabel = computed(() =>
-  positionsAccountMode.value === 'UTA' ? '统一交易账户 (UTA)' : '经典合约账户',
-)
+const accountModeLabel = computed(() => accountModeLabels[positionsAccountMode.value])
 
 const filteredPositionRows = computed(() => {
   const keyword = query.value.trim().toUpperCase()
@@ -429,9 +448,9 @@ const activeCountLabel = computed(() => {
 })
 
 const activeCountHint = computed(() => {
-  if (activeTab.value === 'positions') return 'Bitget 只读持仓'
-  if (activeTab.value === 'candidates') return '手工候选池'
-  return 'Bitget USDT-FUTURES'
+  if (activeTab.value === 'positions') return `${venueLabel.value} 只读持仓`
+  if (activeTab.value === 'candidates') return `${venueLabel.value} 手工候选池`
+  return venue.value === 'BINANCE' ? '币安 USDⓈ-M 永续' : 'Bitget USDT-FUTURES'
 })
 
 const summary = computed(() => {
@@ -489,7 +508,7 @@ const heatmapEmptyText = computed(() => {
   if (loading.value) return '正在读取合约趋势…'
   if (activeTab.value === 'positions') {
     if (positionsError.value) return '持仓读取失败，暂无可展示的持仓合约。'
-    if (!positionsConfigured.value) return '尚未配置 Bitget 只读 API 凭据，暂无持仓合约。'
+    if (!positionsConfigured.value) return `尚未配置 ${venueLabel.value} 只读 API 凭据，暂无持仓合约。`
     return positions.value.length ? '没有符合筛选条件的持仓合约。' : '当前账户没有 USDT 永续持仓。'
   }
   if (activeTab.value === 'candidates') {
@@ -500,7 +519,7 @@ const heatmapEmptyText = computed(() => {
 
 const positionsEmptyText = computed(() => {
   if (positionsError.value) return '持仓读取失败，暂无可展示的持仓合约。'
-  if (!positionsConfigured.value) return '尚未配置 Bitget 只读 API 凭据，请前往系统设置页填写。'
+  if (!positionsConfigured.value) return `尚未配置 ${venueLabel.value} 只读 API 凭据，请前往系统设置页填写。`
   if (!positions.value.length) return '当前账户没有 USDT 永续持仓。'
   return '没有符合筛选条件的持仓合约。'
 })
@@ -601,12 +620,13 @@ async function load(forceRefresh = false, silent = false) {
   refreshing.value = forceRefresh
   try {
     const response = forceRefresh
-      ? await api.refreshExchangeTrends({ signal: controller.signal })
-      : await api.getExchangeTrends({ signal: controller.signal })
+      ? await api.refreshExchangeTrends(venue.value, { signal: controller.signal })
+      : await api.getExchangeTrends(venue.value, { signal: controller.signal })
     if (current !== revision) return
     if (!response || !Array.isArray(response.contracts)) {
       throw new Error('合约趋势响应格式异常，请重试。')
     }
+    if (response.venue !== venue.value) return
     data.value = response
     error.value = ''
   } catch (cause) {
@@ -622,11 +642,11 @@ async function load(forceRefresh = false, silent = false) {
 
 async function loadPositions() {
   try {
-    const response = await getBitgetPositions()
+    const response = await getPositions(venue.value)
     const list = Array.isArray(response?.positions) ? response.positions : []
     positions.value = list
     positionsAccount.value = response?.account ?? null
-    positionsAccountMode.value = response?.account_mode === 'UTA' ? 'UTA' : 'CLASSIC'
+    positionsAccountMode.value = response?.account_mode ?? 'CLASSIC'
     positionsConfigured.value = response?.configured !== false
     positionsError.value = response?.error ? response.error.message : ''
   } catch (cause) {
@@ -638,7 +658,7 @@ async function loadPositions() {
 
 async function loadCandidates() {
   try {
-    const response = await api.getExchangeTrendCandidates()
+    const response = await api.getExchangeTrendCandidates(venue.value)
     candidates.value = Array.isArray(response?.candidates) ? response.candidates : []
     candidatesError.value = ''
   } catch (cause) {
@@ -652,7 +672,7 @@ async function addCandidate(symbol: string) {
   candidateBusy.value = target
   candidatesError.value = ''
   try {
-    const created = await api.addExchangeTrendCandidate(target)
+    const created = await api.addExchangeTrendCandidate(venue.value, target)
     if (created && created.symbol && !isCandidate(created.symbol)) {
       candidates.value = [...candidates.value, created]
     }
@@ -674,7 +694,7 @@ async function removeCandidate(symbol: string) {
   candidateBusy.value = symbol
   candidatesError.value = ''
   try {
-    await api.removeExchangeTrendCandidate(symbol)
+    await api.removeExchangeTrendCandidate(venue.value, symbol)
     candidates.value = candidates.value.filter(item => item.symbol !== symbol)
   } catch (cause) {
     candidatesError.value = errorMessage(cause)
@@ -722,7 +742,7 @@ async function loadDetail() {
   detailError.value = ''
   try {
     const response = await getExchangeCandles(
-      `CX:BITGET:PERP:${symbol}`,
+      `CX:${venue.value}:PERP:${symbol}`,
       detailInterval.value,
       DETAIL_LIMIT,
       { signal: detailController.signal },
@@ -744,6 +764,31 @@ async function loadDetail() {
 function selectSymbol(symbol: string) {
   selectedSymbol.value = symbol
   void loadDetail()
+}
+
+function selectVenue(next: ExchangeTrendVenue) {
+  if (venue.value === next) return
+  venue.value = next
+  try {
+    localStorage.setItem(VENUE_KEY, next)
+  } catch {
+    // 本地存储不可用时仅保留本次会话的选择
+  }
+  // 两所快照、候选池与持仓互相独立：先清空再重新加载，避免短暂展示另一所的数据。
+  ++revision
+  controller?.abort()
+  closeDetail()
+  data.value = null
+  error.value = ''
+  positions.value = []
+  positionsAccount.value = null
+  positionsError.value = ''
+  candidates.value = []
+  candidatesError.value = ''
+  query.value = ''
+  void load()
+  void loadPositions()
+  void loadCandidates()
 }
 
 function closeDetail() {
@@ -797,6 +842,21 @@ onBeforeUnmount(() => {
         <h1>合约趋势</h1>
       </div>
       <div class="toolbar trends-head-actions">
+        <div class="venue-switch" role="tablist" aria-label="交易所" data-testid="trends-venue-switch">
+          <button
+            v-for="item in (['BITGET', 'BINANCE'] as ExchangeTrendVenue[])"
+            :key="item"
+            type="button"
+            role="tab"
+            class="venue-tab"
+            :class="{ active: venue === item }"
+            :aria-selected="venue === item"
+            :data-testid="`trends-venue-${item.toLowerCase()}`"
+            @click="selectVenue(item)"
+          >
+            {{ trendVenueLabels[item] }}
+          </button>
+        </div>
         <NButton size="small" :loading="loading" :disabled="loading || refreshing" @click="load()">读取快照</NButton>
         <NButton type="primary" size="small" :loading="refreshing" :disabled="loading || refreshing" data-testid="trends-refresh" @click="load(true)">强制刷新</NButton>
       </div>
@@ -1480,6 +1540,9 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .trends-disclosure { margin-bottom: 12px; }
+.venue-switch { display: inline-flex; padding: 3px; border-radius: 8px; background: var(--tr-surface-soft); border: 1px solid var(--tr-border); }
+.venue-tab { padding: 3px 12px; border: 0; border-radius: 6px; background: transparent; color: var(--tr-text-muted); font-size: 12px; font-weight: 600; cursor: pointer; }
+.venue-tab.active { background: var(--tr-surface, #fff); color: var(--tr-text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
 .trends-tabs {
   display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px;
 }

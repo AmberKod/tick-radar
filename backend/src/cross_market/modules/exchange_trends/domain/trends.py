@@ -139,6 +139,126 @@ def parse_bitget_hourly_candles(payload: object) -> list[dict]:
     return bars
 
 
+def parse_binance_exchange_symbols(payload: object) -> dict[str, str]:
+    """解析币安 USDⓈ-M 目录，仅保留 USDT 保证金、交易中的永续（含股票/商品类 TRADIFI 永续）。"""
+    if not isinstance(payload, dict):
+        raise TrendRecordError("INVALID_PROVIDER_RECORD")
+    symbols = payload.get("symbols")
+    if not isinstance(symbols, list):
+        raise TrendRecordError("INVALID_PROVIDER_RECORD")
+    result: dict[str, str] = {}
+    for row in symbols:
+        if not isinstance(row, dict):
+            raise TrendRecordError("INVALID_PROVIDER_RECORD")
+        if (
+            row.get("quoteAsset") != "USDT"
+            or row.get("marginAsset") != "USDT"
+            or row.get("status") != "TRADING"
+            or row.get("contractType") not in {"PERPETUAL", "TRADIFI_PERPETUAL"}
+        ):
+            continue
+        symbol = row.get("symbol")
+        if not isinstance(symbol, str) or SYMBOL_PATTERN.fullmatch(symbol) is None:
+            raise TrendRecordError("INVALID_PROVIDER_RECORD")
+        if symbol in result:
+            raise TrendRecordError("INVALID_PROVIDER_RECORD")
+        result[symbol] = str(row["contractType"])
+    if not result:
+        raise TrendRecordError("INVALID_PROVIDER_RECORD")
+    return result
+
+
+def parse_binance_premium_index(payload: object) -> dict[str, dict]:
+    """解析全量 premiumIndex：标记价、指数价与最新资金费率；缺失字段保持 None。
+
+    全量接口同时返回交割合约（如 `BTCUSDT_261225`，符号含下划线），它们不在永续目录内，
+    直接跳过而不拒绝整份响应。
+    """
+    if not isinstance(payload, list) or not payload:
+        raise TrendRecordError("INVALID_PROVIDER_RECORD")
+    result: dict[str, dict] = {}
+    for record in payload:
+        if not isinstance(record, dict):
+            raise TrendRecordError("INVALID_PROVIDER_RECORD")
+        symbol = record.get("symbol")
+        if not isinstance(symbol, str):
+            raise TrendRecordError("INVALID_PROVIDER_RECORD")
+        if SYMBOL_PATTERN.fullmatch(symbol) is None:
+            continue
+        result[symbol] = {
+            "mark_price": _optional_decimal(record.get("markPrice"), positive=True),
+            "index_price": _optional_decimal(record.get("indexPrice"), positive=True),
+            "funding_rate": _optional_decimal(record.get("lastFundingRate")),
+        }
+    return result
+
+
+def parse_binance_tickers(
+    payload: object,
+    symbols: dict[str, str],
+    premium: dict[str, dict],
+) -> list[dict]:
+    """解析币安全量 24hr ticker，按目录过滤并合并 premiumIndex；任一选中记录异常拒绝整份响应。"""
+    if not isinstance(payload, list) or not payload:
+        raise TrendRecordError("INVALID_PROVIDER_RECORD")
+    tickers: list[dict] = []
+    seen: set[str] = set()
+    for record in payload:
+        if not isinstance(record, dict):
+            raise TrendRecordError("INVALID_PROVIDER_RECORD")
+        symbol = record.get("symbol")
+        if not isinstance(symbol, str):
+            raise TrendRecordError("INVALID_PROVIDER_RECORD")
+        if symbol not in symbols:
+            continue
+        if symbol in seen:
+            raise TrendRecordError("INVALID_PROVIDER_RECORD")
+        seen.add(symbol)
+        extra = premium.get(symbol) or {}
+        tickers.append(
+            {
+                "symbol": symbol,
+                "last_price": _finite_decimal(record.get("lastPrice"), positive=True),
+                "change_24h_raw": _optional_decimal(record.get("priceChangePercent")),
+                "change_24h_unit": "percent",
+                "high_24h": _optional_decimal(record.get("highPrice"), positive=True),
+                "low_24h": _optional_decimal(record.get("lowPrice"), positive=True),
+                "open_24h": _optional_decimal(record.get("openPrice"), positive=True),
+                "usdt_volume_24h": _optional_decimal(record.get("quoteVolume"), non_negative=True),
+                "base_volume_24h": _optional_decimal(record.get("volume"), non_negative=True),
+                "funding_rate": extra.get("funding_rate"),
+                "open_interest": None,
+                "mark_price": extra.get("mark_price"),
+                "index_price": extra.get("index_price"),
+                "source_time_raw": _raw_timestamp(record.get("closeTime")),
+                "symbol_status": "TRADING",
+                "contract_type": symbols[symbol],
+            }
+        )
+    if not tickers:
+        raise TrendRecordError("INVALID_PROVIDER_RECORD")
+    return tickers
+
+
+def parse_binance_hourly_candles(payload: object) -> list[dict]:
+    """解析币安 1h K 线数组，仅保留锚点计算需要的 `open_time_raw` 与 `close`。"""
+    if not isinstance(payload, list) or not payload:
+        raise TrendRecordError("INVALID_PROVIDER_RECORD")
+    bars: list[dict] = []
+    previous: int | None = None
+    for row in payload:
+        if not isinstance(row, list) or len(row) < 6:
+            raise TrendRecordError("INVALID_PROVIDER_RECORD")
+        raw_time = _raw_timestamp(row[0])
+        close = _finite_decimal(row[4], positive=True)
+        current = int(raw_time)
+        if previous is not None and current <= previous:
+            raise TrendRecordError("INVALID_PROVIDER_RECORD")
+        previous = current
+        bars.append({"open_time_raw": raw_time, "close": close})
+    return bars
+
+
 def hour_bucket(now: datetime) -> datetime:
     return now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
 
@@ -289,6 +409,19 @@ def ratio_to_pct(raw_ratio: str | None) -> str | None:
     return _format_pct(ratio * Decimal("100"))
 
 
+def percent_to_pct(raw_percent: str | None) -> str | None:
+    """把平台已是百分比的原文（如 2.716 表示 2.716%）规范为两位小数字符串；缺失返回 None。"""
+    if raw_percent is None:
+        return None
+    try:
+        percent = Decimal(str(raw_percent))
+    except (InvalidOperation, ValueError):
+        return None
+    if not percent.is_finite():
+        return None
+    return _format_pct(percent)
+
+
 def anchor_7d_price(anchor: dict, now: datetime) -> str | None:
     """取恰好 7 个自然日前的 UTC 日收盘锚点；缺该日期则不计算。"""
     target = (utc_date(now) - timedelta(days=DAILY_ANCHOR_DAYS)).isoformat()
@@ -303,13 +436,19 @@ def build_contract_trend(
 ) -> tuple[dict, dict]:
     """合并 ticker 与锚点，返回 (趋势 DTO 原始字典, 更新后的锚点)。"""
     updated = update_anchor(anchor, ticker["last_price"], now)
+    raw_change = ticker.get("change_24h_raw")
+    change_24h = (
+        percent_to_pct(raw_change)
+        if ticker.get("change_24h_unit") == "percent"
+        else ratio_to_pct(raw_change)
+    )
     dto = {
         "symbol": ticker["symbol"],
         "last_price": ticker["last_price"],
         "mark_price": ticker.get("mark_price"),
         "index_price": ticker.get("index_price"),
         "change_1h_pct": change_pct(ticker["last_price"], updated.get("prev_hour_close")),
-        "change_24h_pct": ratio_to_pct(ticker.get("change_24h_raw")),
+        "change_24h_pct": change_24h,
         "change_7d_pct": change_pct(ticker["last_price"], anchor_7d_price(updated, now)),
         "high_24h": ticker.get("high_24h"),
         "low_24h": ticker.get("low_24h"),
@@ -320,5 +459,6 @@ def build_contract_trend(
         "open_interest": ticker.get("open_interest"),
         "source_time_raw": ticker["source_time_raw"],
         "symbol_status": ticker.get("symbol_status"),
+        "contract_type": ticker.get("contract_type"),
     }
     return dto, updated

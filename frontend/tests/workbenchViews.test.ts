@@ -49,6 +49,9 @@ vi.mock('../src/modules/settings/api', () => ({
   getBitgetAccountSettings: vi.fn(),
   saveBitgetAccountSettings: vi.fn(),
   disableBitgetAccountSettings: vi.fn(),
+  getBinanceAccountSettings: vi.fn(),
+  saveBinanceAccountSettings: vi.fn(),
+  disableBinanceAccountSettings: vi.fn(),
 }))
 
 vi.mock('../src/modules/indicators/api', () => ({
@@ -286,6 +289,10 @@ describe('P0 工作台主视图与正式页面', () => {
       venue: 'BITGET', configured: false, api_key_configured: false,
       api_secret_configured: false, passphrase_configured: false, read_only_note: '只读',
     })
+    vi.mocked(settingsApi.getBinanceAccountSettings).mockResolvedValue({
+      venue: 'BINANCE', configured: true, api_key_configured: true,
+      api_secret_configured: true, read_only_note: '只读',
+    })
     const system = useSystemStore()
     system.status = {
       tasks: [{ name: 'daily_snapshot', status: 'idle', detail: '尚未创建组合账户；创建账户并录入账本后，自动快照即可开始积累', last_success_at: null, checked_at: '2026-12-10T13:00:00Z', symbol_count: 0 }],
@@ -303,6 +310,11 @@ describe('P0 工作台主视图与正式页面', () => {
     expect(wrapper.find('[data-testid="settings-channel-configs"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="settings-bitget-account"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('Bitget 合约账户（只读）')
+    // 币安凭据卡片独立于 Bitget，已配置时显示启用状态与停用按钮。
+    expect(wrapper.find('[data-testid="settings-binance-account"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="settings-binance-account"]').text()).toContain('币安合约账户（只读）')
+    expect(wrapper.find('[data-testid="settings-binance-account"]').text()).toContain('已启用')
+    expect(wrapper.find('[data-testid="settings-binance-account"]').findAll('input')).toHaveLength(2)
     await wrapper.find('[data-testid="settings-test-notify"]').trigger('click')
     await flushPromises()
     expect(notificationsApi.testNotification).toHaveBeenCalledTimes(1)

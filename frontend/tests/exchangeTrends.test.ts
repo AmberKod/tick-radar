@@ -12,6 +12,10 @@ vi.mock('../src/modules/exchange_trends/api', () => ({
 vi.mock('../src/modules/exchange_account/api', () => ({
   getBitgetPositions: vi.fn(),
   refreshBitgetPositions: vi.fn(),
+  getBinancePositions: vi.fn(),
+  refreshBinancePositions: vi.fn(),
+  getPositions: vi.fn(),
+  refreshPositions: vi.fn(),
 }))
 vi.mock('../src/modules/exchange_quotes/api', () => ({
   getExchangeCandles: vi.fn(),
@@ -223,12 +227,12 @@ beforeEach(() => {
     count: 1,
     checked_at: '2026-12-18T02:00:00Z',
   })
-  vi.mocked(trendsApi.addExchangeTrendCandidate).mockImplementation(async (symbol: string) => ({
+  vi.mocked(trendsApi.addExchangeTrendCandidate).mockImplementation(async (_venue: string, symbol: string) => ({
     symbol,
     created_at: '2026-12-18T02:00:00Z',
   }))
   vi.mocked(trendsApi.removeExchangeTrendCandidate).mockResolvedValue(undefined)
-  vi.mocked(accountApi.getBitgetPositions).mockResolvedValue(positionsResponse as never)
+  vi.mocked(accountApi.getPositions).mockResolvedValue(positionsResponse as never)
   vi.mocked(quotesApi.getExchangeCandles).mockResolvedValue(candles as never)
 })
 
@@ -283,13 +287,13 @@ describe('Bitget 合约趋势页', () => {
     expect(wrapper.find('[data-testid="candidate-suggestion-ETHUSDT"]').exists()).toBe(false)
     await wrapper.find('[data-testid="candidate-suggestion-SOLUSDT"]').trigger('click')
     await flushPromises()
-    expect(trendsApi.addExchangeTrendCandidate).toHaveBeenCalledWith('SOLUSDT')
+    expect(trendsApi.addExchangeTrendCandidate).toHaveBeenCalledWith('BITGET', 'SOLUSDT')
     expect(wrapper.find('[data-testid="tab-count-candidates"]').text()).toBe('2')
     expect(wrapper.findAll('[data-testid="trend-candidate-row"]')).toHaveLength(2)
 
     await wrapper.find('[data-testid="candidate-remove-ETHUSDT"]').trigger('click')
     await flushPromises()
-    expect(trendsApi.removeExchangeTrendCandidate).toHaveBeenCalledWith('ETHUSDT')
+    expect(trendsApi.removeExchangeTrendCandidate).toHaveBeenCalledWith('BITGET', 'ETHUSDT')
     expect(wrapper.find('[data-testid="tab-count-candidates"]').text()).toBe('1')
     expect(wrapper.find('[data-testid="trend-candidate-row"]').text()).toContain('SOLUSDT')
     wrapper.unmount()
@@ -342,7 +346,7 @@ describe('Bitget 合约趋势页', () => {
     await wrapper.find('[data-testid="trends-tab-all"]').trigger('click')
     await wrapper.find('[data-testid="candidate-toggle-BTCUSDT"]').trigger('click')
     await flushPromises()
-    expect(trendsApi.addExchangeTrendCandidate).toHaveBeenCalledWith('BTCUSDT')
+    expect(trendsApi.addExchangeTrendCandidate).toHaveBeenCalledWith('BITGET', 'BTCUSDT')
     expect(wrapper.find('[data-testid="candidate-toggle-BTCUSDT"]').text()).toBe('已候选')
     expect(wrapper.find('[data-testid="tab-count-candidates"]').text()).toBe('2')
     wrapper.unmount()
@@ -373,7 +377,7 @@ describe('Bitget 合约趋势页', () => {
   })
 
   it('持仓读取失败时在持仓页签提示且不影响趋势展示', async () => {
-    vi.mocked(accountApi.getBitgetPositions).mockRejectedValue(new Error('持仓接口异常'))
+    vi.mocked(accountApi.getPositions).mockRejectedValue(new Error('持仓接口异常'))
     const wrapper = page()
     await flushPromises()
     expect(wrapper.find('[data-testid="trends-positions-error"]').text()).toContain('持仓接口异常')
@@ -429,11 +433,11 @@ describe('Bitget 合约趋势页', () => {
       const wrapper = page()
       await flushPromises()
       expect(trendsApi.getExchangeTrends).toHaveBeenCalledTimes(1)
-      expect(accountApi.getBitgetPositions).toHaveBeenCalledTimes(1)
+      expect(accountApi.getPositions).toHaveBeenCalledTimes(1)
       vi.advanceTimersByTime(60_000)
       await flushPromises()
       expect(trendsApi.getExchangeTrends).toHaveBeenCalledTimes(2)
-      expect(accountApi.getBitgetPositions).toHaveBeenCalledTimes(2)
+      expect(accountApi.getPositions).toHaveBeenCalledTimes(2)
       await wrapper.find('[data-testid="trends-auto-refresh"]').setValue(false)
       vi.advanceTimersByTime(120_000)
       await flushPromises()
@@ -481,7 +485,7 @@ describe('Bitget 合约趋势页', () => {
     await input.setValue('btc')
     await input.trigger('keydown.enter')
     await flushPromises()
-    expect(trendsApi.addExchangeTrendCandidate).toHaveBeenCalledWith('BTCUSDT')
+    expect(trendsApi.addExchangeTrendCandidate).toHaveBeenCalledWith('BITGET', 'BTCUSDT')
     expect(wrapper.find('[data-testid="tab-count-candidates"]').text()).toBe('2')
     wrapper.unmount()
   })
@@ -570,7 +574,7 @@ describe('Bitget 合约趋势页', () => {
 
     await wrapper.find('[data-testid="candidate-toggle-BTCUSDT"]').trigger('click')
     await flushPromises()
-    expect(trendsApi.addExchangeTrendCandidate).toHaveBeenCalledWith('BTCUSDT')
+    expect(trendsApi.addExchangeTrendCandidate).toHaveBeenCalledWith('BITGET', 'BTCUSDT')
     wrapper.unmount()
   })
 
@@ -596,6 +600,63 @@ describe('Bitget 合约趋势页', () => {
     expect(rows[0]!.find('strong').text()).toBe('ETHUSDT')
     expect(wrapper.find('[data-testid="leaderboard-sort-1h"]').text()).toContain('↑')
     expect(wrapper.find('[data-testid="leaderboard-mode-losers"]').attributes('aria-pressed')).toBe('true')
+    wrapper.unmount()
+  })
+})
+
+describe('合约趋势页交易所切换', () => {
+  const binanceResponse: ExchangeTrendsResponse = {
+    ...response,
+    venue: 'BINANCE',
+    product_type: 'USDM-PERPETUAL',
+    source: 'binance_usdm_futures_public',
+    contracts: response.contracts.map(item => ({ ...item, symbol: item.symbol === 'BTCUSDT' ? 'NVDAUSDT' : item.symbol })),
+  }
+
+  beforeEach(() => {
+    vi.mocked(trendsApi.getExchangeTrends).mockImplementation(async venue => (venue === 'BINANCE' ? binanceResponse : response))
+    vi.mocked(trendsApi.getExchangeTrendCandidates).mockImplementation(async venue => ({
+      venue,
+      product_type: venue === 'BINANCE' ? 'USDM-PERPETUAL' : 'USDT-FUTURES',
+      candidates: venue === 'BINANCE' ? [] : [{ symbol: 'ETHUSDT', created_at: '2026-12-18T01:00:00Z' }],
+      count: venue === 'BINANCE' ? 0 : 1,
+      checked_at: '2026-12-18T02:00:00Z',
+    }))
+  })
+
+  it('切换币安后趋势、候选池与 K 线均跟随币安，并持久化选择', async () => {
+    const wrapper = page()
+    await flushPromises()
+    expect(trendsApi.getExchangeTrends).toHaveBeenLastCalledWith('BITGET', expect.anything())
+    expect(trendsApi.getExchangeTrendCandidates).toHaveBeenLastCalledWith('BITGET')
+    await wrapper.find('[data-testid="trends-venue-binance"]').trigger('click')
+    await flushPromises()
+    expect(trendsApi.getExchangeTrends).toHaveBeenLastCalledWith('BINANCE', expect.anything())
+    expect(trendsApi.getExchangeTrendCandidates).toHaveBeenLastCalledWith('BINANCE')
+    expect(accountApi.getPositions).toHaveBeenLastCalledWith('BINANCE')
+    expect(localStorage.getItem('trends:venue:v1')).toBe('BINANCE')
+    await wrapper.find('[data-testid="trends-tab-all"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="heatmap-tile-NVDAUSDT"]').trigger('click')
+    await flushPromises()
+    expect(quotesApi.getExchangeCandles).toHaveBeenLastCalledWith(
+      'CX:BINANCE:PERP:NVDAUSDT',
+      '1h',
+      120,
+      expect.anything(),
+    )
+    await wrapper.find('[data-testid="candidate-toggle-NVDAUSDT"]').trigger('click')
+    await flushPromises()
+    expect(trendsApi.addExchangeTrendCandidate).toHaveBeenLastCalledWith('BINANCE', 'NVDAUSDT')
+    wrapper.unmount()
+  })
+
+  it('重新进入时恢复上次选择的交易所', async () => {
+    localStorage.setItem('trends:venue:v1', 'BINANCE')
+    const wrapper = page()
+    await flushPromises()
+    expect(trendsApi.getExchangeTrends).toHaveBeenLastCalledWith('BINANCE', expect.anything())
+    expect(wrapper.find('[data-testid="trends-venue-binance"]').attributes('aria-selected')).toBe('true')
     wrapper.unmount()
   })
 })

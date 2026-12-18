@@ -168,8 +168,19 @@ async def run() -> int:
                 session_factory,
                 settings.system_settings_key_file,
             ),
+            exchange_account_binance_service=ExchangeAccountService(
+                exchange_client,
+                redis,
+                settings,
+                session_factory,
+                settings.system_settings_key_file,
+                venue="BINANCE",
+            ),
             exchange_trends_service=ExchangeTrendsService(
                 exchange_client, redis, settings
+            ),
+            exchange_trends_binance_service=ExchangeTrendsService(
+                exchange_client, redis, settings, venue="BINANCE"
             ),
             indicator_service=indicator_service,
             minute_indicator_service=minute_indicator_service,

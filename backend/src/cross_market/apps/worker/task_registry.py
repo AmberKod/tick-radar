@@ -29,7 +29,9 @@ def registered_tasks(
     exchange_list_targets=None,
     exchange_quote_service=None,
     exchange_account_service=None,
+    exchange_account_binance_service=None,
     exchange_trends_service=None,
+    exchange_trends_binance_service=None,
     indicator_service=None,
     minute_indicator_service=None,
     settings=None,
@@ -87,7 +89,7 @@ def registered_tasks(
                     exchange_quote_service=exchange_quote_service,
                 )
             )
-    # Bitget 合约账户只读持仓：凭据在系统设置页维护，未配置时任务保持 idle。
+    # Bitget / 币安合约账户只读持仓：凭据在系统设置页维护，未配置时任务保持 idle。
     if getattr(settings, "exchange_account_enabled", False) and (
         exchange_account_service is not None
     ):
@@ -95,9 +97,10 @@ def registered_tasks(
             partial(
                 exchange_account_collector,
                 exchange_account_service=exchange_account_service,
+                exchange_account_binance_service=exchange_account_binance_service,
             )
         )
-    # Bitget 全量合约趋势：公开行情，无需凭据；未启用时不注册。
+    # Bitget + 币安全量合约趋势：公开行情，无需凭据；未启用时不注册。
     if getattr(settings, "exchange_trends_enabled", False) and (
         exchange_trends_service is not None
     ):
@@ -105,6 +108,7 @@ def registered_tasks(
             partial(
                 exchange_trends_collector,
                 exchange_trends_service=exchange_trends_service,
+                exchange_trends_binance_service=exchange_trends_binance_service,
             )
         )
     if getattr(settings, "alert_observation_enabled", True) and (

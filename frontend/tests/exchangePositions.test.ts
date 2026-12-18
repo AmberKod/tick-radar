@@ -5,6 +5,10 @@ import { flushPromises, mount } from '@vue/test-utils'
 vi.mock('../src/modules/exchange_account/api', () => ({
   getBitgetPositions: vi.fn(),
   refreshBitgetPositions: vi.fn(),
+  getBinancePositions: vi.fn(),
+  refreshBinancePositions: vi.fn(),
+  getPositions: vi.fn(),
+  refreshPositions: vi.fn(),
 }))
 vi.mock('naive-ui', () => ({
   NButton: { props: ['disabled', 'attrType', 'loading'], template: '<button :disabled="disabled" :type="attrType || \'button\'"><slot /></button>' },
@@ -41,6 +45,7 @@ const response: ExchangePositionsResponse = {
       hold_side: 'long',
       margin_coin: 'USDT',
       total: '0.002',
+      position_amt: null,
       available: '0.002',
       locked: '0',
       open_price_avg: '37355.5',
@@ -58,11 +63,13 @@ const response: ExchangePositionsResponse = {
       mmr: null,
       break_even_price: null,
       position_status: null,
+      notional: null,
       c_time_raw: '1700807507275',
       open_time_utc: '2023-11-24T06:31:47.275000Z',
       u_time_raw: null,
     },
   ],
+  spot_balances: [],
   received_at: '2026-12-17T15:30:00Z',
   attempted_at: '2026-12-17T15:30:00Z',
   cache_age_seconds: 2.5,
@@ -83,8 +90,8 @@ function page() {
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.resetAllMocks()
-  vi.mocked(api.getBitgetPositions).mockResolvedValue(response)
-  vi.mocked(api.refreshBitgetPositions).mockResolvedValue(response)
+  vi.mocked(api.getPositions).mockResolvedValue(response)
+  vi.mocked(api.refreshPositions).mockResolvedValue(response)
 })
 
 describe('Bitget 合约持仓页', () => {
@@ -97,7 +104,7 @@ describe('Bitget 合约持仓页', () => {
   it('加载只读快照并展示账户摘要、持仓与披露', async () => {
     const wrapper = page()
     await flushPromises()
-    expect(api.getBitgetPositions).toHaveBeenCalledTimes(1)
+    expect(api.getPositions).toHaveBeenCalledTimes(1)
     expect(wrapper.find('[data-testid="positions-disclosure"]').text()).toContain('永续合约含杠杆')
     expect(wrapper.find('[data-testid="account-equity"]').text()).toBe('123.45')
     expect(wrapper.find('[data-testid="account-available"]').text()).toBe('120.5')
@@ -114,12 +121,12 @@ describe('Bitget 合约持仓页', () => {
     await flushPromises()
     await wrapper.find('[data-testid="positions-refresh"]').trigger('click')
     await flushPromises()
-    expect(api.refreshBitgetPositions).toHaveBeenCalledTimes(1)
+    expect(api.refreshPositions).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 
   it('未配置凭据时提示前往系统设置，不显示伪造持仓', async () => {
-    vi.mocked(api.getBitgetPositions).mockResolvedValue({
+    vi.mocked(api.getPositions).mockResolvedValue({
       ...response,
       configured: false,
       account: null,
@@ -137,7 +144,7 @@ describe('Bitget 合约持仓页', () => {
   })
 
   it('统一交易账户（UTA）展示风险率、持仓价值与保本价', async () => {
-    vi.mocked(api.getBitgetPositions).mockResolvedValue({
+    vi.mocked(api.getPositions).mockResolvedValue({
       ...response,
       account_mode: 'UTA',
       account: {
@@ -170,7 +177,7 @@ describe('Bitget 合约持仓页', () => {
   })
 
   it('缺失字段显示破折号而不是补零', async () => {
-    vi.mocked(api.getBitgetPositions).mockResolvedValue({
+    vi.mocked(api.getPositions).mockResolvedValue({
       ...response,
       positions: [{
         ...response.positions[0]!,
@@ -186,6 +193,73 @@ describe('Bitget 合约持仓页', () => {
     await flushPromises()
     const row = wrapper.find('[data-testid="position-row"]')
     expect(row.text().split('—').length - 1).toBeGreaterThanOrEqual(5)
+    wrapper.unmount()
+  })
+})
+
+describe('合约持仓页交易所切换', () => {
+  const binanceResponse: ExchangePositionsResponse = {
+    ...response,
+    venue: 'BINANCE',
+    product_type: 'USDM-PERPETUAL',
+    account_mode: 'ONE_WAY',
+    source: 'binance_usdm_private',
+    disclosure: '币安 USDⓈ-M 永续合约账户只读持仓快照与现货余额',
+    spot_balances: [
+      { asset: 'BTC', free: '0.10000000', locked: '0.00000000' },
+      { asset: 'USDT', free: '50.50000000', locked: '10.00000000' },
+    ],
+    positions: [
+      {
+        ...response.positions[0]!,
+        hold_side: 'short',
+        total: '2.000',
+        position_amt: '-2.000',
+        pos_mode: 'one_way_mode',
+        margin_mode: 'cross',
+        liquidation_price: null,
+        open_time_utc: null,
+        c_time_raw: null,
+      },
+    ],
+  }
+
+  beforeEach(() => {
+    vi.mocked(api.getPositions).mockImplementation(async venue => (venue === 'BINANCE' ? binanceResponse : response))
+    vi.mocked(api.refreshPositions).mockImplementation(async venue => (venue === 'BINANCE' ? binanceResponse : response))
+  })
+
+  it('默认读取 Bitget；切换币安后读取币安快照并展示现货余额', async () => {
+    const wrapper = page()
+    await flushPromises()
+    expect(api.getPositions).toHaveBeenLastCalledWith('BITGET', expect.anything())
+    expect(wrapper.find('[data-testid="positions-spot-panel"]').exists()).toBe(false)
+    await wrapper.find('[data-testid="positions-venue-binance"]').trigger('click')
+    await flushPromises()
+    expect(api.getPositions).toHaveBeenLastCalledWith('BINANCE', expect.anything())
+    expect(wrapper.find('[data-testid="positions-spot-panel"]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-testid="spot-balance-row"]')).toHaveLength(2)
+    expect(wrapper.find('[data-testid="positions-spot-panel"]').text()).toContain('USDT')
+    expect(wrapper.find('[data-testid="position-row"]').text()).toContain('空')
+    expect(wrapper.find('[data-testid="position-row"]').text()).toContain('单向持仓')
+    expect(wrapper.find('[data-testid="positions-account"]').text()).toContain('单向持仓模式')
+    expect(localStorage.getItem('tick-radar:exchange-account:venue')).toBe('BINANCE')
+    await wrapper.find('[data-testid="positions-refresh"]').trigger('click')
+    await flushPromises()
+    expect(api.refreshPositions).toHaveBeenLastCalledWith('BINANCE', expect.anything())
+    wrapper.unmount()
+  })
+
+  it('重新进入时恢复上次选择的交易所；切回 Bitget 后不再展示现货余额', async () => {
+    localStorage.setItem('tick-radar:exchange-account:venue', 'BINANCE')
+    const wrapper = page()
+    await flushPromises()
+    expect(api.getPositions).toHaveBeenLastCalledWith('BINANCE', expect.anything())
+    expect(wrapper.find('[data-testid="positions-venue-binance"]').attributes('aria-selected')).toBe('true')
+    await wrapper.find('[data-testid="positions-venue-bitget"]').trigger('click')
+    await flushPromises()
+    expect(api.getPositions).toHaveBeenLastCalledWith('BITGET', expect.anything())
+    expect(wrapper.find('[data-testid="positions-spot-panel"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

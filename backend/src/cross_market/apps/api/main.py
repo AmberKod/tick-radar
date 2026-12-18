@@ -138,7 +138,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.exchange_candle_service = ExchangeCandleService(
                     exchange_client, redis, settings
                 )
-                # Bitget 合约账户只读持仓：复用加密观察域专用 client/代理，凭据每轮从系统设置解密。
+                # Bitget / 币安合约账户只读持仓：复用加密观察域专用 client/代理，
+                # 凭据每轮从系统设置解密，两所缓存键互相隔离。
                 app.state.exchange_account_service = ExchangeAccountService(
                     exchange_client,
                     redis,
@@ -146,9 +147,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     app.state.session_factory,
                     settings.system_settings_key_file,
                 )
+                app.state.exchange_account_binance_service = ExchangeAccountService(
+                    exchange_client,
+                    redis,
+                    settings,
+                    app.state.session_factory,
+                    settings.system_settings_key_file,
+                    venue="BINANCE",
+                )
                 # Bitget 全量合约趋势：公开行情，复用加密观察域专用 client/代理。
                 app.state.exchange_trends_service = ExchangeTrendsService(
                     exchange_client, redis, settings
+                )
+                # 币安全量合约趋势：公开行情，独立缓存键，与 Bitget 互不覆盖。
+                app.state.exchange_trends_binance_service = ExchangeTrendsService(
+                    exchange_client, redis, settings, venue="BINANCE"
                 )
                 try:
                     yield

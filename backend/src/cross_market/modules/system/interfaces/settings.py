@@ -13,10 +13,15 @@ from cross_market.modules.system.application.channel_settings import (
     save_channel_settings,
 )
 from cross_market.modules.system.application.exchange_account_settings import (
+    BinanceAccountSettingsInput,
+    BinanceAccountSettingsResponse,
     BitgetAccountSettingsInput,
     BitgetAccountSettingsResponse,
+    delete_binance_account_settings,
     delete_bitget_account_settings,
+    read_binance_account_settings,
     read_bitget_account_settings,
+    save_binance_account_settings,
     save_bitget_account_settings,
 )
 from cross_market.modules.system.application.mail_settings import (
@@ -101,4 +106,24 @@ async def write_bitget_account(
 @router.delete("/exchange/bitget", status_code=204)
 async def delete_bitget_account(session: Session):
     await delete_bitget_account_settings(session)
+    return Response(status_code=204)
+
+
+@router.get("/exchange/binance", response_model=BinanceAccountSettingsResponse)
+async def read_binance_account(session: Session):
+    return await read_binance_account_settings(session)
+
+
+@router.put("/exchange/binance", response_model=BinanceAccountSettingsResponse)
+async def write_binance_account(
+    data: BinanceAccountSettingsInput, request: Request, session: Session
+):
+    return await save_binance_account_settings(
+        session, request.app.state.settings.system_settings_key_file, data
+    )
+
+
+@router.delete("/exchange/binance", status_code=204)
+async def delete_binance_account(session: Session):
+    await delete_binance_account_settings(session)
     return Response(status_code=204)

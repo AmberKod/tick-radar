@@ -8,6 +8,7 @@ import base64
 import hashlib
 import hmac
 import json
+import time
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -20,9 +21,13 @@ from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from cross_market.apps.worker.exchange_account_collector import collect_account_once
+from cross_market.apps.worker.exchange_account_collector import (
+    collect_account_once,
+    collect_all_accounts_once,
+)
 from cross_market.apps.worker.task_registry import registered_tasks
 from cross_market.modules.exchange_account.application.schemas import (
+    ExchangeAccountError,
     ExchangePositionsResponse,
 )
 from cross_market.modules.exchange_account.application.service import (
@@ -30,10 +35,18 @@ from cross_market.modules.exchange_account.application.service import (
 )
 from cross_market.modules.exchange_account.domain.positions import (
     AccountRecordError,
+    parse_binance_account,
+    parse_binance_positions,
+    parse_binance_spot_balances,
     parse_bitget_accounts,
     parse_bitget_positions,
     parse_bitget_uta_accounts,
     parse_bitget_uta_positions,
+)
+from cross_market.modules.exchange_account.infrastructure.binance_private import (
+    BinancePrivateSource,
+    binance_signature,
+    build_binance_request,
 )
 from cross_market.modules.exchange_account.infrastructure.bitget_private import (
     BitgetPrivateSource,
@@ -44,8 +57,11 @@ from cross_market.modules.exchange_account.infrastructure.bitget_private import 
 from cross_market.modules.exchange_account.interfaces.router import router
 from cross_market.modules.system.application import exchange_account_settings
 from cross_market.modules.system.application.exchange_account_settings import (
+    BinanceAccountSettingsInput,
     BitgetAccountSettingsInput,
+    load_binance_credentials,
     load_bitget_credentials,
+    save_binance_account_settings,
     save_bitget_account_settings,
 )
 from cross_market.modules.system.infrastructure.models import SystemSetting
@@ -484,7 +500,7 @@ async def test_settings_roundtrip_encrypts_credentials(factory, tmp_path):
         assert saved.passphrase_configured
     async with factory() as session:
         row = await session.scalar(
-            select(SystemSetting).where(SystemSetting.key == exchange_account_settings.KEY)
+            select(SystemSetting).where(SystemSetting.key == exchange_account_settings.BITGET_KEY)
         )
         stored_text = json.dumps(row.value)
         for secret in (API_KEY, API_SECRET, PASSPHRASE):
@@ -677,10 +693,6 @@ async def test_collect_account_once_maps_states():
         0,
         "BITGET_ACCOUNT_UPDATED",
     )
-    from cross_market.modules.exchange_account.application.schemas import (
-        ExchangeAccountError,
-    )
-
     missing = ExchangePositionsResponse(
         configured=False,
         quality_status="UNAVAILABLE",
@@ -744,10 +756,589 @@ async def test_task_status_reports_account_collector_idle_and_disabled():
     }
     account = statuses["exchange_account_collector"]
     assert account.status == "idle"
-    assert "尚未在系统设置页配置 Bitget 只读 API 凭据" in account.detail
+    assert "尚未在系统设置页配置 Bitget 或币安只读 API 凭据" in account.detail
 
     disabled = {
         item.name: item
         for item in await task_statuses(redis, Settings(exchange_account_enabled=False))
     }
     assert disabled["exchange_account_collector"].status == "disabled"
+
+
+# ---------- 币安：签名、解析、私有客户端、凭据、服务与路由 ----------
+
+BINANCE_KEY = "bn-qa-api-key-0001"
+BINANCE_SECRET = "bn-qa-secret-abcdef123456"
+
+BINANCE_POSITIONS_RAW = [
+    {
+        "symbol": "BTCUSDT",
+        "positionSide": "BOTH",
+        "positionAmt": "0.500",
+        "entryPrice": "42000.10",
+        "breakEvenPrice": "42001.50",
+        "markPrice": "42100.00",
+        "unRealizedProfit": "49.95",
+        "liquidationPrice": "0",
+        "leverage": "10",
+        "maxNotional": "1000000",
+        "marginType": "cross",
+        "isolatedMargin": "0.00000000",
+        "notional": "21050.00",
+        "marginAsset": "USDT",
+        "isolatedWallet": "0.00000000",
+        "updateTime": 1700000000123,
+    },
+    {
+        "symbol": "ETHUSDT",
+        "positionSide": "BOTH",
+        "positionAmt": "-2.000",
+        "entryPrice": "2300.00",
+        "markPrice": "2290.00",
+        "unRealizedProfit": "20.00",
+        "liquidationPrice": "0",
+        "leverage": "5",
+        "marginType": "cross",
+        "isolatedMargin": "0.00000000",
+        "notional": "4580.00",
+        "marginAsset": "USDT",
+        "isolatedWallet": "0.00000000",
+        "updateTime": 1700000000456,
+    },
+    {
+        "symbol": "SOLUSDT",
+        "positionSide": "BOTH",
+        "positionAmt": "3.000",
+        "entryPrice": "100.00",
+        "markPrice": "101.00",
+        "unRealizedProfit": "3.00",
+        "liquidationPrice": "80.00",
+        "leverage": "3",
+        "marginType": "isolated",
+        "isolatedMargin": "101.50",
+        "notional": "303.00",
+        "marginAsset": "USDT",
+        "isolatedWallet": "101.50",
+        "updateTime": 1700000000789,
+    },
+    {
+        "symbol": "XRPUSDT",
+        "positionSide": "BOTH",
+        "positionAmt": "0",
+        "entryPrice": "0.0",
+        "markPrice": "0.5",
+        "unRealizedProfit": "0",
+        "liquidationPrice": "0",
+        "leverage": "20",
+        "marginType": "cross",
+        "isolatedMargin": "0",
+        "notional": "0",
+        "marginAsset": "USDT",
+        "isolatedWallet": "0",
+        "updateTime": 0,
+    },
+]
+BINANCE_ACCOUNT_RAW = {
+    "feeTier": 0,
+    "canTrade": True,
+    "updateTime": 0,
+    "totalInitialMargin": "2115.30",
+    "totalMaintMargin": "215.10",
+    "totalWalletBalance": "12500.55",
+    "totalUnrealizedProfit": "72.95",
+    "totalMarginBalance": "12573.50",
+    "totalPositionInitialMargin": "2115.30",
+    "availableBalance": "10458.00",
+    "maxWithdrawAmount": "10458.00",
+    "assets": [],
+    "positions": [],
+}
+BINANCE_SPOT_RAW = {
+    "accountType": "SPOT",
+    "canTrade": True,
+    "balances": [
+        {"asset": "BTC", "free": "0.10000000", "locked": "0.00000000"},
+        {"asset": "USDT", "free": "50.50000000", "locked": "10.00000000"},
+        {"asset": "ETH", "free": "0.00000000", "locked": "0.00000000"},
+    ],
+}
+
+
+def _query_pairs(request: httpx.Request) -> dict[str, str]:
+    return dict(pair.split("=", 1) for pair in request.url.query.decode().split("&"))
+
+
+def build_binance_service(client, factory, key_file, redis=None):
+    if redis is None:
+        redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    return ExchangeAccountService(client, redis, Settings(), factory, key_file, venue="BINANCE")
+
+
+def make_binance_transport(
+    seen: list[httpx.Request],
+    *,
+    positions=None,
+    account=None,
+    spot=None,
+    spot_status=200,
+    skew_first=False,
+    statuses=None,
+):
+    statuses = statuses or {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        path = request.url.path
+        override = statuses.get(path)
+        if override is not None:
+            return override
+        if path.endswith("/time"):
+            return httpx.Response(200, json={"serverTime": int(time.time() * 1000)})
+        if path == "/fapi/v3/positionRisk":
+            if skew_first and not any(
+                item.url.path == "/fapi/v3/positionRisk" for item in seen[:-1]
+            ):
+                return httpx.Response(
+                    400, json={"code": -1021, "msg": "Timestamp outside recvWindow"}
+                )
+            return httpx.Response(
+                200, json=BINANCE_POSITIONS_RAW if positions is None else positions
+            )
+        if path == "/fapi/v3/account":
+            return httpx.Response(200, json=BINANCE_ACCOUNT_RAW if account is None else account)
+        if path == "/api/v3/account":
+            if spot_status != 200:
+                return httpx.Response(spot_status, json={"code": -2015, "msg": "Invalid key"})
+            return httpx.Response(200, json=BINANCE_SPOT_RAW if spot is None else spot)
+        return httpx.Response(404)
+
+    return httpx.MockTransport(handler)
+
+
+async def save_binance(factory, key_file: str) -> None:
+    async with factory() as session, session.begin():
+        await save_binance_account_settings(
+            session,
+            key_file,
+            BinanceAccountSettingsInput(api_key=BINANCE_KEY, api_secret=BINANCE_SECRET),
+        )
+
+
+def test_binance_signature_covers_timestamp_and_recv_window():
+    path, headers = build_binance_request(
+        BINANCE_KEY, BINANCE_SECRET, "/fapi/v3/account", {}, 1700000000000
+    )
+    assert headers == {"X-MBX-APIKEY": BINANCE_KEY}
+    query, signature = path.split("&signature=")
+    assert query == "/fapi/v3/account?recvWindow=5000&timestamp=1700000000000"
+    assert signature == binance_signature(BINANCE_SECRET, query.split("?", 1)[1])
+    assert binance_signature(BINANCE_SECRET, "a=1") != binance_signature(BINANCE_SECRET, "a=2")
+    with_params, _ = build_binance_request(
+        BINANCE_KEY, BINANCE_SECRET, "/fapi/v3/account", {"b": "2", "a": "1"}, 1
+    )
+    assert with_params.startswith("/fapi/v3/account?a=1&b=2&recvWindow=5000&timestamp=1&signature=")
+
+
+def test_parse_binance_positions_supports_one_way_and_hedge_modes():
+    positions = parse_binance_positions(BINANCE_POSITIONS_RAW)
+    assert [item["symbol"] for item in positions] == ["BTCUSDT", "ETHUSDT", "SOLUSDT"]
+    long_one_way, short_one_way, hedge_long = positions
+    assert long_one_way["hold_side"] == "long" and long_one_way["pos_mode"] == "one_way_mode"
+    assert long_one_way["position_amt"] == "0.500" and long_one_way["total"] == "0.500"
+    assert long_one_way["liquidation_price"] is None
+    assert long_one_way["break_even_price"] == "42001.50"
+    assert long_one_way["notional"] == "21050.00"
+    assert short_one_way["hold_side"] == "short"
+    assert short_one_way["position_amt"] == "-2.000" and short_one_way["total"] == "2.000"
+    assert hedge_long["hold_side"] == "long" and hedge_long["pos_mode"] == "one_way_mode"
+    assert hedge_long["liquidation_price"] == "80.00"
+    assert hedge_long["margin_size"] == "101.50" and hedge_long["margin_mode"] == "isolated"
+
+    broken = json.loads(json.dumps(BINANCE_POSITIONS_RAW))
+    broken[0]["positionSide"] = "BUY"
+    with pytest.raises(AccountRecordError):
+        parse_binance_positions(broken)
+    broken = json.loads(json.dumps(BINANCE_POSITIONS_RAW))
+    broken[0]["entryPrice"] = "0"
+    with pytest.raises(AccountRecordError):
+        parse_binance_positions(broken)
+    with pytest.raises(AccountRecordError):
+        parse_binance_positions({"code": -2015, "msg": "Invalid API-key"})
+
+    hedge = json.loads(json.dumps(BINANCE_POSITIONS_RAW))
+    for item in hedge:
+        item["positionSide"] = "LONG" if item["positionAmt"] != "0" else "SHORT"
+    hedge[1]["positionSide"] = "SHORT"
+    parsed = parse_binance_positions(hedge)
+    assert [item["pos_mode"] for item in parsed] == ["hedge_mode"] * 3
+    assert [item["hold_side"] for item in parsed] == ["long", "short", "long"]
+
+
+def test_parse_binance_account_and_spot_balances():
+    account = parse_binance_account(BINANCE_ACCOUNT_RAW)
+    assert account["account_equity"] == "12573.50"
+    assert account["available"] == "10458.00"
+    assert account["unrealized_pl"] == "72.95"
+    assert account["usdt_equity"] == "12500.55"
+    assert account["max_transfer_out"] == "10458.00"
+    assert account["position_value"] == "2115.30"
+    assert account["mmr"] == "215.10"
+    assert account["margin_ratio"] is None
+
+    balances = parse_binance_spot_balances(BINANCE_SPOT_RAW)
+    assert balances == [
+        {"asset": "BTC", "free": "0.10000000", "locked": "0.00000000"},
+        {"asset": "USDT", "free": "50.50000000", "locked": "10.00000000"},
+    ]
+    with pytest.raises(AccountRecordError):
+        parse_binance_spot_balances({"balances": [{"asset": "BTC", "free": "NaN", "locked": "0"}]})
+    with pytest.raises(AccountRecordError):
+        parse_binance_account({"code": -2015, "msg": "Invalid API-key"})
+
+
+async def test_binance_private_source_syncs_clock_and_signs_every_request():
+    seen: list[httpx.Request] = []
+    async with httpx.AsyncClient(transport=make_binance_transport(seen)) as client:
+        source = BinancePrivateSource(client, api_key=BINANCE_KEY, api_secret=BINANCE_SECRET)
+        positions, account, spot, received_at, mode, spot_error = await source.fetch_snapshot()
+    assert mode == "ONE_WAY" and spot_error is None
+    assert len(positions) == 3 and spot[0]["asset"] == "BTC"
+    assert account["account_equity"] == "12573.50"
+    assert received_at.tzinfo is not None
+    assert [(request.url.host, request.url.path) for request in seen] == [
+        ("fapi.binance.com", "/fapi/v1/time"),
+        ("fapi.binance.com", "/fapi/v3/positionRisk"),
+        ("fapi.binance.com", "/fapi/v3/account"),
+        ("api.binance.com", "/api/v3/time"),
+        ("api.binance.com", "/api/v3/account"),
+    ]
+    # 合约两次签名请求共用一次时钟校准；现货域独立校准。
+    assert "X-MBX-APIKEY" not in seen[0].headers
+    for request in seen[1:]:
+        if request.url.path.endswith("/time"):
+            continue
+        assert request.method == "GET"
+        assert request.headers["X-MBX-APIKEY"] == BINANCE_KEY
+        query = request.url.query.decode()
+        signed, signature = query.rsplit("&signature=", 1)
+        assert signature == binance_signature(BINANCE_SECRET, signed)
+        assert "recvWindow=5000" in signed and "timestamp=" in signed
+    timestamps = [
+        int(_query_pairs(request)["timestamp"])
+        for request in seen[1:]
+        if not request.url.path.endswith("/time")
+    ]
+    # 合约域只校准一次时间；三次签名时间戳均为「本地时钟 + 校准偏移」，彼此相差在秒级以内。
+    local_now = time.time() * 1000
+    assert all(abs(stamp - local_now) < 60_000 for stamp in timestamps)
+    assert max(timestamps[:3]) - min(timestamps[:3]) < 5_000
+
+
+async def test_binance_private_source_resyncs_clock_after_skew_rejection():
+    seen: list[httpx.Request] = []
+    transport = make_binance_transport(seen, skew_first=True)
+    async with httpx.AsyncClient(transport=transport) as client:
+        source = BinancePrivateSource(client, api_key=BINANCE_KEY, api_secret=BINANCE_SECRET)
+        positions, _ = await source.fetch_positions()
+    assert len(positions) == 3
+    assert [request.url.path for request in seen] == [
+        "/fapi/v1/time",
+        "/fapi/v3/positionRisk",
+        "/fapi/v1/time",
+        "/fapi/v3/positionRisk",
+    ]
+
+
+async def test_binance_private_source_maps_failures_to_stable_codes():
+    async def run(**overrides):
+        seen: list[httpx.Request] = []
+        transport = make_binance_transport(seen, **overrides)
+        async with httpx.AsyncClient(transport=transport) as client:
+            source = BinancePrivateSource(client, api_key=BINANCE_KEY, api_secret=BINANCE_SECRET)
+            with pytest.raises(ExchangeAccountFailure) as error:
+                await source.fetch_positions()
+        return error.value.code
+
+    denied = httpx.Response(401, json={"code": -2015, "msg": "Invalid API-key, IP, or permissions"})
+    limited = httpx.Response(429, json={"code": -1003, "msg": "Too many requests"})
+    assert await run(statuses={"/fapi/v3/positionRisk": denied}) == "AUTH_FAILED"
+    assert await run(statuses={"/fapi/v3/positionRisk": limited}) == "PROVIDER_RATE_LIMIT"
+    assert (
+        await run(statuses={"/fapi/v3/positionRisk": httpx.Response(451)}) == "LOCATION_RESTRICTED"
+    )
+    assert (
+        await run(statuses={"/fapi/v3/positionRisk": httpx.Response(503, text="<html>")})
+        == "INVALID_PROVIDER_RECORD"
+    )
+    assert (
+        await run(statuses={"/fapi/v1/time": httpx.Response(200, json={"serverTime": "x"})})
+        == "INVALID_PROVIDER_RECORD"
+    )
+    seen: list[httpx.Request] = []
+    async with httpx.AsyncClient(
+        transport=make_binance_transport(
+            seen, statuses={"/fapi/v1/time": httpx.Response(200, json={"serverTime": 1})}
+        )
+    ) as client:
+        source = BinancePrivateSource(client, api_key=BINANCE_KEY, api_secret=BINANCE_SECRET)
+        with pytest.raises(ExchangeAccountFailure) as error:
+            await source.fetch_positions()
+    assert error.value.code == "CLOCK_UNRELIABLE"
+    assert len(seen) == 1
+
+
+async def test_binance_settings_roundtrip_and_venue_isolation(factory, tmp_path):
+    key_file = str(tmp_path / "settings.key")
+    await save_credentials(factory, key_file)
+    async with factory() as session, session.begin():
+        saved = await save_binance_account_settings(
+            session,
+            key_file,
+            BinanceAccountSettingsInput(api_key=BINANCE_KEY, api_secret=BINANCE_SECRET),
+        )
+        assert saved.venue == "BINANCE" and saved.configured is True
+        assert saved.api_key_configured and saved.api_secret_configured
+    async with factory() as session:
+        row = await session.scalar(
+            select(SystemSetting).where(SystemSetting.key == exchange_account_settings.BINANCE_KEY)
+        )
+        stored_text = json.dumps(row.value)
+        assert BINANCE_KEY not in stored_text and BINANCE_SECRET not in stored_text
+        assert set(row.value) == {"api_key_ciphertext", "api_secret_ciphertext"}
+        assert await load_binance_credentials(session, key_file) == {
+            "api_key": BINANCE_KEY,
+            "api_secret": BINANCE_SECRET,
+        }
+        # 币安密文不能拿 Bitget 的 AAD 解密，两所凭据互不可读。
+        with pytest.raises(AppError) as error:
+            exchange_account_settings.decrypt_secret(
+                key_file, row.value["api_key_ciphertext"], exchange_account_settings.BITGET_AAD
+            )
+        assert error.value.code == "SYSTEM_SETTINGS_DECRYPT_FAILED"
+        # Bitget 凭据不受影响。
+        assert (await load_bitget_credentials(session, key_file))["api_key"] == API_KEY
+    async with factory() as session, session.begin():
+        kept = await save_binance_account_settings(session, key_file, BinanceAccountSettingsInput())
+        assert kept.configured is True
+        with pytest.raises(AppError) as error:
+            await save_binance_account_settings(
+                session, key_file, BinanceAccountSettingsInput(api_key=SecretStr("bad key"))
+            )
+        assert error.value.code == "BINANCE_ACCOUNT_CONFIG_INVALID"
+    async with factory() as session:
+        assert (await load_binance_credentials(session, key_file))["api_secret"] == BINANCE_SECRET
+
+
+async def test_binance_settings_api_never_returns_secrets(factory, tmp_path):
+    key_file = str(tmp_path / "settings.key")
+    app = FastAPI()
+    app.state.settings = SimpleNamespace(
+        api_token=SecretStr("test-token"), system_settings_key_file=key_file
+    )
+    app.state.session_factory = factory
+    app.state.engine = factory.kw["bind"]
+    register_exception_handlers(app)
+    app.include_router(settings_router)
+    url = "/api/v1/system/settings/exchange/binance"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.get(url)).status_code == 401
+        initial = await client.get(url, headers=TOKEN)
+        assert initial.status_code == 200 and initial.json()["configured"] is False
+        partial = await client.put(url, json={"api_key": BINANCE_KEY}, headers=TOKEN)
+        assert partial.status_code == 422
+        assert partial.json()["code"] == "BINANCE_ACCOUNT_CONFIG_INVALID"
+        saved = await client.put(
+            url,
+            json={"api_key": BINANCE_KEY, "api_secret": BINANCE_SECRET},
+            headers=TOKEN,
+        )
+        assert saved.status_code == 200 and saved.json()["configured"] is True
+        assert BINANCE_KEY not in saved.text and BINANCE_SECRET not in saved.text
+        read = await client.get(url, headers=TOKEN)
+        assert read.json()["api_secret_configured"] is True
+        assert "passphrase_configured" not in read.json()
+        # 币安凭据不影响 Bitget 配置。
+        bitget = await client.get("/api/v1/system/settings/exchange/bitget", headers=TOKEN)
+        assert bitget.json()["configured"] is False
+        assert (await client.delete(url, headers=TOKEN)).status_code == 204
+        assert (await client.get(url, headers=TOKEN)).json()["configured"] is False
+
+
+async def test_binance_service_returns_snapshot_with_spot_balances(factory, tmp_path):
+    key_file = str(tmp_path / "settings.key")
+    await save_binance(factory, key_file)
+    seen: list[httpx.Request] = []
+    redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    async with httpx.AsyncClient(transport=make_binance_transport(seen)) as client:
+        service = ExchangeAccountService(
+            client, redis, Settings(), factory, key_file, venue="BINANCE"
+        )
+        first = await service.get_positions(refresh=True)
+    assert first.venue == "BINANCE" and first.product_type == "USDM-PERPETUAL"
+    assert first.source == "binance_usdm_private" and first.account_mode == "ONE_WAY"
+    assert first.error is None and first.quality_status == "UNKNOWN"
+    assert [item.symbol for item in first.positions] == ["BTCUSDT", "ETHUSDT", "SOLUSDT"]
+    assert first.positions[1].hold_side == "short" and first.positions[1].total == "2.000"
+    assert first.account is not None and first.account.account_equity == "12573.50"
+    assert [item.asset for item in first.spot_balances] == ["BTC", "USDT"]
+    assert first.spot_balances[1].locked == "10.00000000"
+    assert len(seen) == 5 and BINANCE_KEY not in first.model_dump_json()
+    assert await redis.exists("exchange_account:binance:v1")
+    assert not await redis.exists("exchange_account:bitget:v1")
+    # 新鲜缓存命中不再请求；强制刷新再发 5 个请求。
+    async with httpx.AsyncClient(transport=make_binance_transport(seen)) as client:
+        service = ExchangeAccountService(
+            client, redis, Settings(), factory, key_file, venue="BINANCE"
+        )
+        assert (await service.get_positions()).received_at == first.received_at
+        assert len(seen) == 5
+        await service.get_positions(refresh=True)
+        assert len(seen) == 10
+
+
+async def test_binance_service_keeps_futures_snapshot_when_spot_fails(factory, tmp_path):
+    key_file = str(tmp_path / "settings.key")
+    await save_binance(factory, key_file)
+    seen: list[httpx.Request] = []
+    transport = make_binance_transport(seen, spot_status=429)
+    async with httpx.AsyncClient(transport=transport) as client:
+        service = build_binance_service(client, factory, key_file)
+        response = await service.get_positions(refresh=True)
+    assert response.error is None and len(response.positions) == 3
+    assert response.spot_balances == []
+    assert any("现货余额查询失败" in warning and "限流" in warning for warning in response.warnings)
+
+
+async def test_binance_service_degrades_and_reports_not_configured(factory, tmp_path):
+    key_file = str(tmp_path / "settings.key")
+    seen: list[httpx.Request] = []
+    redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    async with httpx.AsyncClient(transport=make_binance_transport(seen)) as client:
+        service = ExchangeAccountService(
+            client, redis, Settings(), factory, key_file, venue="BINANCE"
+        )
+        missing = await service.get_positions(refresh=True)
+        assert missing.configured is False
+        assert missing.error is not None and missing.error.code == "NOT_CONFIGURED"
+        assert "币安" in missing.error.message and seen == []
+        assert missing.product_type == "USDM-PERPETUAL" and missing.account_mode == "ONE_WAY"
+        await save_binance(factory, key_file)
+        await service.get_positions(refresh=True)
+    denied = httpx.Response(401, json={"code": -2015, "msg": "Invalid API-key"})
+    transport = make_binance_transport(seen, statuses={"/fapi/v3/positionRisk": denied})
+    async with httpx.AsyncClient(transport=transport) as client:
+        service = ExchangeAccountService(
+            client, redis, Settings(), factory, key_file, venue="BINANCE"
+        )
+        stale = await service.get_positions(refresh=True)
+    assert stale.quality_status == "STALE" and stale.error.code == "AUTH_FAILED"
+    assert len(stale.positions) == 3 and "币安" in stale.error.message
+    with pytest.raises(ValueError):
+        ExchangeAccountService(None, redis, Settings(), factory, key_file, venue="OKX")
+
+
+async def test_binance_router_requires_token_and_uses_binance_service(factory, tmp_path):
+    key_file = str(tmp_path / "settings.key")
+    await save_binance(factory, key_file)
+    seen: list[httpx.Request] = []
+    async with httpx.AsyncClient(transport=make_binance_transport(seen)) as client:
+        app = FastAPI()
+        app.state.settings = Settings(api_token=SecretStr("test-token"))
+        app.state.exchange_account_service = build_service(client, factory, key_file)
+        app.state.exchange_account_binance_service = build_binance_service(
+            client, factory, key_file
+        )
+        register_exception_handlers(app)
+        app.include_router(router)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as api:
+            assert (await api.get("/api/v1/exchange-accounts/binance/positions")).status_code == 401
+            read = await api.get("/api/v1/exchange-accounts/binance/positions", headers=TOKEN)
+            assert read.status_code == 200 and read.json()["venue"] == "BINANCE"
+            assert read.json()["account_mode"] == "ONE_WAY"
+            assert read.json()["spot_balances"][0]["asset"] == "BTC"
+            refreshed = await api.post(
+                "/api/v1/exchange-accounts/binance/positions/refresh", headers=TOKEN
+            )
+            assert refreshed.status_code == 200 and refreshed.json()["error"] is None
+            bitget = await api.get("/api/v1/exchange-accounts/bitget/positions", headers=TOKEN)
+            assert bitget.json()["venue"] == "BITGET" and bitget.json()["spot_balances"] == []
+
+
+async def test_worker_aggregates_both_venues():
+    class FakeService:
+        def __init__(self, response):
+            self.response = response
+
+        async def get_positions(self, refresh=False):
+            assert refresh is True
+            return self.response
+
+    now = datetime.now(UTC)
+    ok_bitget = ExchangePositionsResponse(configured=True, quality_status="UNKNOWN", checked_at=now)
+    ok_binance = ExchangePositionsResponse(
+        venue="BINANCE", configured=True, quality_status="UNKNOWN", checked_at=now
+    )
+    idle_binance = ExchangePositionsResponse(
+        venue="BINANCE",
+        configured=False,
+        error=ExchangeAccountError(code="NOT_CONFIGURED", message="未配置"),
+        checked_at=now,
+    )
+    failed_binance = ExchangePositionsResponse(
+        venue="BINANCE",
+        configured=True,
+        error=ExchangeAccountError(code="AUTH_FAILED", message="鉴权失败"),
+        checked_at=now,
+    )
+    assert await collect_account_once(FakeService(ok_binance)) == (
+        "success",
+        0,
+        0,
+        "BINANCE_ACCOUNT_UPDATED",
+    )
+    assert await collect_all_accounts_once(FakeService(ok_bitget), FakeService(ok_binance)) == (
+        "success",
+        0,
+        0,
+        "ACCOUNTS_UPDATED",
+    )
+    assert await collect_all_accounts_once(FakeService(ok_bitget), FakeService(idle_binance)) == (
+        "partial",
+        0,
+        0,
+        "BITGET_ACCOUNT_UPDATED",
+    )
+    both_idle = await collect_all_accounts_once(
+        FakeService(idle_binance), FakeService(idle_binance)
+    )
+    assert both_idle == (
+        "idle",
+        0,
+        0,
+        "NOT_CONFIGURED",
+    )
+    binance_failed = await collect_all_accounts_once(
+        FakeService(ok_bitget), FakeService(failed_binance)
+    )
+    assert binance_failed == (
+        "error",
+        0,
+        1,
+        "AUTH_FAILED",
+    )
+    assert await collect_all_accounts_once(FakeService(ok_bitget)) == (
+        "success",
+        0,
+        0,
+        "BITGET_ACCOUNT_UPDATED",
+    )
+    tasks = registered_tasks(
+        session_factory=object(),
+        settings=Settings(exchange_account_enabled=True),
+        exchange_account_service=object(),
+        exchange_account_binance_service=object(),
+    )
+    account_task = next(
+        task for task in tasks if getattr(task.func, "__name__", "") == "exchange_account_collector"
+    )
+    assert account_task.keywords["exchange_account_binance_service"] is not None

@@ -1,9 +1,11 @@
-"""Bitget 全量 USDT 永续合约趋势观察服务。
+"""Bitget / 币安全量 USDT 永续合约趋势观察服务。
 
 - 一次公开 ticker 请求获取全量合约最新价、24 小时涨跌、高低/成交额/资金费率/持仓量；
+  币安额外并行请求 premiumIndex 合并标记价、指数价与资金费率，目录来自 exchangeInfo；
 - 1 小时/7 天变化由 Redis 中的锚点（上一完整小时收盘、7 天前 UTC 日收盘）与最新价确定换算；
 - 锚点缺失时不补 0：后台 Worker 通过 1H K 线补齐锚点，补齐前对应字段为 None；
-- 失败语义：有旧快照保留并降 STALE，无旧快照返回空列表与稳定错误码。
+- 失败语义：有旧快照保留并降 STALE，无旧快照返回空列表与稳定错误码；
+- 两个场所各自使用独立 Redis 键（缓存、锚点、租约、币安目录），互不覆盖。
 """
 
 import asyncio
@@ -17,50 +19,80 @@ from cross_market.modules.exchange_trends.application.schemas import (
     ExchangeTrendContractDTO,
     ExchangeTrendsError,
     ExchangeTrendsResponse,
+    disclosure_for_venue,
+    warnings_for_venue,
 )
 from cross_market.modules.exchange_trends.domain.trends import (
     TrendRecordError,
     build_anchor_from_hourly_bars,
     build_contract_trend,
 )
+from cross_market.modules.exchange_trends.infrastructure.binance_public import (
+    BinancePublicTrendSource,
+)
 from cross_market.modules.exchange_trends.infrastructure.bitget_public import (
     BitgetPublicTrendSource,
     ExchangeTrendsFailure,
 )
 
+# 保留模块级常量作为 Bitget 默认键，测试与调用方按此核对。
 CACHE_KEY = "exchange_trends:bitget:v1"
 ANCHORS_KEY = "exchange_trends:bitget:anchors:v1"
 LOCK_KEY = "lock:exchange_trends:bitget"
 CACHE_TTL_SECONDS = 3600
+SYMBOLS_TTL_SECONDS = 21600
 LOCK_TTL_SECONDS = 45
 ANCHOR_FLUSH_BATCH = 20
 DISABLED_MESSAGE = "合约趋势观察域已停用，未请求公开接口"
-ERROR_MESSAGES = {
-    "OBSERVATION_DISABLED": DISABLED_MESSAGE,
-    "PROVIDER_TIMEOUT": "Bitget 公开行情接口请求超时",
-    "PROVIDER_UNAVAILABLE": "Bitget 公开行情接口不可达",
-    "PROVIDER_HTTP_ERROR": "Bitget 公开行情接口返回非成功状态",
-    "PROVIDER_RATE_LIMIT": "Bitget 公开行情接口触发限流",
-    "PROVIDER_BODY_TOO_LARGE": "Bitget 公开行情接口响应体过大",
-    "INVALID_PROVIDER_RECORD": "Bitget 公开行情接口原始记录无效",
-    "LOCATION_RESTRICTED": "该端点在当前出口被平台条款地域限制拒绝，未绕过、未补数",
-    "REFRESH_IN_PROGRESS": "另一刷新正在进行，返回已有合约趋势快照",
+SOURCE_NAMES = {
+    "BITGET": "bitget_usdt_futures_public",
+    "BINANCE": "binance_usdm_futures_public",
 }
+VENUE_LABELS = {"BITGET": "Bitget", "BINANCE": "币安"}
+
+
+def _error_messages(venue: str) -> dict[str, str]:
+    label = VENUE_LABELS[venue]
+    return {
+        "OBSERVATION_DISABLED": DISABLED_MESSAGE,
+        "PROVIDER_TIMEOUT": f"{label} 公开行情接口请求超时",
+        "PROVIDER_UNAVAILABLE": f"{label} 公开行情接口不可达",
+        "PROVIDER_HTTP_ERROR": f"{label} 公开行情接口返回非成功状态",
+        "PROVIDER_RATE_LIMIT": f"{label} 公开行情接口触发限流",
+        "PROVIDER_BODY_TOO_LARGE": f"{label} 公开行情接口响应体过大",
+        "INVALID_PROVIDER_RECORD": f"{label} 公开行情接口原始记录无效",
+        "LOCATION_RESTRICTED": "该端点在当前出口被平台条款地域限制拒绝，未绕过、未补数",
+        "REFRESH_IN_PROGRESS": "另一刷新正在进行，返回已有合约趋势快照",
+    }
 
 
 class ExchangeTrendsService:
-    def __init__(self, client, redis, settings):
-        self.source = BitgetPublicTrendSource(client)
+    def __init__(self, client, redis, settings, venue: str = "BITGET"):
+        if venue not in SOURCE_NAMES:
+            raise ValueError(f"unsupported trends venue: {venue}")
+        self.venue = venue
+        slug = venue.lower()
+        self.source_name = SOURCE_NAMES[venue]
+        self.source = (
+            BinancePublicTrendSource(client)
+            if venue == "BINANCE"
+            else BitgetPublicTrendSource(client)
+        )
         self.redis = redis
         self.enabled = getattr(settings, "exchange_trends_enabled", True)
         self.stale_seconds = getattr(settings, "exchange_trends_stale_seconds", 180)
         self.bootstrap_concurrency = max(
             1, getattr(settings, "exchange_trends_bootstrap_concurrency", 6)
         )
+        self.cache_key = f"exchange_trends:{slug}:v1"
+        self.anchors_key = f"exchange_trends:{slug}:anchors:v1"
+        self.lock_key = f"lock:exchange_trends:{slug}"
+        self.symbols_key = f"exchange_trends:{slug}:symbols:v1"
+        self.error_messages = _error_messages(venue)
 
     async def _read_cache(self) -> ExchangeTrendsResponse | None:
         try:
-            raw = await self.redis.get(CACHE_KEY)
+            raw = await self.redis.get(self.cache_key)
             if not raw:
                 return None
             return ExchangeTrendsResponse.model_validate_json(raw)
@@ -68,11 +100,36 @@ class ExchangeTrendsService:
             return None
 
     async def _write_cache(self, response: ExchangeTrendsResponse) -> None:
-        await self.redis.set(CACHE_KEY, response.model_dump_json(), ex=CACHE_TTL_SECONDS)
+        await self.redis.set(self.cache_key, response.model_dump_json(), ex=CACHE_TTL_SECONDS)
+
+    async def _read_symbols(self) -> dict[str, str] | None:
+        """读取币安合约目录缓存；缺失或损坏返回 None（由调用方重新拉取 exchangeInfo）。"""
+        try:
+            raw = await self.redis.get(self.symbols_key)
+            if not raw:
+                return None
+            value = json.loads(raw)
+        except Exception:  # noqa: BLE001 - 缓存不可用按未命中处理
+            return None
+        if not isinstance(value, dict) or not value:
+            return None
+        if not all(isinstance(k, str) and isinstance(v, str) for k, v in value.items()):
+            return None
+        return value
+
+    async def _write_symbols(self, symbols: dict[str, str]) -> None:
+        try:
+            await self.redis.set(
+                self.symbols_key,
+                json.dumps(symbols, ensure_ascii=False, sort_keys=True),
+                ex=SYMBOLS_TTL_SECONDS,
+            )
+        except Exception:  # noqa: BLE001 - 目录缓存写入失败不阻断本次只读响应
+            pass
 
     async def _read_anchors(self) -> dict[str, dict]:
         try:
-            raw = await self.redis.hgetall(ANCHORS_KEY)
+            raw = await self.redis.hgetall(self.anchors_key)
         except Exception:  # noqa: BLE001 - 锚点缓存不可用时按缺失处理，不伪造
             return {}
         anchors: dict[str, dict] = {}
@@ -90,7 +147,7 @@ class ExchangeTrendsService:
             return
         try:
             await self.redis.hset(
-                ANCHORS_KEY,
+                self.anchors_key,
                 mapping={
                     symbol: json.dumps(anchor, ensure_ascii=False, sort_keys=True)
                     for symbol, anchor in anchors.items()
@@ -102,15 +159,15 @@ class ExchangeTrendsService:
     async def _acquire_lease(self) -> str | None:
         owner = uuid4().hex
         try:
-            acquired = await self.redis.set(LOCK_KEY, owner, nx=True, ex=LOCK_TTL_SECONDS)
+            acquired = await self.redis.set(self.lock_key, owner, nx=True, ex=LOCK_TTL_SECONDS)
         except Exception:  # noqa: BLE001 - 缓存不可用时允许直连
             return owner
         return owner if acquired else None
 
     async def _release_lease(self, owner: str) -> None:
         try:
-            if await self.redis.get(LOCK_KEY) == owner:
-                await self.redis.delete(LOCK_KEY)
+            if await self.redis.get(self.lock_key) == owner:
+                await self.redis.delete(self.lock_key)
         except Exception:  # noqa: BLE001 - 释放失败由 TTL 兜底
             pass
 
@@ -138,6 +195,24 @@ class ExchangeTrendsService:
             },
         )
 
+    def _empty_response(
+        self,
+        now: datetime,
+        status: str,
+        error: ExchangeTrendsError,
+        warnings: list[str],
+    ) -> ExchangeTrendsResponse:
+        return ExchangeTrendsResponse(
+            venue=self.venue,
+            source=self.source_name,
+            disclosure=disclosure_for_venue(self.venue),
+            attempted_at=now,
+            quality_status=status,
+            error=error,
+            warnings=warnings,
+            checked_at=now,
+        )
+
     def _fallback(
         self,
         old: ExchangeTrendsResponse | None,
@@ -148,12 +223,8 @@ class ExchangeTrendsService:
         error = ExchangeTrendsError(code=code, message=message)
         if old is None or old.received_at is None or not old.contracts:
             status = "INVALID" if code == "INVALID_PROVIDER_RECORD" else "UNAVAILABLE"
-            return ExchangeTrendsResponse(
-                attempted_at=now,
-                quality_status=status,
-                error=error,
-                warnings=[WARNING, message, "不构成投资建议"],
-                checked_at=now,
+            return self._empty_response(
+                now, status, error, [WARNING, message, "不构成投资建议"]
             )
         age = max(0.0, (now - old.received_at).total_seconds())
         warnings = [w for w in old.warnings if w != STALE_WARNING]
@@ -181,11 +252,20 @@ class ExchangeTrendsService:
         age = (now - old.received_at).total_seconds()
         return 0 <= age <= self.stale_seconds
 
+    async def _fetch_tickers(self) -> tuple[list[dict], datetime]:
+        if self.venue != "BINANCE":
+            return await self.source.fetch_tickers()
+        symbols = await self._read_symbols()
+        if symbols is None:
+            symbols, _ = await self.source.fetch_symbols()
+            await self._write_symbols(symbols)
+        return await self.source.fetch_tickers(symbols)
+
     async def get_trends(self, refresh: bool = False) -> ExchangeTrendsResponse:
         now = datetime.now(UTC)
         if not self.enabled:
             return self._fallback(
-                None, now, "OBSERVATION_DISABLED", ERROR_MESSAGES["OBSERVATION_DISABLED"]
+                None, now, "OBSERVATION_DISABLED", self.error_messages["OBSERVATION_DISABLED"]
             )
         old = await self._read_cache()
         if old is not None and not refresh and self._is_fresh(old, now):
@@ -196,17 +276,19 @@ class ExchangeTrendsService:
             if old is not None and self._is_fresh(old, now):
                 return self._from_cache(old, now)
             return self._fallback(
-                old, now, "REFRESH_IN_PROGRESS", ERROR_MESSAGES["REFRESH_IN_PROGRESS"]
+                old, now, "REFRESH_IN_PROGRESS", self.error_messages["REFRESH_IN_PROGRESS"]
             )
         try:
             try:
-                tickers, received_at = await self.source.fetch_tickers()
+                tickers, received_at = await self._fetch_tickers()
             except ExchangeTrendsFailure as exc:
                 return self._fallback(
                     old,
                     now,
                     exc.code,
-                    ERROR_MESSAGES.get(exc.code, "Bitget 公开行情请求失败"),
+                    self.error_messages.get(
+                        exc.code, f"{VENUE_LABELS[self.venue]} 公开行情请求失败"
+                    ),
                 )
             anchors = await self._read_anchors()
             contracts: list[ExchangeTrendContractDTO] = []
@@ -218,13 +300,16 @@ class ExchangeTrendsService:
                     )
                 except TrendRecordError as exc:
                     return self._fallback(
-                        old, now, exc.code, ERROR_MESSAGES["INVALID_PROVIDER_RECORD"]
+                        old, now, exc.code, self.error_messages["INVALID_PROVIDER_RECORD"]
                     )
                 contracts.append(ExchangeTrendContractDTO(**dto))
                 updated_anchors[ticker["symbol"]] = anchor
             contracts.sort(key=lambda item: item.symbol)
             await self._write_anchors(updated_anchors)
             response = ExchangeTrendsResponse(
+                venue=self.venue,
+                source=self.source_name,
+                disclosure=disclosure_for_venue(self.venue),
                 contracts=contracts,
                 anchors_1h_ready=sum(1 for item in contracts if item.change_1h_pct is not None),
                 anchors_7d_ready=sum(1 for item in contracts if item.change_7d_pct is not None),
@@ -232,6 +317,7 @@ class ExchangeTrendsService:
                 attempted_at=now,
                 cache_age_seconds=0.0,
                 quality_status="UNKNOWN",
+                warnings=warnings_for_venue(self.venue),
                 checked_at=now,
             )
             try:

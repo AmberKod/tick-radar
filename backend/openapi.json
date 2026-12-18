@@ -1025,6 +1025,233 @@
         ]
       }
     },
+    "/api/v1/system/settings/exchange/binance": {
+      "get": {
+        "tags": [
+          "system settings"
+        ],
+        "summary": "Read Binance Account",
+        "operationId": "read_binance_account_api_v1_system_settings_exchange_binance_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinanceAccountSettingsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "system settings"
+        ],
+        "summary": "Write Binance Account",
+        "operationId": "write_binance_account_api_v1_system_settings_exchange_binance_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BinanceAccountSettingsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinanceAccountSettingsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "system settings"
+        ],
+        "summary": "Delete Binance Account",
+        "operationId": "delete_binance_account_api_v1_system_settings_exchange_binance_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/auth/config": {
       "get": {
         "tags": [
@@ -4161,13 +4388,167 @@
         ]
       }
     },
+    "/api/v1/exchange-accounts/binance/positions": {
+      "get": {
+        "tags": [
+          "exchange-accounts"
+        ],
+        "summary": "Binance Positions",
+        "description": "读取最近一次币安 USDⓈ-M 持仓、账户摘要与现货余额快照。",
+        "operationId": "binance_positions_api_v1_exchange_accounts_binance_positions_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangePositionsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/exchange-accounts/binance/positions/refresh": {
+      "post": {
+        "tags": [
+          "exchange-accounts"
+        ],
+        "summary": "Refresh Binance Positions",
+        "description": "显式强制刷新币安持仓、账户摘要与现货余额；失败时保留旧快照并降级 STALE。",
+        "operationId": "refresh_binance_positions_api_v1_exchange_accounts_binance_positions_refresh_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangePositionsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/exchange-trends/bitget/contracts": {
       "get": {
         "tags": [
           "exchange-trends"
         ],
         "summary": "Bitget Contract Trends",
-        "description": "读取最近一次全量合约趋势快照；缓存过期时按需刷新一次全量 ticker。",
+        "description": "读取最近一次 Bitget 全量合约趋势快照；缓存过期时按需刷新一次全量 ticker。",
         "operationId": "bitget_contract_trends_api_v1_exchange_trends_bitget_contracts_get",
         "responses": {
           "200": {
@@ -4244,7 +4625,7 @@
           "exchange-trends"
         ],
         "summary": "Refresh Bitget Contract Trends",
-        "description": "显式强制刷新全量合约趋势；失败时保留旧快照并降级 STALE。",
+        "description": "显式强制刷新 Bitget 全量合约趋势；失败时保留旧快照并降级 STALE。",
         "operationId": "refresh_bitget_contract_trends_api_v1_exchange_trends_bitget_contracts_refresh_post",
         "responses": {
           "200": {
@@ -4321,7 +4702,7 @@
           "exchange-trends"
         ],
         "summary": "List Bitget Candidates",
-        "description": "读取已保存的候选合约名单。",
+        "description": "读取已保存的 Bitget 候选合约名单。",
         "operationId": "list_bitget_candidates_api_v1_exchange_trends_bitget_candidates_get",
         "responses": {
           "200": {
@@ -4396,7 +4777,7 @@
           "exchange-trends"
         ],
         "summary": "Add Bitget Candidate",
-        "description": "把全量快照中的合约加入候选池；已存在时幂等返回 200。",
+        "description": "把 Bitget 全量快照中的合约加入候选池；已存在时幂等返回 200。",
         "operationId": "add_bitget_candidate_api_v1_exchange_trends_bitget_candidates_post",
         "requestBody": {
           "content": {
@@ -4483,8 +4864,405 @@
           "exchange-trends"
         ],
         "summary": "Remove Bitget Candidate",
-        "description": "从候选池移除合约。",
+        "description": "从 Bitget 候选池移除合约。",
         "operationId": "remove_bitget_candidate_api_v1_exchange_trends_bitget_candidates__symbol__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "symbol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Symbol"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/exchange-trends/binance/contracts": {
+      "get": {
+        "tags": [
+          "exchange-trends"
+        ],
+        "summary": "Binance Contract Trends",
+        "description": "读取最近一次币安全量合约趋势快照；缓存过期时按需刷新一次全量 ticker。",
+        "operationId": "binance_contract_trends_api_v1_exchange_trends_binance_contracts_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeTrendsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/exchange-trends/binance/contracts/refresh": {
+      "post": {
+        "tags": [
+          "exchange-trends"
+        ],
+        "summary": "Refresh Binance Contract Trends",
+        "description": "显式强制刷新币安全量合约趋势；失败时保留旧快照并降级 STALE。",
+        "operationId": "refresh_binance_contract_trends_api_v1_exchange_trends_binance_contracts_refresh_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeTrendsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/exchange-trends/binance/candidates": {
+      "get": {
+        "tags": [
+          "exchange-trends"
+        ],
+        "summary": "List Binance Candidates",
+        "description": "读取已保存的币安候选合约名单。",
+        "operationId": "list_binance_candidates_api_v1_exchange_trends_binance_candidates_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeTrendCandidatesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "exchange-trends"
+        ],
+        "summary": "Add Binance Candidate",
+        "description": "把币安全量快照中的合约加入候选池；已存在时幂等返回 200。",
+        "operationId": "add_binance_candidate_api_v1_exchange_trends_binance_candidates_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExchangeTrendCandidateCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeTrendCandidateDTO"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/exchange-trends/binance/candidates/{symbol}": {
+      "delete": {
+        "tags": [
+          "exchange-trends"
+        ],
+        "summary": "Remove Binance Candidate",
+        "description": "从币安候选池移除合约。",
+        "operationId": "remove_binance_candidate_api_v1_exchange_trends_binance_candidates__symbol__delete",
         "security": [
           {
             "HTTPBearer": []
@@ -15303,6 +16081,60 @@
         ],
         "title": "BacktestTradeDTO"
       },
+      "BinanceAccountSettingsInput": {
+        "properties": {
+          "api_key": {
+            "type": "string",
+            "format": "password",
+            "title": "Api Key",
+            "default": "",
+            "writeOnly": true
+          },
+          "api_secret": {
+            "type": "string",
+            "format": "password",
+            "title": "Api Secret",
+            "default": "",
+            "writeOnly": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "BinanceAccountSettingsInput",
+        "description": "两项凭据必须同时可用；留空表示沿用已保存值。"
+      },
+      "BinanceAccountSettingsResponse": {
+        "properties": {
+          "venue": {
+            "type": "string",
+            "const": "BINANCE",
+            "title": "Venue",
+            "default": "BINANCE"
+          },
+          "configured": {
+            "type": "boolean",
+            "title": "Configured",
+            "default": false
+          },
+          "api_key_configured": {
+            "type": "boolean",
+            "title": "Api Key Configured",
+            "default": false
+          },
+          "api_secret_configured": {
+            "type": "boolean",
+            "title": "Api Secret Configured",
+            "default": false
+          },
+          "read_only_note": {
+            "type": "string",
+            "title": "Read Only Note",
+            "default": "仅用于只读查询 USDⓈ-M 永续持仓、合约账户摘要与现货余额；系统不会调用下单、撤单、划转或提币接口。"
+          }
+        },
+        "type": "object",
+        "title": "BinanceAccountSettingsResponse"
+      },
       "BitgetAccountSettingsInput": {
         "properties": {
           "api_key": {
@@ -17459,6 +18291,17 @@
             "type": "string",
             "title": "Total"
           },
+          "position_amt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position Amt"
+          },
           "available": {
             "anyOf": [
               {
@@ -17618,6 +18461,17 @@
             ],
             "title": "Position Status"
           },
+          "notional": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notional"
+          },
           "c_time_raw": {
             "anyOf": [
               {
@@ -17670,13 +18524,19 @@
         "properties": {
           "venue": {
             "type": "string",
-            "const": "BITGET",
+            "enum": [
+              "BITGET",
+              "BINANCE"
+            ],
             "title": "Venue",
             "default": "BITGET"
           },
           "product_type": {
             "type": "string",
-            "const": "USDT-FUTURES",
+            "enum": [
+              "USDT-FUTURES",
+              "USDM-PERPETUAL"
+            ],
             "title": "Product Type",
             "default": "USDT-FUTURES"
           },
@@ -17684,14 +18544,19 @@
             "type": "string",
             "enum": [
               "CLASSIC",
-              "UTA"
+              "UTA",
+              "ONE_WAY",
+              "HEDGE"
             ],
             "title": "Account Mode",
             "default": "CLASSIC"
           },
           "source": {
             "type": "string",
-            "const": "bitget_usdt_futures_private",
+            "enum": [
+              "bitget_usdt_futures_private",
+              "binance_usdm_private"
+            ],
             "title": "Source",
             "default": "bitget_usdt_futures_private"
           },
@@ -17716,6 +18581,13 @@
             },
             "type": "array",
             "title": "Positions"
+          },
+          "spot_balances": {
+            "items": {
+              "$ref": "#/components/schemas/ExchangeSpotBalanceDTO"
+            },
+            "type": "array",
+            "title": "Spot Balances"
           },
           "received_at": {
             "anyOf": [
@@ -18131,6 +19003,29 @@
         ],
         "title": "ExchangeQuotesResponse"
       },
+      "ExchangeSpotBalanceDTO": {
+        "properties": {
+          "asset": {
+            "type": "string",
+            "title": "Asset"
+          },
+          "free": {
+            "type": "string",
+            "title": "Free"
+          },
+          "locked": {
+            "type": "string",
+            "title": "Locked"
+          }
+        },
+        "type": "object",
+        "required": [
+          "asset",
+          "free",
+          "locked"
+        ],
+        "title": "ExchangeSpotBalanceDTO"
+      },
       "ExchangeTrendCandidateCreate": {
         "properties": {
           "symbol": {
@@ -18170,7 +19065,10 @@
         "properties": {
           "venue": {
             "type": "string",
-            "const": "BITGET",
+            "enum": [
+              "BITGET",
+              "BINANCE"
+            ],
             "title": "Venue",
             "default": "BITGET"
           },
@@ -18360,6 +19258,17 @@
               }
             ],
             "title": "Symbol Status"
+          },
+          "contract_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contract Type"
           }
         },
         "type": "object",
@@ -18392,7 +19301,10 @@
         "properties": {
           "venue": {
             "type": "string",
-            "const": "BITGET",
+            "enum": [
+              "BITGET",
+              "BINANCE"
+            ],
             "title": "Venue",
             "default": "BITGET"
           },
@@ -18404,7 +19316,10 @@
           },
           "source": {
             "type": "string",
-            "const": "bitget_usdt_futures_public",
+            "enum": [
+              "bitget_usdt_futures_public",
+              "binance_usdm_futures_public"
+            ],
             "title": "Source",
             "default": "bitget_usdt_futures_public"
           },

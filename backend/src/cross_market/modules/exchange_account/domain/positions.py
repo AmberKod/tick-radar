@@ -1,8 +1,11 @@
-"""Bitget 私有只读持仓/账户响应的纯领域解析。
+"""Bitget / 币安私有只读持仓/账户响应的纯领域解析。
 
-只依据 Bitget v2 合约接口文档与 ccxt 一手字段注释（2026-12 核对）：
+Bitget 依据 v2/v3 合约接口文档与 ccxt 一手字段注释（2026-12 核对）：
 - `GET /api/v2/mix/position/all-position`：`{"code":"00000","msg":"success","data":[...]}`
 - `GET /api/v2/mix/account/accounts`：同 envelope，`data` 为各保证金币种账户列表
+
+币安依据官方 USDⓈ-M 与现货 REST 文档（2026-12 核对），成功响应不带信封：
+- `GET /fapi/v3/positionRisk`、`GET /fapi/v3/account`、`GET /api/v3/account`
 
 约束：只读、不推断未声明字段语义、不补零、不换算盈亏/保证金口径、不计算衍生指标；
 数值一律保留平台原文，缺失字段为 None，非法记录整份拒绝。
@@ -258,3 +261,133 @@ def parse_bitget_uta_accounts(payload: object) -> dict:
         "mmr": _optional_decimal(data.get("mmr"), non_negative=True),
         "effective_equity": _optional_decimal(data.get("effEquity"), non_negative=True),
     }
+
+
+# ---------- 币安 ----------
+
+
+def _binance_payload(payload: object) -> object:
+    """币安成功响应不带信封；失败时为 {"code": -xxxx, "msg": "..."}，由适配层先行拦截。"""
+    if isinstance(payload, dict) and "code" in payload and "msg" in payload:
+        raise AccountRecordError("INVALID_PROVIDER_RECORD")
+    return payload
+
+
+def parse_binance_positions(payload: object) -> list[dict]:
+    """解析 `fapi/v3/positionRisk`。
+
+    `positionAmt` 为带符号数量：单向模式（BOTH）正数做多、负数做空；双向模式由
+    `positionSide` 明确方向。`positionAmt == 0` 表示当前无仓位，不作为持仓展示；
+    `total` 取 `positionAmt` 绝对值，其余数值保留平台原文。
+    """
+    data = _binance_payload(payload)
+    if not isinstance(data, list):
+        raise AccountRecordError("INVALID_PROVIDER_RECORD")
+    positions: list[dict] = []
+    for record in data:
+        if not isinstance(record, dict):
+            raise AccountRecordError("INVALID_PROVIDER_RECORD")
+        raw_amount = _finite_decimal(record.get("positionAmt"))
+        if Decimal(raw_amount) == 0:
+            continue
+        symbol = record.get("symbol")
+        if not isinstance(symbol, str) or SYMBOL_PATTERN.fullmatch(symbol) is None:
+            raise AccountRecordError("INVALID_PROVIDER_RECORD")
+        side = record.get("positionSide")
+        if side == "BOTH":
+            hold_side = "long" if Decimal(raw_amount) > 0 else "short"
+            pos_mode = "one_way_mode"
+        elif side in {"LONG", "SHORT"}:
+            hold_side = side.lower()
+            pos_mode = "hedge_mode"
+        else:
+            raise AccountRecordError("INVALID_PROVIDER_RECORD")
+        margin_asset = record.get("marginAsset")
+        if not isinstance(margin_asset, str) or not margin_asset:
+            raise AccountRecordError("INVALID_PROVIDER_RECORD")
+        liquidation_price = _optional_decimal(record.get("liquidationPrice"))
+        positions.append(
+            {
+                "symbol": symbol,
+                "hold_side": hold_side,
+                "margin_coin": margin_asset,
+                "total": raw_amount[1:] if raw_amount.startswith("-") else raw_amount,
+                "position_amt": raw_amount,
+                "available": None,
+                "locked": None,
+                "open_price_avg": _finite_decimal(record.get("entryPrice"), positive=True),
+                "mark_price": _finite_decimal(record.get("markPrice"), positive=True),
+                "unrealized_pl": _finite_decimal(record.get("unRealizedProfit")),
+                "leverage": _finite_decimal(record.get("leverage"), positive=True),
+                "margin_size": _optional_decimal(
+                    record.get("isolatedMargin"), non_negative=True
+                ),
+                "position_balance": _optional_decimal(
+                    record.get("isolatedWallet"), non_negative=True
+                ),
+                "achieved_profits": None,
+                # 币安在逐仓或双向持仓下才给出强平价，其余为 0；0 不代表可成交的强平价。
+                "liquidation_price": (
+                    None if Decimal(liquidation_price) == 0 else liquidation_price
+                ),
+                "margin_mode": _optional_text(record.get("marginType")),
+                "pos_mode": pos_mode,
+                "margin_ratio": None,
+                "notional": _optional_decimal(record.get("notional")),
+                "mmr": None,
+                "break_even_price": _optional_decimal(record.get("breakEvenPrice")),
+                "position_status": None,
+                "c_time_raw": None,
+                "open_time_utc": None,
+                "u_time_raw": _optional_timestamp(record.get("updateTime")),
+            }
+        )
+    return positions
+
+def parse_binance_account(payload: object) -> dict:
+    """解析 `fapi/v3/account` 的 USDⓈ-M 钱包汇总；多资产保证金模式未单独识别。"""
+    data = _binance_payload(payload)
+    if not isinstance(data, dict):
+        raise AccountRecordError("INVALID_PROVIDER_RECORD")
+    return {
+        "margin_coin": "USDT",
+        "account_equity": _finite_decimal(
+            data.get("totalMarginBalance"), non_negative=True
+        ),
+        "available": _finite_decimal(data.get("availableBalance"), non_negative=True),
+        "unrealized_pl": _optional_decimal(data.get("totalUnrealizedProfit")),
+        "crossed_risk_rate": None,
+        "usdt_equity": _optional_decimal(
+            data.get("totalWalletBalance"), non_negative=True
+        ),
+        "max_transfer_out": _optional_decimal(
+            data.get("maxWithdrawAmount"), non_negative=True
+        ),
+        "margin_ratio": None,
+        "position_value": _optional_decimal(data.get("totalPositionInitialMargin")),
+        "mmr": _optional_decimal(data.get("totalMaintMargin"), non_negative=True),
+        "effective_equity": None,
+    }
+
+
+def parse_binance_spot_balances(payload: object) -> list[dict]:
+    """解析 `api/v3/account` 的现货余额；可用与冻结均为 0 的币种不展示。"""
+    data = _binance_payload(payload)
+    if not isinstance(data, dict):
+        raise AccountRecordError("INVALID_PROVIDER_RECORD")
+    balances = data.get("balances")
+    if not isinstance(balances, list):
+        raise AccountRecordError("INVALID_PROVIDER_RECORD")
+    result: list[dict] = []
+    for record in balances:
+        if not isinstance(record, dict):
+            raise AccountRecordError("INVALID_PROVIDER_RECORD")
+        asset = record.get("asset")
+        if not isinstance(asset, str) or SYMBOL_PATTERN.fullmatch(asset) is None:
+            raise AccountRecordError("INVALID_PROVIDER_RECORD")
+        free = _finite_decimal(record.get("free"), non_negative=True)
+        locked = _finite_decimal(record.get("locked"), non_negative=True)
+        if Decimal(free) == 0 and Decimal(locked) == 0:
+            continue
+        result.append({"asset": asset, "free": free, "locked": locked})
+    return result
