@@ -140,6 +140,13 @@ def test_parse_tickers_keeps_raw_values_and_converts_change():
     assert ratio_to_pct(None) is None and ratio_to_pct("NaN") is None
 
 
+def test_parse_tickers_accepts_unicode_meme_symbols():
+    payload = json.loads(json.dumps(TICKERS_RAW))
+    payload["data"][0]["symbol"] = "龙虾USDT"
+    tickers = parse_bitget_futures_tickers(payload)
+    assert tickers[0]["symbol"] == "龙虾USDT"
+
+
 @pytest.mark.parametrize(
     "mutate",
     [

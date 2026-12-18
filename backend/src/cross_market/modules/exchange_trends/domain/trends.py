@@ -16,7 +16,7 @@ import re
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
-SYMBOL_PATTERN = re.compile(r"[A-Z0-9]{2,40}")
+SYMBOL_PATTERN = re.compile(r"[A-Z0-9\u4e00-\u9fff]{2,40}")
 HOUR_MS = 3_600_000
 DAILY_ANCHOR_DAYS = 7
 MAX_DAILY_CLOSES = 8

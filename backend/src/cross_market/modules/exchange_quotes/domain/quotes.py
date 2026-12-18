@@ -12,7 +12,7 @@
 import re
 from decimal import Decimal, InvalidOperation
 
-CX_SYMBOL = re.compile(r"CX:(BINANCE|BITGET):(PERP|SPOT):([A-Z0-9]{2,40})")
+CX_SYMBOL = re.compile(r"CX:(BINANCE|BITGET):(PERP|SPOT):([A-Z0-9\u4e00-\u9fff]{2,40})")
 
 # 端点级分流：现有三市场走 market_data，CX 走本模块；不共用 DTO 与缓存。
 VENUES = ("BINANCE", "BITGET")

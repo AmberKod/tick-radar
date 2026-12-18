@@ -15,7 +15,7 @@ import ExchangeRegistryPanel from '../components/ExchangeRegistryPanel.vue'
 import type { ExchangeQuoteDTO } from '../types'
 
 const DEFAULT_SYMBOLS = 'CX:BINANCE:PERP:NVDAUSDT,CX:BITGET:PERP:NVDAUSDT'
-const SYMBOL_PATTERN = /^CX:(BINANCE|BITGET):(PERP|SPOT):[A-Z0-9]{2,40}$/
+const SYMBOL_PATTERN = /^CX:(BINANCE|BITGET):(PERP|SPOT):[A-Z0-9\u4e00-\u9fff]{2,40}$/
 const examples = [
   { label: '币安 · 股票永续', value: 'CX:BINANCE:PERP:NVDAUSDT' },
   { label: 'Bitget · 股票永续', value: 'CX:BITGET:PERP:NVDAUSDT' },

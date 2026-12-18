@@ -23,7 +23,7 @@ ASSET_CLASS_BY_TYPE: dict[str, str] = {
 }
 
 # CX:<场所>:<产品>:<平台原始符号>；平台原始符号只做字符集校验，不推断标的归属。
-CX_SYMBOL = re.compile(r"CX:(BINANCE|BITGET):(PERP|SPOT):([A-Z0-9]{2,40})")
+CX_SYMBOL = re.compile(r"CX:(BINANCE|BITGET):(PERP|SPOT):([A-Z0-9\u4e00-\u9fff]{2,40})")
 UNDERLYING_SYMBOL = re.compile(r"(?:CN:[0-9]{6}|HK:[0-9]{5}|US:[A-Z][A-Z0-9]*(?:[.-][A-Z0-9]+)*)")
 
 

@@ -128,6 +128,7 @@ def build_app(service, token="test-token"):
 def test_cx_symbol_identity_rules():
     assert CX_SYMBOL.fullmatch(BINANCE_SYMBOL)
     assert parse_cx_symbol(BITGET_SYMBOL) == ("BITGET", "PERP", "TSLAUSDT")
+    assert parse_cx_symbol("CX:BITGET:PERP:龙虾USDT") == ("BITGET", "PERP", "龙虾USDT")
     assert parse_cx_symbol(SPOT_SYMBOL) == ("BINANCE", "SPOT", "NVDABUSDT")
     for bad in ("CN:600519", "US:TSLA", "CX:OKX:PERP:TSLAUSDT", "CX:BINANCE:FUT:TSLAUSDT", ""):
         with pytest.raises(ValueError):

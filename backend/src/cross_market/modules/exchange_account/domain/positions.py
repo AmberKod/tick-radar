@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 
 POSITION_SIDE = frozenset({"long", "short"})
-SYMBOL_PATTERN = re.compile(r"[A-Z0-9]{2,40}")
+SYMBOL_PATTERN = re.compile(r"[A-Z0-9\u4e00-\u9fff]{2,40}")
 
 
 class AccountRecordError(ValueError):
