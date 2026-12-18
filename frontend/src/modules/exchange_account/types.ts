@@ -13,7 +13,7 @@ export interface ExchangePositionDTO {
   open_price_avg: string
   mark_price: string
   unrealized_pl: string
-  /** 币安 v3 positionRisk 不返回杠杆，可能为 null。 */
+  /** 交易所未返回杠杆时为空（如币安部分记录缺失 leverage）。 */
   leverage: string | null
   margin_size: string | null
   position_balance: string | null

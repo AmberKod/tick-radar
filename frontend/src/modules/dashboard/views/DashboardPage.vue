@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { NButton, NIcon } from 'naive-ui'
+import { NAlert, NButton, NIcon } from 'naive-ui'
 import {
   RefreshCw,
   ArrowUpRight,
@@ -33,11 +33,28 @@ import {
   type DashboardQuoteItem,
 } from '../api'
 import QuickStarterModal from '../components/QuickStarterModal.vue'
+import { getPositions } from '../../exchange_account/api'
+import {
+  accountModeLabels,
+  qualityLabels,
+  venueLabels,
+  type ExchangePositionsResponse,
+  type ExchangeVenue,
+} from '../../exchange_account/types'
 
 const baseCurrency = ref<ConsolidatedCurrency>('CNY')
 const loading = ref(false)
 const refreshedAt = ref('')
 const starterOpen = ref(false)
+
+// 两所合约账户只读持仓快照（GET 命中缓存，不触发上游请求）；失败不阻塞总览其余卡片。
+const exchangePositions = ref<Record<ExchangeVenue, ExchangePositionsResponse | null>>({
+  BITGET: null,
+  BINANCE: null,
+})
+const positionsVenueFilter = ref<'ALL' | ExchangeVenue>('ALL')
+const positionsError = ref('')
+const POSITION_ROW_LIMIT = 8
 
 const valuation = ref<ConsolidatedValuationResponse | null>(null)
 const calendar = ref<DashboardCalendarItem[]>([])
@@ -122,6 +139,91 @@ function quoteRowFor(item: Item): DashboardQuoteItem | undefined {
   return quotes.value.find(q => q.symbol === item.security.symbol)
 }
 
+const VENUE_ORDER: ExchangeVenue[] = ['BITGET', 'BINANCE']
+
+const venueSummaries = computed(() =>
+  VENUE_ORDER.map(venue => {
+    const data = exchangePositions.value[venue]
+    const code = data?.error?.code ?? ''
+    const statusText = !data
+      ? '未读取'
+      : code === 'NOT_CONFIGURED'
+        ? '未配置凭据'
+        : data.error
+          ? data.positions.length
+            ? '已降级（保留旧快照）'
+            : '不可用'
+          : qualityLabels[data.quality_status]
+    return {
+      venue,
+      label: venueLabels[venue],
+      data,
+      positionsCount: data?.positions.length ?? 0,
+      spotCount: data?.spot_balances.length ?? 0,
+      configured: data?.configured ?? false,
+      errorMessage: data?.error?.message ?? '',
+      statusText,
+      stale: Boolean(data?.error) || data?.quality_status === 'STALE',
+    }
+  }),
+)
+
+function absoluteValue(value?: string | null): number {
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? Math.abs(parsed) : 0
+}
+
+const dashboardPositionRows = computed(() => {
+  const rows = VENUE_ORDER.filter(
+    venue => positionsVenueFilter.value === 'ALL' || positionsVenueFilter.value === venue,
+  ).flatMap(venue =>
+    (exchangePositions.value[venue]?.positions ?? []).map(position => ({
+      key: `${venue}:${position.symbol}:${position.hold_side}`,
+      venue,
+      venueLabel: venueLabels[venue],
+      position,
+    })),
+  )
+  // 按未实现盈亏绝对值降序，最需要关注的持仓排在最前；同值按合约名稳定排序。
+  return rows.sort(
+    (a, b) =>
+      absoluteValue(b.position.unrealized_pl) - absoluteValue(a.position.unrealized_pl) ||
+      a.key.localeCompare(b.key),
+  )
+})
+
+const visiblePositionRows = computed(() => dashboardPositionRows.value.slice(0, POSITION_ROW_LIMIT))
+const hiddenPositionCount = computed(() =>
+  Math.max(0, dashboardPositionRows.value.length - POSITION_ROW_LIMIT),
+)
+const positionsConfigured = computed(() =>
+  venueSummaries.value.some(item => item.configured && item.data?.error?.code !== 'NOT_CONFIGURED'),
+)
+const positionsAllUnconfigured = computed(
+  () =>
+    venueSummaries.value.every(
+      item => !item.data || item.data.error?.code === 'NOT_CONFIGURED',
+    ) && venueSummaries.value.some(item => item.data?.error?.code === 'NOT_CONFIGURED'),
+)
+
+function marginModeText(value: string | null): string {
+  if (value === 'crossed' || value === 'cross') return '全仓'
+  if (value === 'isolated') return '逐仓'
+  return value ? value : '—'
+}
+
+function posModeText(value: string | null): string {
+  if (value === 'one_way_mode') return '单向'
+  if (value === 'hedge_mode') return '双向'
+  return value ? value : '—'
+}
+
+function pnlClass(value?: string | null): string {
+  if (value == null || value.trim() === '' || !Number.isFinite(Number(value))) return ''
+  const number = Number(value)
+  return number > 0 ? 'pnl-up' : number < 0 ? 'pnl-down' : ''
+}
+
 function directionClass(changePct?: string | null): string {
   if (!changePct) return 'neutral'
   const n = Number(changePct)
@@ -182,7 +284,17 @@ async function refreshAll() {
   partialErrors.value = []
   const errors: string[] = []
 
-  const [calRes, valRes, grpRes, ruleRes, evtRes, schRes, inboxRes] = await Promise.allSettled([
+  const [
+    calRes,
+    valRes,
+    grpRes,
+    ruleRes,
+    evtRes,
+    schRes,
+    inboxRes,
+    bitgetPosRes,
+    binancePosRes,
+  ] = await Promise.allSettled([
     getDashboardCalendar({ signal: request.signal }),
     getDashboardValuation(baseCurrency.value, { signal: request.signal }),
     getDashboardGroups({ signal: request.signal }),
@@ -190,9 +302,28 @@ async function refreshAll() {
     getDashboardEvents({ signal: request.signal }),
     getDashboardSchedules({ signal: request.signal }),
     getDashboardInbox({ signal: request.signal }),
+    getPositions('BITGET', { signal: request.signal }),
+    getPositions('BINANCE', { signal: request.signal }),
   ])
 
   if (request.signal.aborted || current !== revision) return
+
+  // 合约持仓为独立只读观察域：单所失败只影响自身卡片，不阻塞组合估值等主数据。
+  const positionFailures: string[] = []
+  for (const [venue, result] of [
+    ['BITGET', bitgetPosRes],
+    ['BINANCE', binancePosRes],
+  ] as const) {
+    if (result.status === 'fulfilled' && result.value && Array.isArray(result.value.positions)) {
+      exchangePositions.value = { ...exchangePositions.value, [venue]: result.value }
+    } else {
+      exchangePositions.value = { ...exchangePositions.value, [venue]: null }
+      positionFailures.push(venueLabels[venue])
+    }
+  }
+  positionsError.value = positionFailures.length
+    ? `合约持仓读取失败：${positionFailures.join(' / ')}`
+    : ''
 
   if (calRes.status === 'fulfilled') calendar.value = calRes.value.statuses
   else errors.push('市场日历')
@@ -359,6 +490,107 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
           <span class="kpi-muted">{{ refreshedAt ? `更新于 ${beijingTime(refreshedAt).replace(' GMT+8', '')}` : '加载中…' }}</span>
         </div>
       </article>
+    </section>
+
+    <!-- 合约持仓（Bitget / 币安只读快照） -->
+    <section class="panel dash-panel dash-positions" data-testid="dashboard-positions">
+      <header class="dash-panel-head">
+        <div>
+          <h2>合约持仓</h2>
+          <p class="dash-panel-sub">Bitget / 币安 USDⓈ-M 永续只读快照（账户摘要 + 持仓，币安另含现货余额）；数值为平台原文，不构成投资建议</p>
+        </div>
+        <div class="dash-panel-tools">
+          <div class="venue-pills" role="group" aria-label="按交易所筛选持仓">
+            <button
+              v-for="item in (['ALL', 'BITGET', 'BINANCE'] as const)"
+              :key="item"
+              type="button"
+              class="venue-pill"
+              :class="{ active: positionsVenueFilter === item }"
+              :aria-pressed="positionsVenueFilter === item"
+              :data-testid="`dashboard-positions-filter-${item.toLowerCase()}`"
+              @click="positionsVenueFilter = item"
+            >
+              {{ item === 'ALL' ? '全部' : venueLabels[item] }}
+            </button>
+          </div>
+          <RouterLink to="/exchange-positions" class="tr-btn ghost">合约持仓页 <NIcon :component="ArrowUpRight" size="14" /></RouterLink>
+          <RouterLink to="/exchange-trends" class="tr-btn ghost">合约趋势 <NIcon :component="ArrowUpRight" size="14" /></RouterLink>
+        </div>
+      </header>
+
+      <NAlert v-if="positionsError" type="warning" data-testid="dashboard-positions-error">{{ positionsError }}</NAlert>
+
+      <div class="venue-summary-grid">
+        <article
+          v-for="item in venueSummaries"
+          :key="item.venue"
+          class="venue-summary"
+          :class="{ active: positionsVenueFilter === item.venue }"
+          :data-testid="`dashboard-positions-summary-${item.venue.toLowerCase()}`"
+          @click="positionsVenueFilter = item.venue"
+        >
+          <div class="venue-summary-head">
+            <strong>{{ item.label }}</strong>
+            <span class="tr-pill" :class="!item.configured ? 'neutral' : item.stale ? 'warn' : 'down'">{{ item.statusText }}</span>
+          </div>
+          <template v-if="item.data?.account">
+            <dl class="venue-metrics">
+              <div><dt>账户权益</dt><dd class="tr-num">{{ item.data.account.account_equity }}</dd></div>
+              <div><dt>可用余额</dt><dd class="tr-num">{{ item.data.account.available ?? '—' }}</dd></div>
+              <div>
+                <dt>未实现盈亏</dt>
+                <dd class="tr-num" :class="pnlClass(item.data.account.unrealized_pl)">{{ item.data.account.unrealized_pl ?? '—' }}</dd>
+              </div>
+              <div><dt>持仓 / 现货币种</dt><dd class="tr-num">{{ item.positionsCount }} / {{ item.spotCount }}</dd></div>
+            </dl>
+            <small class="venue-foot">{{ accountModeLabels[item.data.account_mode] }} · 更新 {{ item.data.received_at ? beijingTime(item.data.received_at).replace(' GMT+8', '') : '—' }}</small>
+          </template>
+          <template v-else-if="item.data?.error?.code === 'NOT_CONFIGURED'">
+            <p class="venue-empty">尚未配置 {{ item.label }} 只读 API 凭据，<RouterLink to="/settings">前往系统设置</RouterLink> 填写后自动加载。</p>
+          </template>
+          <template v-else>
+            <p class="venue-empty">{{ item.errorMessage || '尚未读取到账户快照，点击右上角「刷新总览」重试。' }}</p>
+          </template>
+        </article>
+      </div>
+
+      <div v-if="dashboardPositionRows.length" class="table-scroll dash-table-wrap">
+        <table class="data-table dash-table dash-positions-table">
+          <thead>
+            <tr>
+              <th>交易所</th><th>合约</th><th>方向</th><th>持仓量</th><th>开仓均价</th><th>标记价</th>
+              <th>未实现盈亏</th><th>杠杆</th><th>模式</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in visiblePositionRows" :key="row.key" data-testid="dashboard-position-row">
+              <td><span class="venue-tag">{{ row.venueLabel }}</span></td>
+              <td>
+                <strong>{{ row.position.symbol }}</strong>
+                <small>{{ row.position.margin_coin }} 保证金</small>
+              </td>
+              <td>
+                <span class="tr-pill" :class="row.position.hold_side === 'long' ? 'up' : 'down'">{{ row.position.hold_side === 'long' ? '多' : '空' }}</span>
+              </td>
+              <td class="tr-num">{{ row.position.total }}</td>
+              <td class="tr-num">{{ row.position.open_price_avg }}</td>
+              <td class="tr-num">{{ row.position.mark_price }}</td>
+              <td class="tr-num" :class="pnlClass(row.position.unrealized_pl)">{{ row.position.unrealized_pl }}</td>
+              <td class="tr-num">{{ row.position.leverage != null ? `${row.position.leverage}x` : '—' }}</td>
+              <td>{{ marginModeText(row.position.margin_mode) }} · {{ posModeText(row.position.pos_mode) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p v-if="hiddenPositionCount > 0" class="dash-muted-tip" data-testid="dashboard-positions-more">
+        还有 {{ hiddenPositionCount }} 条持仓未展示，<RouterLink to="/exchange-positions">前往合约持仓页</RouterLink> 查看全部。
+      </p>
+      <div v-else-if="!dashboardPositionRows.length" class="dash-empty compact" data-testid="dashboard-positions-empty">
+        <p v-if="positionsAllUnconfigured">尚未配置 Bitget / 币安只读 API 凭据，<RouterLink to="/settings">前往系统设置</RouterLink> 填写后即可在此查看合约持仓。</p>
+        <p v-else-if="positionsConfigured">当前所选交易所没有永续持仓。</p>
+        <p v-else>暂无可展示的合约持仓快照，请稍后点击「刷新总览」重试。</p>
+      </div>
     </section>
 
     <!-- 主内容双栏：左自选焦点行情 + 右预警/通知动态 -->
@@ -543,6 +775,25 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
 .quick-chip:hover { border-color: var(--tr-brand); color: var(--tr-brand); background: var(--tr-brand-soft); }
 
 .dash-main-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+
+.venue-pills { display: inline-flex; padding: 3px; border-radius: 8px; background: var(--tr-surface-soft); border: 1px solid var(--tr-border); }
+.venue-pill { border: 0; background: transparent; color: var(--tr-text-secondary); padding: 3px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.venue-pill.active { background: var(--tr-surface); color: var(--tr-text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
+.venue-summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.venue-summary { padding: 12px 14px; border-radius: 10px; background: var(--tr-surface-soft); border: 1px solid var(--tr-border); display: grid; gap: 8px; cursor: pointer; }
+.venue-summary.active { border-color: var(--tr-brand); box-shadow: 0 0 0 1px var(--tr-brand-soft); }
+.venue-summary-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.venue-summary-head strong { font-size: 13px; color: var(--tr-text); }
+.venue-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.venue-metrics dt { font-size: 11px; color: var(--tr-text-muted); margin: 0 0 2px; }
+.venue-metrics dd { margin: 0; font-size: 14px; font-weight: 650; color: var(--tr-text); overflow-wrap: anywhere; }
+.venue-foot { font-size: 11px; color: var(--tr-text-muted); }
+.venue-empty { font-size: 12px; color: var(--tr-text-secondary); line-height: 1.6; margin: 0; }
+.dash-positions-table { min-width: 860px; }
+.venue-tag { display: inline-block; padding: 1px 7px; border-radius: 4px; font-size: 11px; font-weight: 600; background: var(--tr-surface); border: 1px solid var(--tr-border); color: var(--tr-text-secondary); }
+.pnl-up { color: #d03050; font-weight: 650; }
+.pnl-down { color: #16804a; font-weight: 650; }
+.dash-muted-tip { font-size: 12px; color: var(--tr-text-muted); margin: 0; }
 .dash-panel { padding: 20px; display: grid; gap: 14px; min-width: 0; }
 .dash-panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .dash-panel-head h2 { font-size: 16px; margin: 0; }

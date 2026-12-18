@@ -12,6 +12,7 @@ import * as dashboardApi from '../src/modules/dashboard/api'
 import * as analyticsApi from '../src/modules/analytics/api'
 import * as notificationsApi from '../src/modules/notifications/api'
 import * as settingsApi from '../src/modules/settings/api'
+import * as exchangeAccountApi from '../src/modules/exchange_account/api'
 
 vi.mock('../src/modules/dashboard/api', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/modules/dashboard/api')>()
@@ -54,6 +55,15 @@ vi.mock('../src/modules/settings/api', () => ({
   disableBinanceAccountSettings: vi.fn(),
 }))
 
+vi.mock('../src/modules/exchange_account/api', () => ({
+  getPositions: vi.fn(),
+  refreshPositions: vi.fn(),
+  getBitgetPositions: vi.fn(),
+  refreshBitgetPositions: vi.fn(),
+  getBinancePositions: vi.fn(),
+  refreshBinancePositions: vi.fn(),
+}))
+
 vi.mock('../src/modules/indicators/api', () => ({
   listProfiles: vi.fn().mockResolvedValue({ items: [] }),
   getProfileDefault: vi.fn().mockResolvedValue({
@@ -65,11 +75,104 @@ vi.mock('../src/modules/indicators/api', () => ({
 
 const routerStub = { RouterLink: { props: ['to'], template: '<a :data-to="typeof to === \'string\' ? to : JSON.stringify(to)"><slot /></a>' } }
 
+function mockDashboardDefaults() {
+  vi.mocked(dashboardApi.getDashboardCalendar).mockResolvedValue({
+    checked_at: '2026-12-18T15:30:00Z',
+    statuses: [
+      { exchange: 'SSE', state: 'MARKET_CLOSED', next_open: null },
+      { exchange: 'HKEX', state: 'MARKET_CLOSED', next_open: null },
+      { exchange: 'NASDAQ', state: 'REGULAR_SESSION', next_open: null },
+    ],
+  } as never)
+  vi.mocked(dashboardApi.getDashboardValuation).mockResolvedValue({
+    base_currency: 'CNY',
+    complete: true,
+    net_asset_value: '0',
+    cash_balance: '0',
+    market_value: '0',
+    known_cash_balance: '0',
+    known_market_value: '0',
+    known_net_asset_value: '0',
+    valued_accounts: 0,
+    total_accounts: 0,
+    checked_at: '2026-12-18T15:30:00Z',
+    warnings: [],
+    fx: { status: 'UNAVAILABLE', batch: null, age_days: null, warnings: [] },
+    accounts: [],
+  } as never)
+  vi.mocked(dashboardApi.getDashboardGroups).mockResolvedValue({ groups: [] })
+  vi.mocked(dashboardApi.getDashboardRules).mockResolvedValue({ items: [] } as never)
+  vi.mocked(dashboardApi.getDashboardEvents).mockResolvedValue({ items: [], total: 0, page: 1, page_size: 6 } as never)
+  vi.mocked(dashboardApi.getDashboardSchedules).mockResolvedValue({ items: [] } as never)
+  vi.mocked(dashboardApi.getDashboardInbox).mockResolvedValue({ items: [], total: 0, unread_count: 0, page: 1, page_size: 5 } as never)
+}
+
+const bitgetPositionsFixture = {
+  venue: 'BITGET',
+  product_type: 'USDT-FUTURES',
+  account_mode: 'UTA',
+  source: 'bitget_usdt_futures_private',
+  configured: true,
+  account: {
+    margin_coin: 'USDT', account_equity: '500.00', available: '420.00', unrealized_pl: '12.50',
+    crossed_risk_rate: null, usdt_equity: '500.00', max_transfer_out: '400.00',
+    margin_ratio: '0.06', position_value: '80.00', mmr: '1.50', effective_equity: '490.00',
+  },
+  positions: [
+    {
+      symbol: 'BTCUSDT', hold_side: 'long', margin_coin: 'USDT', total: '0.002', position_amt: null,
+      available: '0.002', locked: '0', open_price_avg: '37355.5', mark_price: '37370.5',
+      unrealized_pl: '0.03', leverage: '20', margin_size: '3.73', position_balance: null,
+      achieved_profits: '0', liquidation_price: '31725', margin_mode: 'crossed', pos_mode: 'hedge_mode',
+      margin_ratio: '0.02', profit_rate: null, mmr: null, break_even_price: null, position_status: null,
+      notional: null, c_time_raw: '1700807507275', open_time_utc: null, u_time_raw: null,
+    },
+  ],
+  spot_balances: [],
+  received_at: '2026-12-18T15:30:00Z',
+  attempted_at: '2026-12-18T15:30:00Z',
+  cache_age_seconds: 3,
+  quality_status: 'UNKNOWN',
+  observation_only: true,
+  disclosure: '只读',
+  error: null,
+  warnings: [],
+  checked_at: '2026-12-18T15:30:00Z',
+}
+
+const binancePositionsFixture = {
+  ...bitgetPositionsFixture,
+  venue: 'BINANCE',
+  product_type: 'USDM-PERPETUAL',
+  account_mode: 'HEDGE',
+  source: 'binance_usdm_private',
+  account: { ...bitgetPositionsFixture.account, account_equity: '125.43', available: '109.62', unrealized_pl: '-63.15' },
+  positions: [
+    {
+      ...bitgetPositionsFixture.positions[0],
+      symbol: 'AAPLUSDT', hold_side: 'short', total: '0.15', position_amt: '-0.15',
+      open_price_avg: '336.35', mark_price: '333.95', unrealized_pl: '0.36', leverage: '10',
+      margin_mode: 'cross', pos_mode: 'hedge_mode', liquidation_price: '1131.15', notional: '-50.09',
+    },
+    {
+      ...bitgetPositionsFixture.positions[0],
+      symbol: 'NVDLUSDT', hold_side: 'long', total: '2.76', position_amt: '2.76',
+      open_price_avg: '21.66', mark_price: '10.78', unrealized_pl: '-30.01', leverage: '20',
+      margin_mode: 'cross', pos_mode: 'hedge_mode', liquidation_price: null, notional: '29.76',
+    },
+  ],
+  spot_balances: [{ asset: 'USDC', free: '0.54794520', locked: '0.00000000' }],
+  error: null,
+}
+
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
   useAuthStore().authenticated = true
   useAuthStore().username = 'admin'
+  vi.mocked(exchangeAccountApi.getPositions).mockImplementation(async venue =>
+    (venue === 'BINANCE' ? binancePositionsFixture : bitgetPositionsFixture) as never,
+  )
 })
 
 describe('P0 工作台主视图与正式页面', () => {
@@ -319,6 +422,145 @@ describe('P0 工作台主视图与正式页面', () => {
     await flushPromises()
     expect(notificationsApi.testNotification).toHaveBeenCalledTimes(1)
     expect(wrapper.text()).toContain('已写入测试通知队列')
+    wrapper.unmount()
+  })
+
+  it('工作台总览展示两所只读合约持仓，按未实现盈亏绝对值降序并支持按交易所筛选', async () => {
+    mockDashboardDefaults()
+    const wrapper = mount(DashboardPage, { global: { stubs: routerStub } })
+    await flushPromises()
+
+    expect(exchangeAccountApi.getPositions).toHaveBeenCalledWith('BITGET', expect.anything())
+    expect(exchangeAccountApi.getPositions).toHaveBeenCalledWith('BINANCE', expect.anything())
+
+    const panel = wrapper.find('[data-testid="dashboard-positions"]')
+    expect(panel.exists()).toBe(true)
+    expect(panel.text()).toContain('合约持仓')
+
+    const bitgetSummary = panel.find('[data-testid="dashboard-positions-summary-bitget"]')
+    const binanceSummary = panel.find('[data-testid="dashboard-positions-summary-binance"]')
+    expect(bitgetSummary.text()).toContain('500.00')
+    expect(bitgetSummary.text()).toContain('统一交易账户 (UTA)')
+    expect(binanceSummary.text()).toContain('125.43')
+    expect(binanceSummary.text()).toContain('双向持仓模式')
+    expect(binanceSummary.text()).toContain('2 / 1')
+
+    // 3 条持仓按 |unrealized_pl| 降序：NVDLUSDT(-30.01) → AAPLUSDT(0.36) → BTCUSDT(0.03)
+    const rows = panel.findAll('[data-testid="dashboard-position-row"]')
+    expect(rows).toHaveLength(3)
+    expect(rows[0]!.text()).toContain('NVDLUSDT')
+    expect(rows[0]!.text()).toContain('-30.01')
+    expect(rows[0]!.text()).toContain('20x')
+    expect(rows[0]!.text()).toContain('全仓 · 双向')
+    expect(rows[1]!.text()).toContain('AAPLUSDT')
+    expect(rows[1]!.text()).toContain('空')
+    expect(rows[2]!.text()).toContain('BTCUSDT')
+
+    await panel.find('[data-testid="dashboard-positions-filter-binance"]').trigger('click')
+    const binanceRows = panel.findAll('[data-testid="dashboard-position-row"]')
+    expect(binanceRows).toHaveLength(2)
+    expect(binanceRows.every(row => row.text().includes('币安'))).toBe(true)
+
+    await panel.find('[data-testid="dashboard-positions-filter-bitget"]').trigger('click')
+    const bitgetRows = panel.findAll('[data-testid="dashboard-position-row"]')
+    expect(bitgetRows).toHaveLength(1)
+    expect(bitgetRows[0]!.text()).toContain('BTCUSDT')
+
+    await panel.find('[data-testid="dashboard-positions-filter-all"]').trigger('click')
+    expect(panel.findAll('[data-testid="dashboard-position-row"]')).toHaveLength(3)
+    wrapper.unmount()
+  })
+
+  it('工作台持仓超过 8 条时仅展示前 8 条并提示前往持仓页查看全部', async () => {
+    mockDashboardDefaults()
+    const manyPositions = Array.from({ length: 10 }, (_, index) => ({
+      ...bitgetPositionsFixture.positions[0],
+      symbol: `POS${index}USDT`,
+      unrealized_pl: String(index + 1),
+      leverage: index === 9 ? null : '10',
+    }))
+    vi.mocked(exchangeAccountApi.getPositions).mockImplementation(async venue =>
+      (venue === 'BITGET'
+        ? { ...bitgetPositionsFixture, positions: manyPositions }
+        : { ...binancePositionsFixture, positions: [] }) as never,
+    )
+    const wrapper = mount(DashboardPage, { global: { stubs: routerStub } })
+    await flushPromises()
+
+    const panel = wrapper.find('[data-testid="dashboard-positions"]')
+    const rows = panel.findAll('[data-testid="dashboard-position-row"]')
+    expect(rows).toHaveLength(8)
+    // 未实现盈亏绝对值最大的 POS9USDT 排在最前，杠杆缺失显示「—」。
+    expect(rows[0]!.text()).toContain('POS9USDT')
+    expect(rows[0]!.findAll('td')[7]!.text()).toBe('—')
+    expect(panel.find('[data-testid="dashboard-positions-more"]').text()).toContain('还有 2 条持仓未展示')
+    wrapper.unmount()
+  })
+
+  it('单所持仓读取失败时展示告警且不影响另一所持仓与总览其他卡片', async () => {
+    mockDashboardDefaults()
+    vi.mocked(exchangeAccountApi.getPositions).mockImplementation(async venue => {
+      if (venue === 'BITGET') throw new Error('network down')
+      return binancePositionsFixture as never
+    })
+    const wrapper = mount(DashboardPage, { global: { stubs: routerStub } })
+    await flushPromises()
+
+    const panel = wrapper.find('[data-testid="dashboard-positions"]')
+    const alert = panel.find('[data-testid="dashboard-positions-error"]')
+    expect(alert.exists()).toBe(true)
+    expect(alert.text()).toContain('Bitget')
+    expect(alert.text()).not.toContain('币安')
+    expect(panel.find('[data-testid="dashboard-positions-summary-binance"]').text()).toContain('125.43')
+    const rows = panel.findAll('[data-testid="dashboard-position-row"]')
+    expect(rows).toHaveLength(2)
+    expect(rows.every(row => row.text().includes('币安'))).toBe(true)
+    // 总览其余卡片仍正常渲染
+    expect(wrapper.text()).toContain('工作台总览')
+    expect(wrapper.find('[data-testid="empty-workspace-guide"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('两所均未配置只读凭据时在工作台展示系统设置引导', async () => {
+    mockDashboardDefaults()
+    vi.mocked(exchangeAccountApi.getPositions).mockImplementation(async venue =>
+      ({
+        ...(venue === 'BINANCE' ? binancePositionsFixture : bitgetPositionsFixture),
+        venue,
+        configured: false,
+        account: null,
+        positions: [],
+        spot_balances: [],
+        error: { code: 'NOT_CONFIGURED', message: '未配置只读 API 凭据' },
+      }) as never,
+    )
+    const wrapper = mount(DashboardPage, { global: { stubs: routerStub } })
+    await flushPromises()
+
+    const panel = wrapper.find('[data-testid="dashboard-positions"]')
+    expect(panel.find('[data-testid="dashboard-positions-summary-bitget"]').text()).toContain('未配置凭据')
+    expect(panel.find('[data-testid="dashboard-positions-summary-binance"]').text()).toContain('未配置凭据')
+    expect(panel.find('[data-testid="dashboard-positions-summary-bitget"]').text()).toContain('前往系统设置')
+    expect(panel.find('[data-testid="dashboard-positions-empty"]').text()).toContain('尚未配置 Bitget / 币安只读 API 凭据')
+    expect(panel.findAll('[data-testid="dashboard-position-row"]')).toHaveLength(0)
+    wrapper.unmount()
+  })
+
+  it('筛选到无持仓的交易所时展示空态提示', async () => {
+    mockDashboardDefaults()
+    vi.mocked(exchangeAccountApi.getPositions).mockImplementation(async venue =>
+      (venue === 'BITGET'
+        ? bitgetPositionsFixture
+        : { ...binancePositionsFixture, positions: [], spot_balances: [] }) as never,
+    )
+    const wrapper = mount(DashboardPage, { global: { stubs: routerStub } })
+    await flushPromises()
+
+    const panel = wrapper.find('[data-testid="dashboard-positions"]')
+    expect(panel.findAll('[data-testid="dashboard-position-row"]')).toHaveLength(1)
+    await panel.find('[data-testid="dashboard-positions-filter-binance"]').trigger('click')
+    expect(panel.findAll('[data-testid="dashboard-position-row"]')).toHaveLength(0)
+    expect(panel.find('[data-testid="dashboard-positions-empty"]').text()).toContain('当前所选交易所没有永续持仓')
     wrapper.unmount()
   })
 })
