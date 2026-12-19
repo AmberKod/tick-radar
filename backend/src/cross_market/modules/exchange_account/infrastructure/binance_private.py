@@ -46,7 +46,7 @@ RECV_WINDOW = "5000"
 # 服务器时间与本地相差超过 5 分钟视为不可靠，不发起签名请求。
 MAX_CLOCK_OFFSET_MS = 300_000
 CLOCK_SKEW_CODE = "-1021"
-AUTH_CODES = frozenset({"-2014", "-2015", "-2016"})
+AUTH_CODES = frozenset({"-1022", "-2014", "-2015", "-2016"})
 
 
 def binance_signature(secret: str, query: str) -> str:
@@ -125,6 +125,8 @@ class BinancePrivateSource:
         try:
             parsed = json.loads(text, parse_float=str)
         except ValueError as exc:
+            if status_code != 200:
+                raise ExchangeAccountFailure("PROVIDER_HTTP_ERROR") from exc
             raise ExchangeAccountFailure("INVALID_PROVIDER_RECORD") from exc
         if not isinstance(parsed, (dict, list)):
             raise ExchangeAccountFailure("INVALID_PROVIDER_RECORD")
@@ -141,11 +143,14 @@ class BinancePrivateSource:
         """用服务器时间校准本地时钟偏移；请求往返过久或偏移过大视为不可靠。"""
         started = time.time() * 1000
         payload, _, _ = await self._request(host, time_path)
+        finished = time.time() * 1000
         try:
             server_time = int(payload["serverTime"])
         except (KeyError, TypeError, ValueError) as exc:
             raise ExchangeAccountFailure("INVALID_PROVIDER_RECORD") from exc
-        offset = server_time - started
+        # 使用往返中点估算本地对应时刻，避免代理建连耗时把 offset 虚高导致 -1021 未来时间戳。
+        midpoint = (started + finished) / 2
+        offset = int(round(server_time - midpoint))
         if abs(offset) > MAX_CLOCK_OFFSET_MS:
             raise ExchangeAccountFailure("CLOCK_UNRELIABLE")
         self._offsets[self._bucket(host)] = offset

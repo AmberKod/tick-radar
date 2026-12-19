@@ -173,6 +173,8 @@ def parse_bitget_ticker(venue_symbol: str, payload: dict) -> dict:
         else:
             # change24h / fundingRate 允许负值或零，原文保留，口径未核验。
             result[target] = _finite_decimal(value, target, positive=False)
+    if result.get("price") is None:
+        raise ExchangeRecordError("INVALID_PROVIDER_RECORD")
     return result
 
 
@@ -200,4 +202,3 @@ def parse_bitget_ws_ticker(venue_symbol: str, record: dict) -> dict:
     if result.get("price") is None:
         raise ExchangeRecordError("INVALID_PROVIDER_RECORD")
     return result
-

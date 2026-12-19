@@ -20,24 +20,28 @@ KEY_BYTES = 32
 def _key(path_value: str) -> bytes:
     path = Path(path_value)
     try:
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        os.chmod(path.parent, 0o700)
-        # 用同目录临时文件 + 排他硬链接发布，API 与 Worker 并发首次启动也不会读到半个密钥。
-        descriptor, temp_name = tempfile.mkstemp(prefix=".settings-key-", dir=path.parent)
-        temp = Path(temp_name)
-        try:
-            os.chmod(temp, 0o600)
-            with os.fdopen(descriptor, "wb") as stream:
-                stream.write(secrets.token_bytes(KEY_BYTES))
-                stream.flush()
-                os.fsync(stream.fileno())
+        # 快路径：密钥文件已存在时直接只读加载，避免每次加解密做临时文件 + fsync + os.link。
+        if path.is_file():
+            raw = path.read_bytes()
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            os.chmod(path.parent, 0o700)
+            # 用同目录临时文件 + 排他硬链接发布，API 与 Worker 并发首次启动也不会读到半个密钥。
+            descriptor, temp_name = tempfile.mkstemp(prefix=".settings-key-", dir=path.parent)
+            temp = Path(temp_name)
             try:
-                os.link(temp, path)
-            except FileExistsError:
-                pass
-        finally:
-            temp.unlink(missing_ok=True)
-        raw = path.read_bytes()
+                os.chmod(temp, 0o600)
+                with os.fdopen(descriptor, "wb") as stream:
+                    stream.write(secrets.token_bytes(KEY_BYTES))
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                try:
+                    os.link(temp, path)
+                except FileExistsError:
+                    pass
+            finally:
+                temp.unlink(missing_ok=True)
+            raw = path.read_bytes()
     except OSError as error:
         raise AppError(503, "SYSTEM_SETTINGS_KEY_UNAVAILABLE", "系统配置加密密钥不可用") from error
     if len(raw) != KEY_BYTES:

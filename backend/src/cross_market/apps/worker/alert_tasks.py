@@ -59,20 +59,35 @@ async def evaluate_once(
             response = await exchange_quote_service.snapshot(cx_symbols[start : start + 50])
             quotes.extend(response.quotes)
     # 在事务外按规则拉取并按 (symbol, timeframe, params) 复用指标快照。
+    # 限定单条超时并并发拉取，慢指标仅使该条规则本轮跳过，绝不饿死本地缓存价格告警。
     indicator_snapshots = {}
     if indicator_targets and (
         indicator_service is not None or minute_indicator_service is not None
     ):
         ind_cache: dict = {}
-        for rule_id, symbol, rule_type, rule_config in indicator_targets:
-            indicator_snapshots[rule_id] = await fetch_indicator_snapshot(
-                symbol,
-                rule_type,
-                rule_config,
-                indicator_service=indicator_service,
-                minute_indicator_service=minute_indicator_service,
-                cache=ind_cache,
-            )
+
+        async def _load_one(item):
+            rule_id, symbol, rule_type, rule_config = item
+            try:
+                snap = await asyncio.wait_for(
+                    fetch_indicator_snapshot(
+                        symbol,
+                        rule_type,
+                        rule_config,
+                        indicator_service=indicator_service,
+                        minute_indicator_service=minute_indicator_service,
+                        cache=ind_cache,
+                    ),
+                    timeout=4.0,
+                )
+                return rule_id, snap
+            except Exception:  # noqa: BLE001 - 单条指标超时/失败不阻断其余价格与指标规则
+                return rule_id, None
+
+        results = await asyncio.gather(*(_load_one(item) for item in indicator_targets))
+        for rule_id, snap in results:
+            if snap is not None:
+                indicator_snapshots[rule_id] = snap
     stale_seconds = getattr(exchange_quote_service, "stale_seconds", 180)
     async with session_factory() as session:
         async with session.begin():
@@ -144,11 +159,11 @@ async def dispatch_channels_once(runtime, *, session_factory, sender, channels):
     )
 
 
-async def run_periodic(runtime, *, name, interval, callback):
+async def run_periodic(runtime, *, name, interval, callback, timeout_seconds: float = 10):
     while not runtime.stop_event.is_set():
         started = monotonic()
         try:
-            async with asyncio.timeout(10):
+            async with asyncio.timeout(timeout_seconds):
                 await require_owner(runtime)
                 state, count, errors, code = await callback()
         except OwnerLost:
@@ -198,6 +213,7 @@ async def alert_engine(
         name="alert_engine",
         interval=getattr(runtime.settings, "alert_scan_interval_seconds", 5),
         callback=callback,
+        timeout_seconds=15,
     )
 
 
@@ -220,7 +236,12 @@ async def refresh_channel_configs(runtime, *, session_factory, sender):
 async def notification_dispatcher(runtime, *, session_factory, sender=None):
     async def callback():
         if sender is not None:
-            await refresh_channel_configs(runtime, session_factory=session_factory, sender=sender)
+            try:
+                await refresh_channel_configs(
+                    runtime, session_factory=session_factory, sender=sender
+                )
+            except Exception:  # noqa: BLE001 - 外部渠道读取失败不得阻断站内通知投递
+                pass
         return await dispatch_once(runtime, session_factory=session_factory)
 
     await run_periodic(

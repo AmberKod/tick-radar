@@ -335,7 +335,9 @@ def parse_binance_positions(payload: object) -> list[dict]:
                 "achieved_profits": None,
                 # 币安在逐仓或双向持仓下才给出强平价，其余为 0；0 不代表可成交的强平价。
                 "liquidation_price": (
-                    None if Decimal(liquidation_price) == 0 else liquidation_price
+                    None
+                    if liquidation_price is None or Decimal(liquidation_price) == 0
+                    else liquidation_price
                 ),
                 "margin_mode": _optional_text(record.get("marginType")),
                 "pos_mode": pos_mode,

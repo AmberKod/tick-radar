@@ -72,7 +72,8 @@ async def exchange_trends_collector(
         if service is not None
     ]
     bootstrap_task: asyncio.Task | None = None
-    last_bootstrap = 0.0
+    # 负初值确保刚开机（monotonic < 300s）也能立即触发首次锚点补齐。
+    last_bootstrap = -float(BOOTSTRAP_RETRY_SECONDS)
     try:
         while not runtime.stop_event.is_set():
             started = monotonic()

@@ -30,7 +30,7 @@ from cross_market.shared.logging import configure_logging
 _alert_collection_offset = 0
 
 
-async def list_collection_targets(session, limit=50) -> list[str]:
+async def list_collection_targets(session, limit=50, *, advance_rotation: bool = True) -> list[str]:
     from cross_market.modules.alerts.application.service import list_quote_targets as alert_targets
     from cross_market.modules.portfolio.application.summary import (
         list_quote_targets as portfolio_targets,
@@ -58,7 +58,8 @@ async def list_collection_targets(session, limit=50) -> list[str]:
         return primary[:limit]
     start = _alert_collection_offset % len(candidates)
     rotated = candidates[start:] + candidates[:start]
-    _alert_collection_offset = (start + slots) % len(candidates)
+    if advance_rotation:
+        _alert_collection_offset = (start + slots) % len(candidates)
     return list(dict.fromkeys([*retained, *rotated[:slots], *primary]))[:limit]
 
 
@@ -139,7 +140,7 @@ async def run() -> int:
         history_service = HistoryService(client, settings)
         indicator_service = IndicatorService(history_service)
         minute_history_service = MinuteHistoryService(
-            client, settings, alpaca_client=alpaca_client
+            client, settings, alpaca_client=alpaca_client, calendar=calendar
         )
         minute_indicator_service = MinuteIndicatorService(minute_history_service)
         from cross_market.modules.notifications.infrastructure.channels import ChannelSender

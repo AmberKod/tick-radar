@@ -95,7 +95,7 @@ class BinancePublicTrendSource:
             self._get(TICKERS_PATH), self._get(PREMIUM_PATH)
         )
         try:
-            premium = parse_binance_premium_index(premium_payload)
+            premium = parse_binance_premium_index(premium_payload, symbols=symbols)
             tickers = parse_binance_tickers(tickers_payload, symbols, premium)
         except TrendRecordError as exc:
             raise ExchangeTrendsFailure(exc.code) from exc

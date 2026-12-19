@@ -130,6 +130,13 @@ class ExchangeAccountService:
     async def _write_cache(self, response: ExchangePositionsResponse) -> None:
         await self.redis.set(self.cache_key, response.model_dump_json(), ex=CACHE_TTL_SECONDS)
 
+    async def invalidate_cache(self) -> None:
+        """凭据更新或删除后立刻清理旧账户持仓快照，防止跨账户串号展示。"""
+        try:
+            await self.redis.delete(self.cache_key)
+        except Exception:  # noqa: BLE001 - Redis 不可用不阻断设置保存
+            pass
+
     async def _acquire_lease(self) -> str | None:
         owner = uuid4().hex
         try:

@@ -134,7 +134,8 @@ def registered_tasks(
     )
     # 日终自动快照：没有它，净值曲线 / 回撤 / 归因 / 风险旗标全部空转。
     if (
-        getattr(settings, "daily_snapshot_enabled", True)
+        market_enabled
+        and getattr(settings, "daily_snapshot_enabled", True)
         and quote_service is not None
         and calendar is not None
     ):

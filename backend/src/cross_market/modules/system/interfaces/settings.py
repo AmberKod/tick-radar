@@ -98,14 +98,21 @@ async def read_bitget_account(session: Session):
 async def write_bitget_account(
     data: BitgetAccountSettingsInput, request: Request, session: Session
 ):
-    return await save_bitget_account_settings(
+    result = await save_bitget_account_settings(
         session, request.app.state.settings.system_settings_key_file, data
     )
+    service = getattr(request.app.state, "exchange_account_service", None)
+    if service is not None:
+        await service.invalidate_cache()
+    return result
 
 
 @router.delete("/exchange/bitget", status_code=204)
-async def delete_bitget_account(session: Session):
+async def delete_bitget_account(request: Request, session: Session):
     await delete_bitget_account_settings(session)
+    service = getattr(request.app.state, "exchange_account_service", None)
+    if service is not None:
+        await service.invalidate_cache()
     return Response(status_code=204)
 
 
@@ -118,12 +125,19 @@ async def read_binance_account(session: Session):
 async def write_binance_account(
     data: BinanceAccountSettingsInput, request: Request, session: Session
 ):
-    return await save_binance_account_settings(
+    result = await save_binance_account_settings(
         session, request.app.state.settings.system_settings_key_file, data
     )
+    service = getattr(request.app.state, "exchange_account_binance_service", None)
+    if service is not None:
+        await service.invalidate_cache()
+    return result
 
 
 @router.delete("/exchange/binance", status_code=204)
-async def delete_binance_account(session: Session):
+async def delete_binance_account(request: Request, session: Session):
     await delete_binance_account_settings(session)
+    service = getattr(request.app.state, "exchange_account_binance_service", None)
+    if service is not None:
+        await service.invalidate_cache()
     return Response(status_code=204)

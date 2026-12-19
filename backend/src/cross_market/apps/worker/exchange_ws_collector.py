@@ -34,6 +34,10 @@ MIN_PUBLISH_INTERVAL_SECONDS = 0.5
 BACKOFF_SECONDS = (2.0, 5.0, 15.0, 30.0, 60.0)
 
 
+class _OwnerLost(RuntimeError):
+    """专用失锁异常，避免将驱动层普通 RuntimeError 误判为失锁而杀死整个 Worker。"""
+
+
 async def _write_status(
     runtime,
     *,
@@ -54,7 +58,7 @@ async def _write_status(
         started_monotonic=started_monotonic,
         ttl_seconds=180,
     ):
-        raise RuntimeError("任务所有权已失效")
+        raise _OwnerLost("任务所有权已失效")
 
 
 async def _list_bitget_targets(session_factory, list_targets, limit: int) -> dict[str, str]:
@@ -236,7 +240,7 @@ async def exchange_ws_collector(
                         last_sync = monotonic()
         except asyncio.CancelledError:
             raise
-        except RuntimeError:
+        except _OwnerLost:
             raise
         except Exception:
             logger.warning("", extra={"event": "exchange_ws_disconnected"})

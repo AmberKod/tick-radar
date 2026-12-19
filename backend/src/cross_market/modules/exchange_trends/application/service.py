@@ -89,6 +89,8 @@ class ExchangeTrendsService:
         self.lock_key = f"lock:exchange_trends:{slug}"
         self.symbols_key = f"exchange_trends:{slug}:symbols:v1"
         self.error_messages = _error_messages(venue)
+        # 串行化本进程内 ticker 滚动与后台 1H K 线锚点补齐对同一 Hash 的读-改-写。
+        self._anchor_lock = asyncio.Lock()
 
     async def _read_cache(self) -> ExchangeTrendsResponse | None:
         try:
@@ -290,22 +292,23 @@ class ExchangeTrendsService:
                         exc.code, f"{VENUE_LABELS[self.venue]} 公开行情请求失败"
                     ),
                 )
-            anchors = await self._read_anchors()
             contracts: list[ExchangeTrendContractDTO] = []
             updated_anchors: dict[str, dict] = {}
-            for ticker in tickers:
-                try:
-                    dto, anchor = build_contract_trend(
-                        ticker, anchors.get(ticker["symbol"]), received_at
-                    )
-                except TrendRecordError as exc:
-                    return self._fallback(
-                        old, now, exc.code, self.error_messages["INVALID_PROVIDER_RECORD"]
-                    )
-                contracts.append(ExchangeTrendContractDTO(**dto))
-                updated_anchors[ticker["symbol"]] = anchor
-            contracts.sort(key=lambda item: item.symbol)
-            await self._write_anchors(updated_anchors)
+            async with self._anchor_lock:
+                anchors = await self._read_anchors()
+                for ticker in tickers:
+                    try:
+                        dto, anchor = build_contract_trend(
+                            ticker, anchors.get(ticker["symbol"]), received_at
+                        )
+                    except TrendRecordError as exc:
+                        return self._fallback(
+                            old, now, exc.code, self.error_messages["INVALID_PROVIDER_RECORD"]
+                        )
+                    contracts.append(ExchangeTrendContractDTO(**dto))
+                    updated_anchors[ticker["symbol"]] = anchor
+                contracts.sort(key=lambda item: item.symbol)
+                await self._write_anchors(updated_anchors)
             response = ExchangeTrendsResponse(
                 venue=self.venue,
                 source=self.source_name,
@@ -371,7 +374,18 @@ class ExchangeTrendsService:
                 return
             batch = dict(buffer)
             buffer.clear()
-            await self._write_anchors(batch)
+            # 刷盘前在锁内重读最新锚点，保留期间 ticker 推进的 last_price/last_price_at。
+            async with self._anchor_lock:
+                latest_anchors = await self._read_anchors()
+                merged: dict[str, dict] = {}
+                for symbol, anchor in batch.items():
+                    current = latest_anchors.get(symbol)
+                    if isinstance(current, dict):
+                        if current.get("last_price") is not None:
+                            anchor["last_price"] = current.get("last_price")
+                            anchor["last_price_at"] = current.get("last_price_at")
+                    merged[symbol] = anchor
+                await self._write_anchors(merged)
 
         async def one(symbol: str) -> None:
             nonlocal done, failed

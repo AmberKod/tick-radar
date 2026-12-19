@@ -20,12 +20,21 @@ def valid_quote(quote) -> bool:
 
 
 async def collect_once(
-    session_factory, list_targets, quote_service, limit, *, publication_guard=None
+    session_factory,
+    list_targets,
+    quote_service,
+    limit,
+    *,
+    publication_guard=None,
+    collected_out: list[str] | None = None,
 ):
     async with asyncio.timeout(3):
         async with session_factory() as session:
             symbols = await list_targets(session, limit=limit)
     symbols = list(dict.fromkeys(symbols))[:limit]
+    if collected_out is not None:
+        collected_out.clear()
+        collected_out.extend(symbols)
     if not symbols:
         return "idle", 0, 0, "NO_SYMBOLS"
     async with asyncio.timeout(12):
@@ -88,19 +97,13 @@ async def quote_collector(runtime, *, session_factory, list_targets, quote_servi
                     quote_service,
                     limit,
                     publication_guard=(settings.worker_lock_key, runtime.owner),
+                    collected_out=collected_symbols,
                 )
         except TimeoutError:
             state, count, errors, code = "error", 0, 1, "COLLECTION_TIMEOUT"
         except Exception:
             # 异常可能包含连接口令或供应商原文，诊断只记录稳定代码。
             state, count, errors, code = "error", 0, 1, "COLLECTION_FAILED"
-        if state == "success" and count > 0 and closed_interval > interval:
-            try:
-                async with asyncio.timeout(2):
-                    async with session_factory() as session:
-                        collected_symbols = await list_targets(session, limit=limit)
-            except Exception:
-                collected_symbols = []
         sleep_seconds = interval
         if (
             state == "success"

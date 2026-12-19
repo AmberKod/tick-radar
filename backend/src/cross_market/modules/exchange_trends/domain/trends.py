@@ -168,7 +168,10 @@ def parse_binance_exchange_symbols(payload: object) -> dict[str, str]:
     return result
 
 
-def parse_binance_premium_index(payload: object) -> dict[str, dict]:
+def parse_binance_premium_index(
+    payload: object,
+    symbols: dict[str, str] | None = None,
+) -> dict[str, dict]:
     """解析全量 premiumIndex：标记价、指数价与最新资金费率；缺失字段保持 None。
 
     全量接口同时返回交割合约（如 `BTCUSDT_261225`，符号含下划线），它们不在永续目录内，
@@ -184,6 +187,8 @@ def parse_binance_premium_index(payload: object) -> dict[str, dict]:
         if not isinstance(symbol, str):
             raise TrendRecordError("INVALID_PROVIDER_RECORD")
         if SYMBOL_PATTERN.fullmatch(symbol) is None:
+            continue
+        if symbols is not None and symbol not in symbols:
             continue
         result[symbol] = {
             "mark_price": _optional_decimal(record.get("markPrice"), positive=True),
@@ -358,11 +363,16 @@ def update_anchor(anchor: dict | None, last_price: str, now: datetime) -> dict:
             updated["prev_hour_close"] = updated["last_price"]
         else:
             updated["prev_hour_close"] = None
+            # 停机或采集断档超过 1 小时导致锚点失效时，清除 bootstrapped_at 以触发后台自动重补。
+            if updated.get("hour_bucket") is not None:
+                updated["bootstrapped_at"] = None
         updated["hour_bucket"] = bucket_iso
     today = current.date().isoformat()
     if last_at is not None and isinstance(updated.get("last_price"), str):
         previous_day = last_at.date().isoformat()
         if previous_day < today:
+            if (current.date() - last_at.date()).days >= 2:
+                updated["bootstrapped_at"] = None
             closes = {
                 item["date"]: item["close"] for item in updated["daily_closes"]
             }

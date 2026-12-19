@@ -999,6 +999,15 @@ def test_parse_binance_account_and_spot_balances():
     minimal = parse_binance_positions(v3_style)
     assert minimal[0]["leverage"] is None and minimal[0]["margin_mode"] is None
     assert minimal[0]["break_even_price"] is None
+    # liquidationPrice 缺失或为空字符串时不得抛 TypeError（P0 回归）。
+    for missing_val in (None, ""):
+        no_liq = json.loads(json.dumps(BINANCE_POSITIONS_RAW[:1]))
+        if missing_val is None:
+            no_liq[0].pop("liquidationPrice", None)
+        else:
+            no_liq[0]["liquidationPrice"] = ""
+        parsed_no_liq = parse_binance_positions(no_liq)
+        assert parsed_no_liq[0]["liquidation_price"] is None
     # 线上现货余额含单字母零余额占位币种：零余额跳过；非零单字母币种可保留。
     mixed = {
         "balances": [
@@ -1094,7 +1103,7 @@ async def test_binance_private_source_maps_failures_to_stable_codes():
     )
     assert (
         await run(statuses={"/fapi/v2/positionRisk": httpx.Response(503, text="<html>")})
-        == "INVALID_PROVIDER_RECORD"
+        == "PROVIDER_HTTP_ERROR"
     )
     assert (
         await run(statuses={"/fapi/v1/time": httpx.Response(200, json={"serverTime": "x"})})

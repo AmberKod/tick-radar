@@ -8,7 +8,9 @@
 绝不补零、不跨场所拼接、不伪造源时点。
 """
 
+import asyncio
 from datetime import UTC, datetime
+from uuid import uuid4
 
 import httpx
 
@@ -32,6 +34,16 @@ from cross_market.modules.exchange_quotes.infrastructure.sources import (
 )
 
 ASSET_CLASS_BY_PRODUCT = {"PERP": "EXCHANGE_DERIVATIVE", "SPOT": "TOKENIZED_EQUITY"}
+
+
+def _is_older_source_time(incoming: str | None, existing: str | None) -> bool:
+    return bool(
+        existing
+        and incoming
+        and existing.isdigit()
+        and incoming.isdigit()
+        and int(incoming) < int(existing)
+    )
 SOURCE_BY_VENUE = {
     "BINANCE": "binance_usdm_public",
     "BITGET": "bitget_usdt_futures_public",
@@ -169,7 +181,12 @@ class ExchangeQuoteService:
                 "ENDPOINT_UNVERIFIED",
                 ERROR_MESSAGES["ENDPOINT_UNVERIFIED"],
             )
-        owner = await self.cache.acquire(symbol)
+        lease_held = False
+        try:
+            owner = await self.cache.acquire(symbol)
+            lease_held = owner is not None
+        except Exception:  # noqa: BLE001 - Redis 抖动时降级直连上游，避免 500
+            owner = uuid4().hex
         if owner is None:
             return self._fallback(
                 identity,
@@ -178,53 +195,92 @@ class ExchangeQuoteService:
                 "REFRESH_IN_PROGRESS",
                 ERROR_MESSAGES["REFRESH_IN_PROGRESS"],
             )
-        if not await self.cache.take_budget(self.budget_limit):
-            return self._fallback(
-                identity, old, now, "BUDGET_EXHAUSTED", ERROR_MESSAGES["BUDGET_EXHAUSTED"]
-            )
         try:
-            fields, received_at = await self.sources[venue].fetch(product, venue_symbol)
-        except ExchangeSourceFailure as exc:
-            failed = self._fallback(
-                identity,
-                old,
-                now,
-                exc.code,
-                ERROR_MESSAGES.get(exc.code, "公开接口请求失败"),
+            try:
+                budget_ok = await self.cache.take_budget(self.budget_limit)
+            except Exception:  # noqa: BLE001 - 预算键不可读时放行本次直连
+                budget_ok = True
+            if not budget_ok:
+                return self._fallback(
+                    identity, old, now, "BUDGET_EXHAUSTED", ERROR_MESSAGES["BUDGET_EXHAUSTED"]
+                )
+            try:
+                fields, received_at = await self.sources[venue].fetch(product, venue_symbol)
+            except ExchangeSourceFailure as exc:
+                latest = await self._read_single_cache(symbol)
+                if latest is not None and self._is_newer_live_cache(latest, old, now):
+                    # 期间 WS 已推送更新鲜的健康行情：保留 WS 实时缓存，不用慢 REST 失败覆写。
+                    return self._from_cache(latest, now)
+                failed = self._fallback(
+                    identity,
+                    latest or old,
+                    now,
+                    exc.code,
+                    ERROR_MESSAGES.get(exc.code, "公开接口请求失败"),
+                )
+                # 真实上游失败写回缓存，让纯读缓存的告警评估与只读快照立即感知错误状态。
+                try:
+                    await self.cache.write(
+                        symbol,
+                        failed.model_dump_json(),
+                        owner=owner,
+                        ttl=3600,
+                        publication_guard=publication_guard,
+                    )
+                except Exception:  # noqa: BLE001 - Redis 故障不影响返回失败状态
+                    pass
+                return failed
+            quote = ExchangeQuoteDTO(
+                **identity,
+                **{name: fields.get(name) for name in PARSED_FIELDS},
+                received_at=received_at,
+                attempted_at=now,
+                cache_age_seconds=0.0,
+                quality_status="UNKNOWN",
+                warnings=[WARNING, "不构成投资建议"],
             )
-            # 真实上游失败写回缓存，让纯读缓存的告警评估与只读快照立即感知错误状态。
+            latest = await self._read_single_cache(symbol)
+            if (
+                latest is not None
+                and latest.error is None
+                and _is_older_source_time(quote.source_time_raw, latest.source_time_raw)
+            ):
+                # 反乱序保护：期间 WS 已写入更新鲜的源端时间戳，不拿旧 REST 覆盖。
+                return self._from_cache(latest, now)
+            # 缓存写入失败不阻断本次只读响应；不发布 SSE 事件。
             try:
                 await self.cache.write(
                     symbol,
-                    failed.model_dump_json(),
+                    quote.model_dump_json(),
                     owner=owner,
                     ttl=3600,
                     publication_guard=publication_guard,
                 )
-            except Exception:  # noqa: BLE001 - Redis 故障不影响返回失败状态
+            except Exception:  # noqa: BLE001 - Redis 故障时降级为直连，不影响已取得的报价
                 pass
-            return failed
-        quote = ExchangeQuoteDTO(
-            **identity,
-            **{name: fields.get(name) for name in PARSED_FIELDS},
-            received_at=received_at,
-            attempted_at=now,
-            cache_age_seconds=0.0,
-            quality_status="UNKNOWN",
-            warnings=[WARNING, "不构成投资建议"],
-        )
-        # 缓存写入失败不阻断本次只读响应；不发布 SSE 事件。
+            return quote
+        finally:
+            if lease_held:
+                try:
+                    await self.cache.release(symbol, owner)
+                except Exception:  # noqa: BLE001 - 释放失败由 20s TTL 兜底
+                    pass
+
+    async def _read_single_cache(self, symbol: str) -> ExchangeQuoteDTO | None:
         try:
-            await self.cache.write(
-                symbol,
-                quote.model_dump_json(),
-                owner=owner,
-                ttl=3600,
-                publication_guard=publication_guard,
-            )
-        except Exception:  # noqa: BLE001 - Redis 故障时降级为直连，不影响已取得的报价
-            pass
-        return quote
+            raw = await self.cache.read(symbol)
+            return ExchangeQuoteDTO.model_validate_json(raw) if raw else None
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _is_newer_live_cache(
+        self, latest: ExchangeQuoteDTO, previous: ExchangeQuoteDTO | None, now: datetime
+    ) -> bool:
+        if not self._is_fresh(latest, now):
+            return False
+        if previous is None or previous.received_at is None:
+            return True
+        return latest.received_at is not None and latest.received_at > previous.received_at
 
     def _parse_symbols(
         self, symbols: list[str], *, max_items: int
@@ -309,8 +365,9 @@ class ExchangeQuoteService:
         except Exception:  # noqa: BLE001 - 缓存故障按未命中处理，仍可直连上游
             cached = [None] * len(parsed)
 
-        quotes: list[ExchangeQuoteDTO] = []
-        for item, raw in zip(parsed, cached, strict=True):
+        semaphore = asyncio.Semaphore(5)
+
+        async def _resolve_one(item, raw) -> ExchangeQuoteDTO:
             old: ExchangeQuoteDTO | None = None
             if raw:
                 try:
@@ -318,18 +375,20 @@ class ExchangeQuoteService:
                 except ValueError:
                     old = None
             if old is not None and not refresh and self._is_fresh(old, now):
-                quotes.append(self._from_cache(old, now))
-                continue
-            quotes.append(
-                await self._refresh(
+                return self._from_cache(old, now)
+            async with semaphore:
+                return await self._refresh(
                     self._identity(*item),
                     *item,
                     old,
                     now,
                     publication_guard=publication_guard,
                 )
-            )
-        return ExchangeQuotesResponse(quotes=quotes, checked_at=now)
+
+        quotes = await asyncio.gather(
+            *(_resolve_one(item, raw) for item, raw in zip(parsed, cached, strict=True))
+        )
+        return ExchangeQuotesResponse(quotes=list(quotes), checked_at=now)
 
     def _is_fresh(self, old: ExchangeQuoteDTO, now: datetime) -> bool:
         if (
@@ -364,13 +423,7 @@ class ExchangeQuoteService:
             raw_old = await self.cache.read(symbol)
             if raw_old:
                 old = ExchangeQuoteDTO.model_validate_json(raw_old)
-                if (
-                    old.source_time_raw
-                    and incoming_ts
-                    and old.source_time_raw.isdigit()
-                    and incoming_ts.isdigit()
-                    and int(incoming_ts) < int(old.source_time_raw)
-                ):
+                if _is_older_source_time(incoming_ts, old.source_time_raw):
                     return None
         except Exception:  # noqa: BLE001 - 旧缓存不可读时继续写入新值
             pass
@@ -393,4 +446,3 @@ class ExchangeQuoteService:
             publication_guard=publication_guard,
         )
         return quote if written else None
-

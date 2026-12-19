@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Literal
 from urllib.parse import urlsplit
@@ -21,6 +22,7 @@ ChannelName = Literal["FEISHU", "BARK", "TELEGRAM"]
 CHANNELS: tuple[ChannelName, ...] = ("FEISHU", "BARK", "TELEGRAM")
 FEISHU_HOSTS = frozenset({"open.feishu.cn", "open.larksuite.com"})
 DEFAULT_BARK_SERVER = "https://api.day.app"
+logger = logging.getLogger(__name__)
 
 KEYS: dict[str, str] = {
     "FEISHU": "notifications.feishu",
@@ -78,11 +80,15 @@ def _invalid(message: str) -> AppError:
 
 
 def _validate_feishu_url(value: str) -> str:
-    url = urlsplit(value)
+    try:
+        url = urlsplit(value)
+        port = url.port
+    except ValueError as exc:
+        raise _invalid("飞书 Webhook 地址格式无效") from exc
     if (
         url.scheme != "https"
         or url.hostname not in FEISHU_HOSTS
-        or url.port not in (None, 443)
+        or port not in (None, 443)
         or url.username
         or not url.path.startswith("/open-apis/bot/v2/hook/")
     ):
@@ -91,21 +97,29 @@ def _validate_feishu_url(value: str) -> str:
 
 
 def _validate_bark_url(value: str) -> str:
-    url = urlsplit(value)
+    try:
+        url = urlsplit(value)
+        _ = url.port
+    except ValueError as exc:
+        raise _invalid("Bark 服务地址格式无效") from exc
     if url.scheme != "https" or not url.hostname or url.username or url.query:
         raise _invalid("Bark 服务地址必须是不含凭据和查询参数的 HTTPS 地址")
     return value.rstrip("/")
 
 
 def _validate_telegram(token: str, chat_id: str, proxy: str) -> None:
-    if bool(token) != bool(chat_id):
+    if not token or not chat_id:
         raise _invalid("Telegram 的 Bot Token 与 Chat ID 必须同时配置")
     if token and not re.fullmatch(r"[0-9]{3,20}:[A-Za-z0-9_-]{20,80}", token):
         raise _invalid("Telegram Bot Token 格式无效")
     if chat_id and not re.fullmatch(r"-?[0-9]{1,20}|@[A-Za-z0-9_]{4,64}", chat_id):
         raise _invalid("Telegram Chat ID 须为数字 ID 或 @频道名")
     if proxy:
-        parsed = urlsplit(proxy)
+        try:
+            parsed = urlsplit(proxy)
+            _ = parsed.port
+        except ValueError as exc:
+            raise _invalid("Telegram 代理地址格式无效") from exc
         if parsed.scheme not in ("http", "https") or not parsed.hostname:
             raise _invalid("Telegram 代理必须是 HTTP 或 HTTPS 代理地址")
 
@@ -243,49 +257,64 @@ async def save_channel_settings(
 async def load_runtime_configs(session, key_file: str) -> dict[str, dict]:
     """Worker 与渠道状态接口共用的运行时配置；含解密后的凭据，不得写入日志或响应。"""
     configs: dict[str, dict] = {}
-    email = await get_email_settings(session, key_file, include_password=True)
-    if email:
-        email["to_addresses"] = [
-            address.strip() for address in email["to_addresses"].split(",") if address.strip()
-        ]
-        configs["EMAIL"] = email
+    # 按渠道独立容错：单个渠道密文损坏或解密失败只跳过该渠道，不拖垮其他健康渠道与站内信。
+    try:
+        email = await get_email_settings(session, key_file, include_password=True)
+        if email:
+            email["to_addresses"] = [
+                address.strip()
+                for address in email["to_addresses"].split(",")
+                if address.strip()
+            ]
+            configs["EMAIL"] = email
+    except Exception:  # noqa: BLE001 - 不输出异常原文，避免泄露配置内容
+        logger.warning("", extra={"event": "channel_config_load_failed", "channel": "EMAIL"})
     rows = {
         row.key: row
         for row in await session.scalars(
             select(SystemSetting).where(SystemSetting.key.in_(tuple(KEYS.values())))
         )
     }
-    feishu = _record(rows.get(KEYS["FEISHU"]))
-    if feishu and feishu.get("webhook_url_ciphertext"):
-        configs["FEISHU"] = {
-            "webhook_url": decrypt_secret(
-                key_file, feishu["webhook_url_ciphertext"], AADS["FEISHU"]
-            ),
-            "secret": (
-                decrypt_secret(key_file, feishu["secret_ciphertext"], AADS["FEISHU"])
-                if feishu.get("secret_ciphertext")
-                else ""
-            ),
-        }
-    bark = _record(rows.get(KEYS["BARK"]))
-    if bark and bark.get("device_key_ciphertext"):
-        configs["BARK"] = {
-            "server_url": bark.get("server_url", DEFAULT_BARK_SERVER),
-            "device_key": decrypt_secret(
-                key_file, bark["device_key_ciphertext"], AADS["BARK"]
-            ),
-        }
-    telegram = _record(rows.get(KEYS["TELEGRAM"]))
-    if telegram and telegram.get("bot_token_ciphertext"):
-        configs["TELEGRAM"] = {
-            "bot_token": decrypt_secret(
-                key_file, telegram["bot_token_ciphertext"], AADS["TELEGRAM"]
-            ),
-            "chat_id": telegram.get("chat_id", ""),
-            "proxy_url": (
-                decrypt_secret(key_file, telegram["proxy_url_ciphertext"], AADS["TELEGRAM"])
-                if telegram.get("proxy_url_ciphertext")
-                else ""
-            ),
-        }
+    try:
+        feishu = _record(rows.get(KEYS["FEISHU"]))
+        if feishu and feishu.get("webhook_url_ciphertext"):
+            configs["FEISHU"] = {
+                "webhook_url": decrypt_secret(
+                    key_file, feishu["webhook_url_ciphertext"], AADS["FEISHU"]
+                ),
+                "secret": (
+                    decrypt_secret(key_file, feishu["secret_ciphertext"], AADS["FEISHU"])
+                    if feishu.get("secret_ciphertext")
+                    else ""
+                ),
+            }
+    except Exception:  # noqa: BLE001
+        logger.warning("", extra={"event": "channel_config_load_failed", "channel": "FEISHU"})
+    try:
+        bark = _record(rows.get(KEYS["BARK"]))
+        if bark and bark.get("device_key_ciphertext"):
+            configs["BARK"] = {
+                "server_url": bark.get("server_url", DEFAULT_BARK_SERVER),
+                "device_key": decrypt_secret(
+                    key_file, bark["device_key_ciphertext"], AADS["BARK"]
+                ),
+            }
+    except Exception:  # noqa: BLE001
+        logger.warning("", extra={"event": "channel_config_load_failed", "channel": "BARK"})
+    try:
+        telegram = _record(rows.get(KEYS["TELEGRAM"]))
+        if telegram and telegram.get("bot_token_ciphertext"):
+            configs["TELEGRAM"] = {
+                "bot_token": decrypt_secret(
+                    key_file, telegram["bot_token_ciphertext"], AADS["TELEGRAM"]
+                ),
+                "chat_id": telegram.get("chat_id", ""),
+                "proxy_url": (
+                    decrypt_secret(key_file, telegram["proxy_url_ciphertext"], AADS["TELEGRAM"])
+                    if telegram.get("proxy_url_ciphertext")
+                    else ""
+                ),
+            }
+    except Exception:  # noqa: BLE001
+        logger.warning("", extra={"event": "channel_config_load_failed", "channel": "TELEGRAM"})
     return configs
