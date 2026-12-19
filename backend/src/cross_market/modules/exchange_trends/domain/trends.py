@@ -20,6 +20,10 @@ SYMBOL_PATTERN = re.compile(r"[A-Z0-9\u4e00-\u9fff]{2,40}")
 HOUR_MS = 3_600_000
 DAILY_ANCHOR_DAYS = 7
 MAX_DAILY_CLOSES = 8
+MAX_MINUTE_POINTS = 16
+FIVE_MINUTE_MIN_AGE_SECONDS = 240
+FIVE_MINUTE_MAX_AGE_SECONDS = 450
+FIVE_MINUTE_TARGET_SECONDS = 300
 PCT_QUANT = Decimal("0.01")
 
 
@@ -313,6 +317,7 @@ def empty_anchor() -> dict:
         "prev_hour_close": None,
         "hour_bucket": None,
         "daily_closes": [],
+        "minute_points": [],
         "last_price": None,
         "last_price_at": None,
         "bootstrapped_at": None,
@@ -342,11 +347,58 @@ def build_anchor_from_hourly_bars(bars: list[dict], now: datetime) -> dict:
     return anchor
 
 
+def _normalize_minute_points(value: object) -> list[dict]:
+    """整理最近分钟级滚动价格点（按分钟桶升序，最多保留 16 个点用于 5 分钟涨跌计算）。"""
+    if not isinstance(value, list):
+        return []
+    merged: dict[int, str] = {}
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        ts = item.get("t")
+        price = item.get("p")
+        if not isinstance(ts, int) or isinstance(ts, bool) or ts <= 0:
+            continue
+        try:
+            number = Decimal(str(price))
+        except (InvalidOperation, ValueError):
+            continue
+        if not number.is_finite() or number <= 0:
+            continue
+        merged[ts] = str(price)
+    ordered = sorted(merged.items())[-MAX_MINUTE_POINTS:]
+    return [{"t": ts, "p": price} for ts, price in ordered]
+
+
+def anchor_5m_price(anchor: dict, now: datetime) -> str | None:
+    """从分钟滚动点中取距当前最接近 5 分钟前（4–7.5 分钟窗口内）的价格；缺失返回 None。"""
+    current_sec = int(now.astimezone(UTC).timestamp())
+    points = _normalize_minute_points(anchor.get("minute_points"))
+    best_price: str | None = None
+    best_distance: int | None = None
+    for item in points:
+        age = current_sec - item["t"]
+        if not FIVE_MINUTE_MIN_AGE_SECONDS <= age <= FIVE_MINUTE_MAX_AGE_SECONDS:
+            continue
+        distance = abs(age - FIVE_MINUTE_TARGET_SECONDS)
+        if best_distance is None or distance < best_distance:
+            best_distance = distance
+            best_price = item["p"]
+    return best_price
+
+
 def update_anchor(anchor: dict | None, last_price: str, now: datetime) -> dict:
     """按最新价推进小时/日滚动：小时切换把上一小时最后观测价作为 1 小时锚点。"""
     current = now.astimezone(UTC)
     updated = dict(anchor) if isinstance(anchor, dict) else empty_anchor()
     updated["daily_closes"] = _normalize_daily_closes(updated.get("daily_closes"))
+    minute_points = _normalize_minute_points(updated.get("minute_points"))
+    minute_bucket = int(current.timestamp() // 60) * 60
+    point_map = {item["t"]: item["p"] for item in minute_points}
+    point_map[minute_bucket] = last_price
+    updated["minute_points"] = _normalize_minute_points(
+        [{"t": ts, "p": price} for ts, price in sorted(point_map.items())]
+    )
     bucket = hour_bucket(current)
     bucket_iso = bucket.isoformat()
     previous_bucket = (bucket - timedelta(hours=1)).isoformat()
@@ -457,6 +509,7 @@ def build_contract_trend(
         "last_price": ticker["last_price"],
         "mark_price": ticker.get("mark_price"),
         "index_price": ticker.get("index_price"),
+        "change_5m_pct": change_pct(ticker["last_price"], anchor_5m_price(updated, now)),
         "change_1h_pct": change_pct(ticker["last_price"], updated.get("prev_hour_close")),
         "change_24h_pct": change_24h,
         "change_7d_pct": change_pct(ticker["last_price"], anchor_7d_price(updated, now)),

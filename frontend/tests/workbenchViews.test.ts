@@ -53,6 +53,12 @@ vi.mock('../src/modules/settings/api', () => ({
   getBinanceAccountSettings: vi.fn(),
   saveBinanceAccountSettings: vi.fn(),
   disableBinanceAccountSettings: vi.fn(),
+  getTrendDigests: vi.fn().mockResolvedValue({ items: [] }),
+  createTrendDigest: vi.fn(),
+  updateTrendDigest: vi.fn(),
+  deleteTrendDigest: vi.fn(),
+  previewTrendDigest: vi.fn(),
+  sendTrendDigestNow: vi.fn(),
 }))
 
 vi.mock('../src/modules/exchange_account/api', () => ({
@@ -410,6 +416,7 @@ describe('P0 工作台主视图与正式页面', () => {
     expect(wrapper.text()).toContain('已启用 1 个外部通知渠道')
     expect(wrapper.text()).toContain('外部通知渠道配置')
     expect(wrapper.text()).toContain('飞书自定义机器人')
+    expect(wrapper.find('[data-testid="settings-feishu-app-form"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="settings-channel-configs"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="settings-bitget-account"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('Bitget 合约账户（只读）')

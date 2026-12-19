@@ -73,6 +73,12 @@ EXCHANGE_TRENDS_DETAILS = {
     "error": "Bitget 合约趋势采集失败，请检查网络出口或代理配置",
     "idle": "暂无可用合约趋势数据",
 }
+TREND_DIGEST_DETAILS = {
+    "success": "定时趋势播报已入队投递",
+    "partial": "部分定时趋势播报跳过",
+    "error": "定时趋势播报任务异常",
+    "idle": "暂无到期的定时趋势播报",
+}
 
 
 def _snapshot_detail(state: str, code: object) -> str:
@@ -216,6 +222,16 @@ async def task_statuses(redis, settings) -> list[TaskStatus]:
                 bool(getattr(settings, "exchange_trends_enabled", False)),
                 getattr(settings, "exchange_trends_refresh_interval_seconds", 60),
                 EXCHANGE_TRENDS_DETAILS,
+            ),
+        )
+    if hasattr(settings, "trend_digest_enabled"):
+        specs.insert(
+            len(specs) - 1,
+            (
+                "trend_digest_dispatcher",
+                bool(getattr(settings, "trend_digest_enabled", False)),
+                15,
+                TREND_DIGEST_DETAILS,
             ),
         )
     # 仅在显式配置了 Finnhub Key 时暴露美股 WebSocket 推流状态，未配置时保持既有任务列表不变。

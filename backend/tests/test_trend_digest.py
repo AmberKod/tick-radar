@@ -1,0 +1,339 @@
+"""定时趋势播报与 5 分钟滚动锚点 / 飞书卡片 / Telegram 分段专项测试。"""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import fakeredis.aioredis
+import httpx
+import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+from pydantic import SecretStr
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from cross_market.modules.exchange_trends.domain.trends import (
+    anchor_5m_price,
+    build_contract_trend,
+    empty_anchor,
+    update_anchor,
+)
+from cross_market.modules.exchange_trends.infrastructure.models import ExchangeTrendCandidate
+from cross_market.modules.notifications.application import service as notif_service
+from cross_market.modules.notifications.application.trend_digest import (
+    DigestServices,
+    current_slot,
+    run_due_trend_digests,
+    send_trend_digest_now,
+)
+from cross_market.modules.notifications.infrastructure import channels
+from cross_market.modules.notifications.infrastructure.models import (
+    InboxMessage,
+    NotificationDelivery,
+    NotificationOutbox,
+)
+from cross_market.modules.notifications.interfaces.router import router as notif_router
+from cross_market.modules.portfolio.infrastructure.models import Account, PositionProjection
+from cross_market.modules.securities.infrastructure.models import Security
+from cross_market.modules.system.application.trend_digest_settings import (
+    TrendDigestRuleInput,
+    create_trend_digest,
+    list_trend_digests,
+)
+from cross_market.modules.system.infrastructure.models import SystemSetting
+from cross_market.modules.watchlist.infrastructure.models import WatchlistGroup, WatchlistItem
+from cross_market.shared.exceptions import register_exception_handlers
+
+TABLES = [
+    SystemSetting.__table__,
+    Security.__table__,
+    WatchlistGroup.__table__,
+    WatchlistItem.__table__,
+    Account.__table__,
+    PositionProjection.__table__,
+    ExchangeTrendCandidate.__table__,
+    NotificationOutbox.__table__,
+    NotificationDelivery.__table__,
+    InboxMessage.__table__,
+]
+TOKEN = {"Authorization": "Bearer test-token"}
+
+
+def test_five_minute_rolling_anchor_computes_change_5m_pct():
+    t0 = datetime(2026, 12, 19, 4, 0, tzinfo=UTC)
+    anchor = empty_anchor()
+    # 连续推进 6 分钟，第 0 分钟价格 100，第 5 分钟价格 102.5 -> +2.50%
+    for minute, price in [(0, "100"), (1, "100.5"), (2, "101"), (3, "101.2"), (4, "102")]:
+        anchor = update_anchor(anchor, price, t0 + timedelta(minutes=minute))
+    t5 = t0 + timedelta(minutes=5)
+    assert anchor_5m_price(anchor, t5) == "100"
+    dto, updated = build_contract_trend(
+        {
+            "symbol": "BTCUSDT",
+            "last_price": "102.5",
+            "change_24h_raw": "0.025",
+            "source_time_raw": "1797653100000",
+        },
+        anchor,
+        t5,
+    )
+    assert dto["change_5m_pct"] == "2.50"
+    assert len(updated["minute_points"]) == 6
+
+
+async def test_feishu_interactive_card_and_telegram_chunking():
+    seen_feishu = []
+
+    def feishu_handler(request):
+        seen_feishu.append(json.loads(request.content))
+        return httpx.Response(200, json={"code": 0})
+
+    sender = channels.ChannelSender(transport=httpx.MockTransport(feishu_handler))
+    sender.configs = {
+        "FEISHU": {"webhook_url": "https://open.feishu.cn/open-apis/bot/v2/hook/qa", "secret": "s"}
+    }
+    card = {
+        "config": {"wide_screen_mode": True},
+        "header": {"title": {"tag": "plain_text", "content": "趋势卡片"}, "template": "red"},
+        "elements": [{"tag": "div", "text": {"tag": "lark_md", "content": "**BTCUSDT** +2.50%"}}],
+    }
+    async with sender:
+        await sender.send("FEISHU", "标题", "短正文", {"feishu_card": card})
+    assert seen_feishu[0]["msg_type"] == "interactive"
+    assert seen_feishu[0]["card"]["header"]["template"] == "red"
+    assert "sign" in seen_feishu[0]
+
+    # Telegram 超长消息按换行自动拆分为多段发送
+    seen_tg = []
+
+    def tg_handler(request):
+        seen_tg.append(json.loads(request.content))
+        return httpx.Response(200, json={"ok": True})
+
+    long_text = "\n".join(f"LINE-{idx:03d}: " + ("X" * 90) for idx in range(60))
+    tg_sender = channels.ChannelSender(transport=httpx.MockTransport(tg_handler))
+    tg_sender.configs = {
+        "TELEGRAM": {
+            "bot_token": "123456:AAaaBBbbCCccDDddEEeeFFffGGgg",
+            "chat_id": "99",
+            "proxy_url": "",
+        }
+    }
+    async with tg_sender:
+        await tg_sender.send("TELEGRAM", "长报告", "短正文", {"full_text": long_text})
+    assert len(seen_tg) >= 2
+    assert all(len(item["text"]) <= 3800 for item in seen_tg)
+
+
+@pytest.fixture
+async def factory(tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'digest.db'}")
+    async with engine.begin() as conn:
+        for table in TABLES:
+            await conn.run_sync(table.create)
+    yield async_sessionmaker(engine, expire_on_commit=False)
+    await engine.dispose()
+
+
+def _fake_services(redis):
+    bitget_pos = SimpleNamespace(
+        account=SimpleNamespace(account_equity="568.04", unrealized_pl="-12.30"),
+        positions=[
+            SimpleNamespace(
+                symbol="BTCUSDT",
+                hold_side="long",
+                leverage="20",
+                mark_price="95200",
+                unrealized_pl="18.50",
+            ),
+            SimpleNamespace(
+                symbol="ETHUSDT",
+                hold_side="short",
+                leverage="10",
+                mark_price="3400",
+                unrealized_pl="-30.80",
+            ),
+        ],
+    )
+    bitget_trends = SimpleNamespace(
+        contracts=[
+            SimpleNamespace(
+                symbol="BTCUSDT",
+                last_price="95200",
+                change_5m_pct="1.85",
+                change_1h_pct="2.40",
+                change_24h_pct="3.10",
+                change_7d_pct="5.00",
+            ),
+            SimpleNamespace(
+                symbol="ETHUSDT",
+                last_price="3400",
+                change_5m_pct="-0.60",
+                change_1h_pct="-1.10",
+                change_24h_pct="-2.00",
+                change_7d_pct="-4.00",
+            ),
+            SimpleNamespace(
+                symbol="SOLUSDT",
+                last_price="210",
+                change_5m_pct="3.20",
+                change_1h_pct="4.50",
+                change_24h_pct="6.80",
+                change_7d_pct="12.00",
+            ),
+        ]
+    )
+    stock_quotes = SimpleNamespace(
+        quotes=[
+            SimpleNamespace(
+                symbol="CN:600519",
+                name="贵州茅台",
+                price="1542.00",
+                change_percent="2.15",
+            )
+        ]
+    )
+    return DigestServices(
+        exchange_account_bitget=SimpleNamespace(get_positions=AsyncMock(return_value=bitget_pos)),
+        exchange_trends_bitget=SimpleNamespace(get_trends=AsyncMock(return_value=bitget_trends)),
+        quote_service=SimpleNamespace(snapshot=AsyncMock(return_value=stock_quotes)),
+        redis=redis,
+    )
+
+
+async def test_trend_digest_builds_contracts_candidates_stocks_and_dispatches_to_selected_channels(
+    factory,
+):
+    redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    services = _fake_services(redis)
+    now = datetime(2026, 12, 19, 4, 7, tzinfo=UTC)  # 北京时间 12:07 -> 5m slot = 12:05
+
+    async with factory() as session:
+        async with session.begin():
+            sec = Security(
+                id="sec-1",
+                symbol="CN:600519",
+                name="贵州茅台",
+                market="CN",
+                exchange="SSE",
+                security_type="STOCK",
+                currency="CNY",
+                status="ACTIVE",
+                asset_class="EQUITY",
+            )
+            grp = WatchlistGroup(id="grp-1", name="核心", position=1)
+            wl = WatchlistItem(id="wl-1", group_id="grp-1", security_id="sec-1", position=1)
+            cand = ExchangeTrendCandidate(venue="BITGET", symbol="SOLUSDT")
+            session.add_all([sec, grp, wl, cand])
+            rule = await create_trend_digest(
+                session,
+                TrendDigestRuleInput(
+                    name="5分钟全监控快报",
+                    enabled=True,
+                    interval_minutes=5,
+                    channels=["FEISHU", "EMAIL"],
+                    scopes=["BITGET_POSITIONS", "BITGET_CANDIDATES", "STOCK_WATCHLIST"],
+                    min_change_pct="1.5",
+                    top_n=10,
+                ),
+            )
+
+    # 第 1 轮运行：命中槽位 12:05，且最大异动 SOLUSDT +3.20% >= 1.5% -> 仅写入 FEISHU 与 EMAIL
+    async with factory() as session:
+        async with session.begin():
+            outcome = await run_due_trend_digests(session, services, now=now)
+            assert outcome == {"enqueued": 1, "skipped": 0, "enabled": 1}
+
+    async with factory() as session:
+        rows = list(
+            await session.scalars(select(NotificationOutbox).order_by(NotificationOutbox.channel))
+        )
+        assert [row.channel for row in rows] == ["EMAIL", "FEISHU"]
+        assert rows[0].payload["explicit_channels"] is True
+        assert "BTCUSDT" in rows[0].payload["full_text"]
+        assert "SOLUSDT" in rows[0].payload["full_text"]
+        assert "CN:600519" in rows[0].payload["full_text"]
+        assert rows[0].payload["feishu_card"]["header"]["template"] == "red"
+        saved = (await list_trend_digests(session)).items[0]
+        assert saved.last_slot == current_slot(5, now)
+        assert saved.last_status == "SENT"
+
+    # 同槽位再次运行：幂等跳过，不重复入队
+    async with factory() as session:
+        async with session.begin():
+            second = await run_due_trend_digests(session, services, now=now + timedelta(seconds=30))
+            assert second == {"enqueued": 0, "skipped": 0, "enabled": 1}
+
+    # 验证显式渠道不向未选中的 TELEGRAM/BARK 自动派生
+    async with factory() as session:
+        async with session.begin():
+            manual = await send_trend_digest_now(session, rule.id, services, now=now)
+            assert manual.channels == ["FEISHU", "EMAIL"]
+            await notif_service.dispatch_pending(
+                session, now=now, channels=("FEISHU", "EMAIL", "TELEGRAM", "BARK")
+            )
+            all_channels = sorted(
+                set(await session.scalars(select(NotificationOutbox.channel)))
+            )
+            assert all_channels == ["EMAIL", "FEISHU"]
+
+
+async def test_trend_digest_http_crud_and_preview(factory):
+    redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    services = _fake_services(redis)
+    app = FastAPI()
+    app.state.settings = SimpleNamespace(api_token=SecretStr("test-token"))
+    app.state.session_factory = factory
+    app.state.engine = factory.kw["bind"]
+    app.state.redis = redis
+    app.state.exchange_account_service = services.exchange_account_bitget
+    app.state.exchange_trends_service = services.exchange_trends_bitget
+    app.state.quote_service = services.quote_service
+    register_exception_handlers(app)
+    app.include_router(notif_router)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        created = await client.post(
+            "/api/v1/notifications/trend-digests",
+            headers=TOKEN,
+            json={
+                "name": "每小时趋势汇总",
+                "enabled": False,
+                "interval_minutes": 60,
+                "channels": ["FEISHU", "TELEGRAM"],
+                "scopes": ["BITGET_POSITIONS"],
+                "min_change_pct": "0",
+                "top_n": 10,
+                "quiet_start": "01:00",
+                "quiet_end": "08:00",
+            },
+        )
+        assert created.status_code == 201
+        rule_id = created.json()["id"]
+
+        listed = await client.get("/api/v1/notifications/trend-digests", headers=TOKEN)
+        assert listed.status_code == 200 and len(listed.json()["items"]) == 1
+
+        preview = await client.post(
+            f"/api/v1/notifications/trend-digests/{rule_id}/preview", headers=TOKEN
+        )
+        assert preview.status_code == 200
+        body = preview.json()
+        assert body["item_count"] == 2
+        assert "BTCUSDT" in body["full_text"]
+        assert body["feishu_card"]["header"]["title"]["content"] == body["title"]
+
+        sent = await client.post(
+            f"/api/v1/notifications/trend-digests/{rule_id}/send-now", headers=TOKEN
+        )
+        assert sent.status_code == 200
+        assert sent.json()["channels"] == ["FEISHU", "TELEGRAM"]
+
+        deleted = await client.delete(
+            f"/api/v1/notifications/trend-digests/{rule_id}", headers=TOKEN
+        )
+        assert deleted.status_code == 204

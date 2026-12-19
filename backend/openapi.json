@@ -543,6 +543,7 @@
             "schema": {
               "enum": [
                 "FEISHU",
+                "FEISHU_APP",
                 "BARK",
                 "TELEGRAM"
               ],
@@ -633,6 +634,7 @@
             "schema": {
               "enum": [
                 "FEISHU",
+                "FEISHU_APP",
                 "BARK",
                 "TELEGRAM"
               ],
@@ -733,6 +735,7 @@
             "schema": {
               "enum": [
                 "FEISHU",
+                "FEISHU_APP",
                 "BARK",
                 "TELEGRAM"
               ],
@@ -11546,6 +11549,7 @@
                   "enum": [
                     "IN_APP",
                     "FEISHU",
+                    "FEISHU_APP",
                     "BARK",
                     "TELEGRAM",
                     "EMAIL"
@@ -11884,6 +11888,519 @@
             "HTTPBearer": []
           }
         ]
+      }
+    },
+    "/api/v1/notifications/trend-digests": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "List Digests",
+        "operationId": "list_digests_api_v1_notifications_trend_digests_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrendDigestListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Create Digest",
+        "operationId": "create_digest_api_v1_notifications_trend_digests_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrendDigestRuleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrendDigestRule"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/notifications/trend-digests/{rule_id}": {
+      "put": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Update Digest",
+        "operationId": "update_digest_api_v1_notifications_trend_digests__rule_id__put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "rule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Rule Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrendDigestRuleInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrendDigestRule"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Delete Digest",
+        "operationId": "delete_digest_api_v1_notifications_trend_digests__rule_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "rule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Rule Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/trend-digests/{rule_id}/preview": {
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Preview Digest",
+        "operationId": "preview_digest_api_v1_notifications_trend_digests__rule_id__preview_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "rule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Rule Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrendDigestPreviewResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/trend-digests/{rule_id}/send-now": {
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Send Digest Now",
+        "operationId": "send_digest_now_api_v1_notifications_trend_digests__rule_id__send_now_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "rule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Rule Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrendDigestSendNowResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
       }
     },
     "/api/v1/analytics/overview": {
@@ -16446,6 +16963,37 @@
             "title": "Clear Secret",
             "default": false
           },
+          "feishu_domain": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Feishu Domain",
+            "default": "https://open.feishu.cn"
+          },
+          "app_id": {
+            "type": "string",
+            "maxLength": 128,
+            "title": "App Id",
+            "default": ""
+          },
+          "app_secret": {
+            "type": "string",
+            "format": "password",
+            "title": "App Secret",
+            "default": "",
+            "writeOnly": true
+          },
+          "receive_id_type": {
+            "type": "string",
+            "maxLength": 16,
+            "title": "Receive Id Type",
+            "default": "open_id"
+          },
+          "receive_id": {
+            "type": "string",
+            "maxLength": 128,
+            "title": "Receive Id",
+            "default": ""
+          },
           "server_url": {
             "type": "string",
             "maxLength": 2000,
@@ -16517,6 +17065,7 @@
             "type": "string",
             "enum": [
               "FEISHU",
+              "FEISHU_APP",
               "BARK",
               "TELEGRAM"
             ],
@@ -16535,6 +17084,31 @@
             "type": "boolean",
             "title": "Secret Configured",
             "default": false
+          },
+          "feishu_domain": {
+            "type": "string",
+            "title": "Feishu Domain",
+            "default": "https://open.feishu.cn"
+          },
+          "app_id": {
+            "type": "string",
+            "title": "App Id",
+            "default": ""
+          },
+          "app_secret_configured": {
+            "type": "boolean",
+            "title": "App Secret Configured",
+            "default": false
+          },
+          "receive_id_type": {
+            "type": "string",
+            "title": "Receive Id Type",
+            "default": "open_id"
+          },
+          "receive_id": {
+            "type": "string",
+            "title": "Receive Id",
+            "default": ""
           },
           "server_url": {
             "type": "string",
@@ -19140,6 +19714,17 @@
             ],
             "title": "Index Price"
           },
+          "change_5m_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change 5M Pct"
+          },
           "change_1h_pct": {
             "anyOf": [
               {
@@ -19335,6 +19920,11 @@
             },
             "type": "array",
             "title": "Contracts"
+          },
+          "anchors_5m_ready": {
+            "type": "integer",
+            "title": "Anchors 5M Ready",
+            "default": 0
           },
           "anchors_1h_ready": {
             "type": "integer",
@@ -21577,6 +22167,7 @@
             "enum": [
               "IN_APP",
               "FEISHU",
+              "FEISHU_APP",
               "BARK",
               "TELEGRAM",
               "EMAIL"
@@ -21788,6 +22379,7 @@
             "enum": [
               "IN_APP",
               "FEISHU",
+              "FEISHU_APP",
               "BARK",
               "TELEGRAM",
               "EMAIL"
@@ -29751,6 +30343,373 @@
           "detail"
         ],
         "title": "TaskStatus"
+      },
+      "TrendDigestListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TrendDigestRule"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "TrendDigestListResponse"
+      },
+      "TrendDigestPreviewResponse": {
+        "properties": {
+          "rule_id": {
+            "type": "string",
+            "title": "Rule Id"
+          },
+          "rule_name": {
+            "type": "string",
+            "title": "Rule Name"
+          },
+          "slot": {
+            "type": "string",
+            "title": "Slot"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "short_body": {
+            "type": "string",
+            "title": "Short Body"
+          },
+          "full_text": {
+            "type": "string",
+            "title": "Full Text"
+          },
+          "feishu_card": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Feishu Card"
+          },
+          "item_count": {
+            "type": "integer",
+            "title": "Item Count"
+          },
+          "max_abs_change_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Abs Change Pct"
+          },
+          "triggered_threshold": {
+            "type": "boolean",
+            "title": "Triggered Threshold"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rule_id",
+          "rule_name",
+          "slot",
+          "title",
+          "short_body",
+          "full_text",
+          "feishu_card",
+          "item_count",
+          "triggered_threshold"
+        ],
+        "title": "TrendDigestPreviewResponse"
+      },
+      "TrendDigestRule": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": false
+          },
+          "interval_minutes": {
+            "type": "integer",
+            "enum": [
+              5,
+              15,
+              30,
+              60
+            ],
+            "title": "Interval Minutes",
+            "default": 60
+          },
+          "channels": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "FEISHU",
+                "FEISHU_APP",
+                "EMAIL",
+                "TELEGRAM",
+                "BARK",
+                "IN_APP"
+              ]
+            },
+            "type": "array",
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Channels"
+          },
+          "scopes": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "BITGET_POSITIONS",
+                "BITGET_CANDIDATES",
+                "BINANCE_POSITIONS",
+                "BINANCE_CANDIDATES",
+                "STOCK_POSITIONS",
+                "STOCK_WATCHLIST"
+              ]
+            },
+            "type": "array",
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Scopes"
+          },
+          "min_change_pct": {
+            "type": "string",
+            "title": "Min Change Pct",
+            "default": "0"
+          },
+          "top_n": {
+            "type": "integer",
+            "maximum": 30.0,
+            "minimum": 3.0,
+            "title": "Top N",
+            "default": 12
+          },
+          "quiet_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet Start"
+          },
+          "quiet_end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet End"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "last_slot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Slot"
+          },
+          "last_sent_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sent At"
+          },
+          "last_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "channels",
+          "scopes",
+          "id"
+        ],
+        "title": "TrendDigestRule"
+      },
+      "TrendDigestRuleInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": false
+          },
+          "interval_minutes": {
+            "type": "integer",
+            "enum": [
+              5,
+              15,
+              30,
+              60
+            ],
+            "title": "Interval Minutes",
+            "default": 60
+          },
+          "channels": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "FEISHU",
+                "FEISHU_APP",
+                "EMAIL",
+                "TELEGRAM",
+                "BARK",
+                "IN_APP"
+              ]
+            },
+            "type": "array",
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Channels"
+          },
+          "scopes": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "BITGET_POSITIONS",
+                "BITGET_CANDIDATES",
+                "BINANCE_POSITIONS",
+                "BINANCE_CANDIDATES",
+                "STOCK_POSITIONS",
+                "STOCK_WATCHLIST"
+              ]
+            },
+            "type": "array",
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Scopes"
+          },
+          "min_change_pct": {
+            "type": "string",
+            "title": "Min Change Pct",
+            "default": "0"
+          },
+          "top_n": {
+            "type": "integer",
+            "maximum": 30.0,
+            "minimum": 3.0,
+            "title": "Top N",
+            "default": 12
+          },
+          "quiet_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet Start"
+          },
+          "quiet_end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet End"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "channels",
+          "scopes"
+        ],
+        "title": "TrendDigestRuleInput"
+      },
+      "TrendDigestSendNowResponse": {
+        "properties": {
+          "rule_id": {
+            "type": "string",
+            "title": "Rule Id"
+          },
+          "event_id": {
+            "type": "string",
+            "title": "Event Id"
+          },
+          "channels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Channels"
+          },
+          "outbox_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Outbox Ids"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "item_count": {
+            "type": "integer",
+            "title": "Item Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rule_id",
+          "event_id",
+          "channels",
+          "outbox_ids",
+          "title",
+          "item_count"
+        ],
+        "title": "TrendDigestSendNowResponse"
       },
       "ValuedPortfolioPosition": {
         "properties": {

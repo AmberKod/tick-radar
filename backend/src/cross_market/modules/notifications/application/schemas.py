@@ -4,7 +4,7 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, ConfigDict, field_validator
 
 OutboxStatus = Literal["PENDING", "RETRY", "SENT", "DEAD", "EXPIRED"]
-Channel = Literal["IN_APP", "FEISHU", "BARK", "TELEGRAM", "EMAIL"]
+Channel = Literal["IN_APP", "FEISHU", "FEISHU_APP", "BARK", "TELEGRAM", "EMAIL"]
 
 
 class NotificationChannel(BaseModel):

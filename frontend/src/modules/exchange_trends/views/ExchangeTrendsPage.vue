@@ -8,6 +8,7 @@
  * 页签与涨跌口径偏好保存在本地。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { RouterLink } from 'vue-router'
 import { NAlert, NButton } from 'naive-ui'
 import { errorMessage } from '../../../shared/api/client'
 import { getPositions } from '../../exchange_account/api'
@@ -896,6 +897,7 @@ onBeforeUnmount(() => {
         <h1>合约趋势</h1>
       </div>
       <div class="toolbar trends-head-actions">
+        <RouterLink to="/settings#trend-digests" class="tr-btn ghost" data-testid="trends-digest-link">定时推送</RouterLink>
         <div class="venue-switch" role="tablist" aria-label="交易所" data-testid="trends-venue-switch">
           <button
             v-for="item in (['BITGET', 'BINANCE'] as ExchangeTrendVenue[])"

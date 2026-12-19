@@ -55,6 +55,7 @@ class ExchangeTrendContractDTO(BaseModel):
     last_price: str
     mark_price: str | None = None
     index_price: str | None = None
+    change_5m_pct: str | None = None
     change_1h_pct: str | None = None
     change_24h_pct: str | None = None
     change_7d_pct: str | None = None
@@ -77,6 +78,7 @@ class ExchangeTrendsResponse(BaseModel):
         "bitget_usdt_futures_public"
     )
     contracts: list[ExchangeTrendContractDTO] = Field(default_factory=list)
+    anchors_5m_ready: int = 0
     anchors_1h_ready: int = 0
     anchors_7d_ready: int = 0
     received_at: datetime | None = None

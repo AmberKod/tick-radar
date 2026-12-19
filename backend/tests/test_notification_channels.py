@@ -192,8 +192,9 @@ async def test_channel_settings_endpoints_encrypt_and_mask_secrets(client, facto
     listing = await client.get("/api/v1/system/settings/channels", headers=TOKEN)
     assert listing.status_code == 200
     items = {item["channel"]: item for item in listing.json()["items"]}
-    assert set(items) == {"FEISHU", "BARK", "TELEGRAM"}
-    assert all(item["configured"] for item in items.values())
+    assert set(items) == {"FEISHU", "FEISHU_APP", "BARK", "TELEGRAM"}
+    assert all(items[name]["configured"] for name in ("FEISHU", "BARK", "TELEGRAM"))
+    assert items["FEISHU_APP"]["configured"] is False
 
     # 凭据以密文落库，密钥留空时沿用已保存值。
     async with factory() as session:
@@ -598,6 +599,7 @@ async def test_http_channels_hides_credentials_and_filters_outbox(client):
     assert items == {
         "IN_APP": True,
         "FEISHU": True,
+        "FEISHU_APP": False,
         "BARK": False,
         "TELEGRAM": False,
         "EMAIL": False,
@@ -719,3 +721,118 @@ class _NullTransaction:
 
     def begin(self):
         return self
+
+
+async def test_feishu_app_settings_crud_and_secret_protection(client, factory):
+    app_id = "cli_a1b2c3d4e5f6"
+    app_secret = "feishu-app-super-secret-value"
+    saved = await client.put(
+        "/api/v1/system/settings/channels/FEISHU_APP",
+        json={
+            "feishu_domain": "https://open.feishu.cn",
+            "app_id": app_id,
+            "app_secret": app_secret,
+            "receive_id_type": "open_id",
+            "receive_id": "ou_1234567890abcdef",
+        },
+        headers=TOKEN,
+    )
+    assert saved.status_code == 200
+    body = saved.json()
+    assert body["configured"] is True
+    assert body["app_id"] == app_id
+    assert body["app_secret_configured"] is True
+    assert body["receive_id_type"] == "open_id"
+    assert body["receive_id"] == "ou_1234567890abcdef"
+    assert app_secret not in saved.text
+
+    updated = await client.put(
+        "/api/v1/system/settings/channels/FEISHU_APP",
+        json={
+            "feishu_domain": "https://open.larksuite.com",
+            "app_id": app_id,
+            "app_secret": "",
+            "receive_id_type": "chat_id",
+            "receive_id": "oc_abcdef123456",
+        },
+        headers=TOKEN,
+    )
+    assert updated.status_code == 200
+    assert updated.json()["receive_id_type"] == "chat_id"
+    assert updated.json()["feishu_domain"] == "https://open.larksuite.com"
+
+    async with factory() as session:
+        rows = {
+            row.key: row.value
+            for row in await session.scalars(select(SystemSetting))
+        }
+        assert app_secret not in json.dumps(rows)
+        runtime_configs = await channel_settings.load_runtime_configs(
+            session, client._transport.app.state.settings.system_settings_key_file
+        )
+    assert runtime_configs["FEISHU_APP"]["app_secret"] == app_secret
+    assert runtime_configs["FEISHU_APP"]["receive_id"] == "oc_abcdef123456"
+
+    bad = await client.put(
+        "/api/v1/system/settings/channels/FEISHU_APP",
+        json={
+            "feishu_domain": "https://evil.example.com",
+            "app_id": app_id,
+            "app_secret": app_secret,
+            "receive_id_type": "open_id",
+            "receive_id": "ou_123",
+        },
+        headers=TOKEN,
+    )
+    assert bad.status_code == 422
+
+
+async def test_feishu_app_sender_caches_token_refreshes_on_99991663_and_sends_card():
+    auth_calls = 0
+    msg_calls: list[tuple[str, str, dict]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal auth_calls
+        url = str(request.url)
+        if url.endswith("/open-apis/auth/v3/tenant_access_token/internal"):
+            auth_calls += 1
+            return httpx.Response(
+                200,
+                json={"code": 0, "tenant_access_token": f"t-token-{auth_calls}", "expire": 7200},
+            )
+        if "/open-apis/im/v1/messages" in url:
+            payload = json.loads(request.content)
+            auth_header = request.headers.get("Authorization", "")
+            msg_calls.append((url, auth_header, payload))
+            if len(msg_calls) == 2:
+                return httpx.Response(200, json={"code": 99991663, "msg": "token invalid"})
+            return httpx.Response(200, json={"code": 0, "data": {"message_id": "om_1"}})
+        raise AssertionError(f"未预期请求: {url}")
+
+    sender = channels.ChannelSender(transport=transport(handler), clock=lambda: 1_700_000_000.0)
+    sender.configs = {
+        "FEISHU_APP": {
+            "domain": "https://open.feishu.cn",
+            "app_id": "cli_test123",
+            "app_secret": "sec_test123456",
+            "receive_id_type": "open_id",
+            "receive_id": "ou_user_1",
+        }
+    }
+    card = {
+        "header": {"title": {"tag": "plain_text", "content": "趋势卡片"}, "template": "red"},
+        "elements": [{"tag": "div", "text": {"tag": "lark_md", "content": "**BTCUSDT** +2%"}}],
+    }
+    async with sender:
+        await sender.send("FEISHU_APP", "预警标题", "预警正文", {"symbol": "CN:600519"})
+        await sender.send("FEISHU_APP", "卡片标题", "简报", {"feishu_card": card})
+
+    assert auth_calls == 2
+    assert len(msg_calls) == 3
+    assert "receive_id_type=open_id" in msg_calls[0][0]
+    assert msg_calls[0][1] == "Bearer t-token-1"
+    assert msg_calls[0][2]["msg_type"] == "text"
+    assert "CN:600519" in json.loads(msg_calls[0][2]["content"])["text"]
+    assert msg_calls[2][1] == "Bearer t-token-2"
+    assert msg_calls[2][2]["msg_type"] == "interactive"
+    assert json.loads(msg_calls[2][2]["content"]) == card

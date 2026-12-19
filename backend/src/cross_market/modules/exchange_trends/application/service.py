@@ -314,6 +314,7 @@ class ExchangeTrendsService:
                 source=self.source_name,
                 disclosure=disclosure_for_venue(self.venue),
                 contracts=contracts,
+                anchors_5m_ready=sum(1 for item in contracts if item.change_5m_pct is not None),
                 anchors_1h_ready=sum(1 for item in contracts if item.change_1h_pct is not None),
                 anchors_7d_ready=sum(1 for item in contracts if item.change_7d_pct is not None),
                 received_at=received_at,
@@ -384,6 +385,8 @@ class ExchangeTrendsService:
                         if current.get("last_price") is not None:
                             anchor["last_price"] = current.get("last_price")
                             anchor["last_price_at"] = current.get("last_price_at")
+                        if isinstance(current.get("minute_points"), list):
+                            anchor["minute_points"] = current["minute_points"]
                     merged[symbol] = anchor
                 await self._write_anchors(merged)
 

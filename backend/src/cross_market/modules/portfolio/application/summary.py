@@ -82,3 +82,49 @@ async def list_quote_targets(session, limit=50):
             securities[row.security_id].symbol for row in rows if row.security_id in securities
         )
     )[:limit]
+
+
+async def list_all_positions(session, limit: int = 100) -> list[dict]:
+    """只读汇总所有账户当前非零持仓（按证券合并数量与总成本），供趋势播报等跨模块应用使用。"""
+    rows = [
+        row
+        for row in await session.scalars(select(PositionProjection))
+        if Decimal(row.quantity) > 0
+    ]
+    if not rows:
+        return []
+    securities = await get_securities(session, list({row.security_id for row in rows}))
+    merged: dict[str, dict] = {}
+    for row in rows:
+        sec = securities.get(row.security_id)
+        if sec is None:
+            continue
+        qty = Decimal(row.quantity)
+        cost = Decimal(row.total_cost)
+        item = merged.get(sec.symbol)
+        if item is None:
+            merged[sec.symbol] = {
+                "symbol": sec.symbol,
+                "name": sec.name,
+                "currency": sec.currency,
+                "quantity": qty,
+                "total_cost": cost,
+            }
+        else:
+            item["quantity"] += qty
+            item["total_cost"] += cost
+    result: list[dict] = []
+    for symbol in sorted(merged):
+        item = merged[symbol]
+        avg = item["total_cost"] / item["quantity"] if item["quantity"] > 0 else Decimal(0)
+        result.append(
+            {
+                "symbol": symbol,
+                "name": item["name"],
+                "currency": item["currency"],
+                "quantity": formatted(item["quantity"]),
+                "total_cost": formatted(item["total_cost"]),
+                "average_cost": formatted(avg),
+            }
+        )
+    return result[:limit]

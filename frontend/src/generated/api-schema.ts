@@ -1851,6 +1851,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/notifications/trend-digests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Digests */
+        get: operations["list_digests_api_v1_notifications_trend_digests_get"];
+        put?: never;
+        /** Create Digest */
+        post: operations["create_digest_api_v1_notifications_trend_digests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/trend-digests/{rule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Digest */
+        put: operations["update_digest_api_v1_notifications_trend_digests__rule_id__put"];
+        post?: never;
+        /** Delete Digest */
+        delete: operations["delete_digest_api_v1_notifications_trend_digests__rule_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/trend-digests/{rule_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Digest */
+        post: operations["preview_digest_api_v1_notifications_trend_digests__rule_id__preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/trend-digests/{rule_id}/send-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send Digest Now */
+        post: operations["send_digest_now_api_v1_notifications_trend_digests__rule_id__send_now_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analytics/overview": {
         parameters: {
             query?: never;
@@ -3298,6 +3368,32 @@ export interface components {
              */
             clear_secret: boolean;
             /**
+             * Feishu Domain
+             * @default https://open.feishu.cn
+             */
+            feishu_domain: string;
+            /**
+             * App Id
+             * @default
+             */
+            app_id: string;
+            /**
+             * App Secret
+             * Format: password
+             * @default
+             */
+            app_secret: string;
+            /**
+             * Receive Id Type
+             * @default open_id
+             */
+            receive_id_type: string;
+            /**
+             * Receive Id
+             * @default
+             */
+            receive_id: string;
+            /**
              * Server Url
              * @default https://api.day.app
              */
@@ -3347,7 +3443,7 @@ export interface components {
              * Channel
              * @enum {string}
              */
-            channel: "FEISHU" | "BARK" | "TELEGRAM";
+            channel: "FEISHU" | "FEISHU_APP" | "BARK" | "TELEGRAM";
             /** Configured */
             configured: boolean;
             /**
@@ -3360,6 +3456,31 @@ export interface components {
              * @default false
              */
             secret_configured: boolean;
+            /**
+             * Feishu Domain
+             * @default https://open.feishu.cn
+             */
+            feishu_domain: string;
+            /**
+             * App Id
+             * @default
+             */
+            app_id: string;
+            /**
+             * App Secret Configured
+             * @default false
+             */
+            app_secret_configured: boolean;
+            /**
+             * Receive Id Type
+             * @default open_id
+             */
+            receive_id_type: string;
+            /**
+             * Receive Id
+             * @default
+             */
+            receive_id: string;
             /**
              * Server Url
              * @default
@@ -4365,6 +4486,8 @@ export interface components {
             mark_price?: string | null;
             /** Index Price */
             index_price?: string | null;
+            /** Change 5M Pct */
+            change_5m_pct?: string | null;
             /** Change 1H Pct */
             change_1h_pct?: string | null;
             /** Change 24H Pct */
@@ -4421,6 +4544,11 @@ export interface components {
             source: "bitget_usdt_futures_public" | "binance_usdm_futures_public";
             /** Contracts */
             contracts?: components["schemas"]["ExchangeTrendContractDTO"][];
+            /**
+             * Anchors 5M Ready
+             * @default 0
+             */
+            anchors_5m_ready: number;
             /**
              * Anchors 1H Ready
              * @default 0
@@ -5321,7 +5449,7 @@ export interface components {
              * Channel
              * @enum {string}
              */
-            channel: "IN_APP" | "FEISHU" | "BARK" | "TELEGRAM" | "EMAIL";
+            channel: "IN_APP" | "FEISHU" | "FEISHU_APP" | "BARK" | "TELEGRAM" | "EMAIL";
             /** Configured */
             configured: boolean;
         };
@@ -5406,7 +5534,7 @@ export interface components {
              * Channel
              * @enum {string}
              */
-            channel: "IN_APP" | "FEISHU" | "BARK" | "TELEGRAM" | "EMAIL";
+            channel: "IN_APP" | "FEISHU" | "FEISHU_APP" | "BARK" | "TELEGRAM" | "EMAIL";
             /** Title */
             title: string;
             /** Body */
@@ -8702,6 +8830,127 @@ export interface components {
             /** Symbol Count */
             symbol_count?: number | null;
         };
+        /** TrendDigestListResponse */
+        TrendDigestListResponse: {
+            /** Items */
+            items: components["schemas"]["TrendDigestRule"][];
+        };
+        /** TrendDigestPreviewResponse */
+        TrendDigestPreviewResponse: {
+            /** Rule Id */
+            rule_id: string;
+            /** Rule Name */
+            rule_name: string;
+            /** Slot */
+            slot: string;
+            /** Title */
+            title: string;
+            /** Short Body */
+            short_body: string;
+            /** Full Text */
+            full_text: string;
+            /** Feishu Card */
+            feishu_card: {
+                [key: string]: unknown;
+            };
+            /** Item Count */
+            item_count: number;
+            /** Max Abs Change Pct */
+            max_abs_change_pct?: string | null;
+            /** Triggered Threshold */
+            triggered_threshold: boolean;
+        };
+        /** TrendDigestRule */
+        TrendDigestRule: {
+            /** Name */
+            name: string;
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * Interval Minutes
+             * @default 60
+             * @enum {integer}
+             */
+            interval_minutes: 5 | 15 | 30 | 60;
+            /** Channels */
+            channels: ("FEISHU" | "FEISHU_APP" | "EMAIL" | "TELEGRAM" | "BARK" | "IN_APP")[];
+            /** Scopes */
+            scopes: ("BITGET_POSITIONS" | "BITGET_CANDIDATES" | "BINANCE_POSITIONS" | "BINANCE_CANDIDATES" | "STOCK_POSITIONS" | "STOCK_WATCHLIST")[];
+            /**
+             * Min Change Pct
+             * @default 0
+             */
+            min_change_pct: string;
+            /**
+             * Top N
+             * @default 12
+             */
+            top_n: number;
+            /** Quiet Start */
+            quiet_start?: string | null;
+            /** Quiet End */
+            quiet_end?: string | null;
+            /** Id */
+            id: string;
+            /** Last Slot */
+            last_slot?: string | null;
+            /** Last Sent At */
+            last_sent_at?: string | null;
+            /** Last Status */
+            last_status?: string | null;
+        };
+        /** TrendDigestRuleInput */
+        TrendDigestRuleInput: {
+            /** Name */
+            name: string;
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * Interval Minutes
+             * @default 60
+             * @enum {integer}
+             */
+            interval_minutes: 5 | 15 | 30 | 60;
+            /** Channels */
+            channels: ("FEISHU" | "FEISHU_APP" | "EMAIL" | "TELEGRAM" | "BARK" | "IN_APP")[];
+            /** Scopes */
+            scopes: ("BITGET_POSITIONS" | "BITGET_CANDIDATES" | "BINANCE_POSITIONS" | "BINANCE_CANDIDATES" | "STOCK_POSITIONS" | "STOCK_WATCHLIST")[];
+            /**
+             * Min Change Pct
+             * @default 0
+             */
+            min_change_pct: string;
+            /**
+             * Top N
+             * @default 12
+             */
+            top_n: number;
+            /** Quiet Start */
+            quiet_start?: string | null;
+            /** Quiet End */
+            quiet_end?: string | null;
+        };
+        /** TrendDigestSendNowResponse */
+        TrendDigestSendNowResponse: {
+            /** Rule Id */
+            rule_id: string;
+            /** Event Id */
+            event_id: string;
+            /** Channels */
+            channels: string[];
+            /** Outbox Ids */
+            outbox_ids: string[];
+            /** Title */
+            title: string;
+            /** Item Count */
+            item_count: number;
+        };
         /** ValuedPortfolioPosition */
         ValuedPortfolioPosition: {
             /** Security Id */
@@ -9233,7 +9482,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                channel: "FEISHU" | "BARK" | "TELEGRAM";
+                channel: "FEISHU" | "FEISHU_APP" | "BARK" | "TELEGRAM";
             };
             cookie?: never;
         };
@@ -9300,7 +9549,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                channel: "FEISHU" | "BARK" | "TELEGRAM";
+                channel: "FEISHU" | "FEISHU_APP" | "BARK" | "TELEGRAM";
             };
             cookie?: never;
         };
@@ -9371,7 +9620,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                channel: "FEISHU" | "BARK" | "TELEGRAM";
+                channel: "FEISHU" | "FEISHU_APP" | "BARK" | "TELEGRAM";
             };
             cookie?: never;
         };
@@ -17548,7 +17797,7 @@ export interface operations {
                 page?: number;
                 page_size?: number;
                 status?: ("PENDING" | "RETRY" | "SENT" | "DEAD" | "EXPIRED") | null;
-                channel?: ("IN_APP" | "FEISHU" | "BARK" | "TELEGRAM" | "EMAIL") | null;
+                channel?: ("IN_APP" | "FEISHU" | "FEISHU_APP" | "BARK" | "TELEGRAM" | "EMAIL") | null;
             };
             header?: never;
             path?: never;
@@ -17766,6 +18015,410 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotificationOutbox"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_digests_api_v1_notifications_trend_digests_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrendDigestListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_digest_api_v1_notifications_trend_digests_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrendDigestRuleInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrendDigestRule"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    update_digest_api_v1_notifications_trend_digests__rule_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrendDigestRuleInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrendDigestRule"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_digest_api_v1_notifications_trend_digests__rule_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    preview_digest_api_v1_notifications_trend_digests__rule_id__preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrendDigestPreviewResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    send_digest_now_api_v1_notifications_trend_digests__rule_id__send_now_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrendDigestSendNowResponse"];
                 };
             };
             /** @description Unauthorized */

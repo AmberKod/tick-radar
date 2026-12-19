@@ -7,6 +7,7 @@ import { getChannels, testNotification } from '../../notifications/api'
 import { getCapabilities, getSourcesHealth } from '../../market/api'
 import type { CapabilitiesResponse, SourceHealthItem } from '../../market/types'
 import CapabilityMatrix from '../components/CapabilityMatrix.vue'
+import TrendDigestPanel from '../components/TrendDigestPanel.vue'
 import { channelLabels } from '../../notifications/composables/useNotifications'
 import type { NotificationChannels } from '../../notifications/types'
 import { useSystemStore } from '../../system/stores/system'
@@ -50,6 +51,13 @@ const binanceForm = ref({ api_key: '', api_secret: '' })
 const savingBinance = ref(false)
 const channelForms = ref({
   FEISHU: { webhook_url: '', secret: '', clear_secret: false },
+  FEISHU_APP: {
+    feishu_domain: 'https://open.feishu.cn',
+    app_id: '',
+    app_secret: '',
+    receive_id_type: 'open_id',
+    receive_id: '',
+  },
   BARK: { server_url: 'https://api.day.app', device_key: '', clear_device_key: false },
   TELEGRAM: { bot_token: '', chat_id: '', proxy_url: '', clear_proxy: false },
 })
@@ -74,6 +82,7 @@ const taskLabels: Record<string, string> = {
   daily_snapshot: '组合日终观察快照',
   schedule_reminder: 'A股尾盘定时提醒',
   notification_channel_dispatcher: '外部通知渠道投递器',
+  trend_digest_dispatcher: '定时趋势播报调度器',
 }
 
 const statusPill = (status: string) => {
@@ -136,10 +145,18 @@ async function refresh() {
     if (channelConfigRes.status === 'fulfilled') {
       const channelConfig = channelConfigRes.value
       channelSettings.value = channelConfig.items
+      const feishuApp = channelConfig.items.find(item => item.channel === 'FEISHU_APP')
       const bark = channelConfig.items.find(item => item.channel === 'BARK')
       const telegram = channelConfig.items.find(item => item.channel === 'TELEGRAM')
       channelForms.value = {
         FEISHU: { webhook_url: '', secret: '', clear_secret: false },
+        FEISHU_APP: {
+          feishu_domain: feishuApp?.feishu_domain || 'https://open.feishu.cn',
+          app_id: feishuApp?.app_id || '',
+          app_secret: '',
+          receive_id_type: feishuApp?.receive_id_type || 'open_id',
+          receive_id: feishuApp?.receive_id || '',
+        },
         BARK: { server_url: bark?.server_url || 'https://api.day.app', device_key: '', clear_device_key: false },
         TELEGRAM: { bot_token: '', chat_id: telegram?.chat_id || '', proxy_url: '', clear_proxy: false },
       }
@@ -204,6 +221,7 @@ const channelSecretConfigured = (name: NotificationChannelName) => {
   const item = channelSettings.value.find(entry => entry.channel === name)
   if (!item) return false
   if (name === 'FEISHU') return item.secret_configured
+  if (name === 'FEISHU_APP') return Boolean(item.app_secret_configured)
   if (name === 'BARK') return item.device_key_configured
   return item.bot_token_configured
 }
@@ -440,8 +458,8 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
           <form class="email-config" autocomplete="off" @submit.prevent="saveChannel('FEISHU')">
             <div class="email-heading">
               <div>
-                <strong>飞书自定义机器人</strong>
-                <small>官方域名 HTTPS Webhook；启用签名校验时填写密钥</small>
+                <strong>飞书自定义机器人（群 Webhook）</strong>
+                <small>群内添加自定义机器人生成的 HTTPS Webhook；启用签名校验时填写密钥</small>
               </div>
               <span class="tr-pill" :class="channelConfigured('FEISHU') ? 'down' : 'neutral'">
                 {{ channelConfigured('FEISHU') ? '已启用' : '未配置' }}
@@ -458,8 +476,51 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
             </div>
             <label class="email-clear"><input v-model="channelForms.FEISHU.clear_secret" type="checkbox">清除已保存的签名密钥</label>
             <div class="email-actions">
-              <NButton type="primary" size="small" :loading="savingChannel === 'FEISHU'" attr-type="submit">保存飞书配置</NButton>
-              <NButton v-if="channelConfigured('FEISHU')" size="small" :loading="savingChannel === 'FEISHU'" @click="disableChannel('FEISHU')">停用飞书渠道</NButton>
+              <NButton type="primary" size="small" :loading="savingChannel === 'FEISHU'" attr-type="submit">保存群机器人配置</NButton>
+              <NButton v-if="channelConfigured('FEISHU')" size="small" :loading="savingChannel === 'FEISHU'" @click="disableChannel('FEISHU')">停用群机器人</NButton>
+            </div>
+          </form>
+
+          <form class="email-config" autocomplete="off" data-testid="settings-feishu-app-form" @submit.prevent="saveChannel('FEISHU_APP')">
+            <div class="email-heading">
+              <div>
+                <strong>飞书应用机器人（自建应用）</strong>
+                <small>OpenAPI IM v1 推送，支持私聊个人（open_id）或指定群聊（chat_id）及交互卡片</small>
+              </div>
+              <span class="tr-pill" :class="channelConfigured('FEISHU_APP') ? 'down' : 'neutral'">
+                {{ channelConfigured('FEISHU_APP') ? '已启用' : '未配置' }}
+              </span>
+            </div>
+            <div class="email-grid">
+              <label>平台域名
+                <select v-model="channelForms.FEISHU_APP.feishu_domain">
+                  <option value="https://open.feishu.cn">飞书国内（open.feishu.cn）</option>
+                  <option value="https://open.larksuite.com">Lark 国际（open.larksuite.com）</option>
+                </select>
+              </label>
+              <label>App ID
+                <input v-model.trim="channelForms.FEISHU_APP.app_id" required maxlength="128" placeholder="cli_a1b2c3...">
+              </label>
+              <label class="email-wide">App Secret
+                <input v-model="channelForms.FEISHU_APP.app_secret" type="password" autocomplete="new-password" maxlength="256" :required="!channelConfigured('FEISHU_APP')" :placeholder="channelSecretConfigured('FEISHU_APP') ? '留空则保留已保存 Secret' : '填写自建应用 App Secret'">
+              </label>
+              <label>接收者 ID 类型
+                <select v-model="channelForms.FEISHU_APP.receive_id_type">
+                  <option value="open_id">open_id（私聊个人）</option>
+                  <option value="chat_id">chat_id（指定群聊）</option>
+                  <option value="user_id">user_id</option>
+                  <option value="email">email</option>
+                  <option value="union_id">union_id</option>
+                </select>
+              </label>
+              <label>接收者 ID
+                <input v-model.trim="channelForms.FEISHU_APP.receive_id" required maxlength="128" placeholder="ou_... 或 oc_...">
+              </label>
+            </div>
+            <small>需在飞书开放平台开启应用「机器人」能力，并开通 <code>im:message:send_as_bot</code> 权限后发布版本。</small>
+            <div class="email-actions">
+              <NButton type="primary" size="small" :loading="savingChannel === 'FEISHU_APP'" attr-type="submit" data-testid="settings-save-feishu-app">保存应用机器人配置</NButton>
+              <NButton v-if="channelConfigured('FEISHU_APP')" size="small" :loading="savingChannel === 'FEISHU_APP'" @click="disableChannel('FEISHU_APP')">停用应用机器人</NButton>
             </div>
           </form>
 
@@ -519,6 +580,8 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
       </section>
 
       <!-- Bitget 合约账户只读凭据 -->
+      <TrendDigestPanel id="trend-digests" />
+
       <section class="panel business-panel set-card" data-testid="settings-bitget-account">
         <header class="set-card-head">
           <div class="set-title-row">

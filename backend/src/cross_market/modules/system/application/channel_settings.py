@@ -18,19 +18,24 @@ from cross_market.modules.system.application.settings_crypto import (
 from cross_market.modules.system.infrastructure.models import SystemSetting
 from cross_market.shared.exceptions import AppError
 
-ChannelName = Literal["FEISHU", "BARK", "TELEGRAM"]
-CHANNELS: tuple[ChannelName, ...] = ("FEISHU", "BARK", "TELEGRAM")
+ChannelName = Literal["FEISHU", "FEISHU_APP", "BARK", "TELEGRAM"]
+CHANNELS: tuple[ChannelName, ...] = ("FEISHU", "FEISHU_APP", "BARK", "TELEGRAM")
 FEISHU_HOSTS = frozenset({"open.feishu.cn", "open.larksuite.com"})
+FEISHU_DOMAINS = frozenset({"https://open.feishu.cn", "https://open.larksuite.com"})
+DEFAULT_FEISHU_DOMAIN = "https://open.feishu.cn"
+FEISHU_RECEIVE_ID_TYPES = frozenset({"open_id", "chat_id", "user_id", "email", "union_id"})
 DEFAULT_BARK_SERVER = "https://api.day.app"
 logger = logging.getLogger(__name__)
 
 KEYS: dict[str, str] = {
     "FEISHU": "notifications.feishu",
+    "FEISHU_APP": "notifications.feishu_app",
     "BARK": "notifications.bark",
     "TELEGRAM": "notifications.telegram",
 }
 AADS: dict[str, bytes] = {
     "FEISHU": b"tick-radar:notifications.feishu:v1",
+    "FEISHU_APP": b"tick-radar:notifications.feishu_app:v1",
     "BARK": b"tick-radar:notifications.bark:v1",
     "TELEGRAM": b"tick-radar:notifications.telegram:v1",
 }
@@ -45,6 +50,12 @@ class ChannelSettingsInput(BaseModel):
     webhook_url: str = Field(default="", max_length=2000)
     secret: SecretStr = SecretStr("")
     clear_secret: bool = False
+    # 飞书应用机器人（自建应用 OpenAPI）
+    feishu_domain: str = Field(default=DEFAULT_FEISHU_DOMAIN, max_length=64)
+    app_id: str = Field(default="", max_length=128)
+    app_secret: SecretStr = SecretStr("")
+    receive_id_type: str = Field(default="open_id", max_length=16)
+    receive_id: str = Field(default="", max_length=128)
     # Bark
     server_url: str = Field(default=DEFAULT_BARK_SERVER, max_length=2000)
     device_key: SecretStr = SecretStr("")
@@ -62,6 +73,12 @@ class ChannelSettingsResponse(BaseModel):
     # 飞书
     webhook_url_configured: bool = False
     secret_configured: bool = False
+    # 飞书应用机器人
+    feishu_domain: str = DEFAULT_FEISHU_DOMAIN
+    app_id: str = ""
+    app_secret_configured: bool = False
+    receive_id_type: str = "open_id"
+    receive_id: str = ""
     # Bark
     server_url: str = ""
     device_key_configured: bool = False
@@ -94,6 +111,27 @@ def _validate_feishu_url(value: str) -> str:
     ):
         raise _invalid("飞书 Webhook 必须是官方域名下的 HTTPS 自定义机器人地址")
     return value
+
+
+def _validate_feishu_app(
+    domain: str,
+    app_id: str,
+    app_secret: str,
+    receive_id_type: str,
+    receive_id: str,
+) -> None:
+    if domain not in FEISHU_DOMAINS:
+        raise _invalid("飞书应用机器人域名仅支持 open.feishu.cn 或 open.larksuite.com")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{6,64}", app_id):
+        raise _invalid("飞书 App ID 格式无效（通常以 cli_ 开头）")
+    if not app_secret or len(app_secret) < 8:
+        raise _invalid("飞书 App Secret 不能为空")
+    if receive_id_type not in FEISHU_RECEIVE_ID_TYPES:
+        raise _invalid("接收者 ID 类型仅支持 open_id / chat_id / user_id / email / union_id")
+    if not receive_id or any(ch.isspace() for ch in receive_id):
+        raise _invalid("接收者 ID 不能为空且不能包含空白字符")
+    if receive_id_type == "email" and "@" not in receive_id:
+        raise _invalid("接收者 ID 类型为 email 时必须填写有效邮箱地址")
 
 
 def _validate_bark_url(value: str) -> str:
@@ -138,6 +176,9 @@ def _response(channel: str, value: dict | None) -> ChannelSettingsResponse:
         defaults = {"channel": channel, "configured": False}
         if channel == "BARK":
             defaults["server_url"] = DEFAULT_BARK_SERVER
+        elif channel == "FEISHU_APP":
+            defaults["feishu_domain"] = DEFAULT_FEISHU_DOMAIN
+            defaults["receive_id_type"] = "open_id"
         return ChannelSettingsResponse(**defaults)
     if channel == "FEISHU":
         return ChannelSettingsResponse(
@@ -145,6 +186,16 @@ def _response(channel: str, value: dict | None) -> ChannelSettingsResponse:
             configured=True,
             webhook_url_configured=bool(value.get("webhook_url_ciphertext")),
             secret_configured=bool(value.get("secret_ciphertext")),
+        )
+    if channel == "FEISHU_APP":
+        return ChannelSettingsResponse(
+            channel="FEISHU_APP",
+            configured=True,
+            feishu_domain=value.get("domain", DEFAULT_FEISHU_DOMAIN),
+            app_id=value.get("app_id", ""),
+            app_secret_configured=bool(value.get("app_secret_ciphertext")),
+            receive_id_type=value.get("receive_id_type", "open_id"),
+            receive_id=value.get("receive_id", ""),
         )
     if channel == "BARK":
         return ChannelSettingsResponse(
@@ -214,6 +265,24 @@ async def save_channel_settings(
         value = {
             "webhook_url_ciphertext": encrypt_secret(key_file, webhook_url, aad),
             "secret_ciphertext": encrypt_secret(key_file, secret, aad) if secret else "",
+        }
+    elif channel == "FEISHU_APP":
+        domain = (data.feishu_domain.strip().rstrip("/") or DEFAULT_FEISHU_DOMAIN)
+        app_id = data.app_id.strip() or str(previous.get("app_id") or "")
+        app_secret = data.app_secret.get_secret_value().strip()
+        if not app_secret and previous.get("app_secret_ciphertext"):
+            app_secret = decrypt_secret(key_file, previous["app_secret_ciphertext"], aad)
+        receive_id_type = (
+            data.receive_id_type.strip() or str(previous.get("receive_id_type") or "open_id")
+        )
+        receive_id = data.receive_id.strip() or str(previous.get("receive_id") or "")
+        _validate_feishu_app(domain, app_id, app_secret, receive_id_type, receive_id)
+        value = {
+            "domain": domain,
+            "app_id": app_id,
+            "app_secret_ciphertext": encrypt_secret(key_file, app_secret, aad),
+            "receive_id_type": receive_id_type,
+            "receive_id": receive_id,
         }
     elif channel == "BARK":
         server_url = data.server_url.strip() or DEFAULT_BARK_SERVER
@@ -290,6 +359,20 @@ async def load_runtime_configs(session, key_file: str) -> dict[str, dict]:
             }
     except Exception:  # noqa: BLE001
         logger.warning("", extra={"event": "channel_config_load_failed", "channel": "FEISHU"})
+    try:
+        feishu_app = _record(rows.get(KEYS["FEISHU_APP"]))
+        if feishu_app and feishu_app.get("app_id") and feishu_app.get("app_secret_ciphertext"):
+            configs["FEISHU_APP"] = {
+                "domain": feishu_app.get("domain", DEFAULT_FEISHU_DOMAIN),
+                "app_id": feishu_app["app_id"],
+                "app_secret": decrypt_secret(
+                    key_file, feishu_app["app_secret_ciphertext"], AADS["FEISHU_APP"]
+                ),
+                "receive_id_type": feishu_app.get("receive_id_type", "open_id"),
+                "receive_id": feishu_app.get("receive_id", ""),
+            }
+    except Exception:  # noqa: BLE001
+        logger.warning("", extra={"event": "channel_config_load_failed", "channel": "FEISHU_APP"})
     try:
         bark = _record(rows.get(KEYS["BARK"]))
         if bark and bark.get("device_key_ciphertext"):

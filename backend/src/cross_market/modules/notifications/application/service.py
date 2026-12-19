@@ -16,7 +16,8 @@ from cross_market.shared.exceptions import AppError
 
 Adapter = Callable[..., Awaitable[None]]
 IN_APP = "IN_APP"
-EXTERNAL_CHANNELS = ("FEISHU", "BARK", "TELEGRAM", "EMAIL")
+EXTERNAL_CHANNELS = ("FEISHU", "FEISHU_APP", "BARK", "TELEGRAM", "EMAIL")
+ALL_CHANNELS = (IN_APP, *EXTERNAL_CHANNELS)
 
 
 async def _write_lock(session):
@@ -73,6 +74,44 @@ async def enqueue(session, event_id, title, body, payload) -> str:
     if (existing.title, existing.body, existing.payload) != (title, body, payload):
         raise AppError(409, "NOTIFICATION_EVENT_CONFLICT", "该事件已存在不同的通知内容")
     return existing.id
+
+
+async def enqueue_for_channels(
+    session, event_id, title, body, payload, channels
+) -> list[str]:
+    """按显式指定渠道直接写入发件箱，不触发站内行的全渠道自动派生（定时趋势播报专用）。"""
+    ordered = list(dict.fromkeys(channels))
+    if not ordered or any(channel not in ALL_CHANNELS for channel in ordered):
+        raise AppError(422, "NOTIFICATION_CHANNELS_INVALID", "至少选择一个有效的通知渠道")
+    tagged_payload = {**(payload or {}), "explicit_channels": True}
+    event_id, title, body, tagged_payload = _snapshot(event_id, title, body, tagged_payload)
+    await _write_lock(session)
+    outbox_ids: list[str] = []
+    for channel in ordered:
+        statement = select(NotificationOutbox).where(
+            NotificationOutbox.event_id == event_id, NotificationOutbox.channel == channel
+        )
+        existing = await session.scalar(statement)
+        if existing is None:
+            row = NotificationOutbox(
+                event_id=event_id,
+                channel=channel,
+                title=title,
+                body=body,
+                payload=tagged_payload,
+            )
+            try:
+                async with session.begin_nested():
+                    session.add(row)
+                    await session.flush()
+                outbox_ids.append(row.id)
+                continue
+            except IntegrityError:
+                existing = await session.scalar(statement.with_for_update())
+                if existing is None:
+                    raise
+        outbox_ids.append(existing.id)
+    return outbox_ids
 
 
 def schedule_expiry_error(payload, now):
@@ -200,7 +239,7 @@ async def dispatch_pending(
         if expiry_error:
             await _expire(session, row, now, expiry_error)
             continue
-        if row.attempts == 0 and channels:
+        if row.attempts == 0 and channels and not row.payload.get("explicit_channels"):
             await _fan_out(session, row, channels)
         error = None
         try:

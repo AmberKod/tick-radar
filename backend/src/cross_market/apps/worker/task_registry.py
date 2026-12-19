@@ -19,6 +19,7 @@ from cross_market.apps.worker.finnhub_ws_collector import finnhub_ws_collector
 from cross_market.apps.worker.quote_collector import quote_collector
 from cross_market.apps.worker.schedule_tasks import schedule_reminder
 from cross_market.apps.worker.snapshot_task import daily_snapshot
+from cross_market.apps.worker.trend_digest_task import trend_digest_dispatcher
 
 
 def registered_tasks(
@@ -149,6 +150,21 @@ def registered_tasks(
         )
     if calendar is not None and getattr(settings, "schedule_reminders_enabled", True):
         tasks.append(partial(schedule_reminder, session_factory=session_factory, calendar=calendar))
+    # 持仓与候选定时趋势播报：按规则对齐 5/15/30/60 分钟槽位定向写入选定渠道发件箱。
+    if getattr(settings, "trend_digest_enabled", False) and (
+        exchange_trends_service is not None or quote_service is not None
+    ):
+        tasks.append(
+            partial(
+                trend_digest_dispatcher,
+                session_factory=session_factory,
+                exchange_account_service=exchange_account_service,
+                exchange_account_binance_service=exchange_account_binance_service,
+                exchange_trends_service=exchange_trends_service,
+                exchange_trends_binance_service=exchange_trends_binance_service,
+                quote_service=quote_service,
+            )
+        )
     # Sender 常驻后轮询系统设置；所有外部渠道都可由管理页面随时启停。
     if channel_sender is not None:
         tasks.append(

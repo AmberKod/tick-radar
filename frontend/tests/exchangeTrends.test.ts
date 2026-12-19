@@ -209,6 +209,7 @@ function page() {
           props: ['bars', 'interval'],
           template: '<div data-testid="candle-chart-stub">{{ interval }}:{{ bars.length }}</div>',
         },
+        RouterLink: { props: ['to'], template: '<a :href="String(to)"><slot /></a>' },
       },
     },
   })

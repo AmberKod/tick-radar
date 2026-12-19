@@ -1,6 +1,6 @@
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 
 from cross_market.modules.notifications.application import service
 from cross_market.modules.notifications.application.schemas import (
@@ -16,7 +16,24 @@ from cross_market.modules.notifications.application.schemas import (
     NotificationTestRequest,
     OutboxStatus,
 )
+from cross_market.modules.notifications.application.trend_digest import (
+    DigestServices,
+    TrendDigestPreviewResponse,
+    TrendDigestSendNowResponse,
+    build_trend_digest,
+    send_trend_digest_now,
+)
 from cross_market.modules.system.application.channel_settings import load_runtime_configs
+from cross_market.modules.system.application.trend_digest_settings import (
+    TrendDigestListResponse,
+    TrendDigestRule,
+    TrendDigestRuleInput,
+    create_trend_digest,
+    delete_trend_digest,
+    get_trend_digest,
+    list_trend_digests,
+    update_trend_digest,
+)
 from cross_market.shared.database import get_session
 from cross_market.shared.exceptions import BUSINESS_ERROR_RESPONSES
 from cross_market.shared.identifiers import EntityId
@@ -96,3 +113,49 @@ async def test_notification(body: NotificationTestRequest, session: Session):
         {"kind": "DELIVERY_TEST"},
     )
     return await service.get_outbox(session, outbox_id)
+
+
+def _digest_services(request: Request) -> DigestServices:
+    state = request.app.state
+    return DigestServices(
+        exchange_account_bitget=getattr(state, "exchange_account_service", None),
+        exchange_account_binance=getattr(state, "exchange_account_binance_service", None),
+        exchange_trends_bitget=getattr(state, "exchange_trends_service", None),
+        exchange_trends_binance=getattr(state, "exchange_trends_binance_service", None),
+        quote_service=getattr(state, "quote_service", None),
+        redis=getattr(state, "redis", None),
+    )
+
+
+@router.get("/trend-digests", response_model=TrendDigestListResponse)
+async def list_digests(session: Session):
+    return await list_trend_digests(session)
+
+
+@router.post("/trend-digests", response_model=TrendDigestRule, status_code=201)
+async def create_digest(body: TrendDigestRuleInput, session: Session):
+    return await create_trend_digest(session, body)
+
+
+@router.put("/trend-digests/{rule_id}", response_model=TrendDigestRule)
+async def update_digest(rule_id: EntityId, body: TrendDigestRuleInput, session: Session):
+    return await update_trend_digest(session, rule_id, body)
+
+
+@router.delete("/trend-digests/{rule_id}", status_code=204)
+async def delete_digest(rule_id: EntityId, session: Session):
+    await delete_trend_digest(session, rule_id)
+    return Response(status_code=204)
+
+
+@router.post("/trend-digests/{rule_id}/preview", response_model=TrendDigestPreviewResponse)
+async def preview_digest(rule_id: EntityId, request: Request, session: Session):
+    rule = await get_trend_digest(session, rule_id)
+    return await build_trend_digest(
+        session, rule, _digest_services(request), record_baseline=False
+    )
+
+
+@router.post("/trend-digests/{rule_id}/send-now", response_model=TrendDigestSendNowResponse)
+async def send_digest_now(rule_id: EntityId, request: Request, session: Session):
+    return await send_trend_digest_now(session, rule_id, _digest_services(request))

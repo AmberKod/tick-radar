@@ -172,6 +172,8 @@ class Settings(BaseSettings):
     exchange_trends_refresh_interval_seconds: int = Field(default=60, ge=15, le=3600)
     exchange_trends_stale_seconds: int = Field(default=180, ge=30, le=3600)
     exchange_trends_bootstrap_concurrency: int = Field(default=6, ge=1, le=16)
+    # 持仓与候选定时趋势播报调度开关（具体规则在系统设置页维护，默认无启用规则时不发消息）。
+    trend_digest_enabled: bool = True
 
     # 按交易所本地日期配置临时全日闭市；不用于单证券停牌。
     calendar_closed_dates: dict[str, str] = Field(default_factory=dict, max_length=100)

@@ -17,7 +17,8 @@ from email.utils import formatdate, make_msgid
 
 import httpx
 
-CHANNELS = ("FEISHU", "BARK", "TELEGRAM", "EMAIL")
+CHANNELS = ("FEISHU", "FEISHU_APP", "BARK", "TELEGRAM", "EMAIL")
+FEISHU_TOKEN_INVALID_CODES = frozenset({99991661, 99991663, 99991668})
 MAX_RESPONSE_BYTES = 65_536
 TIMEOUT = httpx.Timeout(4, connect=2)
 # 单次发送的总时限，须小于 Worker 单轮 10 秒上限：否则整轮被取消、事务回滚，
@@ -42,6 +43,39 @@ def render(title: str, body: str, payload: dict) -> str:
     return "\n".join(lines)[:3500]
 
 
+def render_full(title: str, body: str, payload: dict) -> str:
+    """长文本通道（邮件 / Telegram）优先使用 payload.full_text，上限 12000 字符。"""
+    full_text = payload.get("full_text")
+    if isinstance(full_text, str) and full_text.strip():
+        return full_text.strip()[:12000]
+    return render(title, body, payload)
+
+
+def split_telegram_chunks(text: str, limit: int = 3800, max_chunks: int = 4) -> list[str]:
+    """按换行边界切分超长消息，避免 Telegram 4096 字符硬限制导致发送失败。"""
+    if len(text) <= limit:
+        return [text]
+    chunks: list[str] = []
+    current: list[str] = []
+    current_len = 0
+    for line in text.splitlines():
+        piece = line[:limit]
+        extra = len(piece) + (1 if current else 0)
+        if current and current_len + extra > limit:
+            chunks.append("\n".join(current))
+            current = [piece]
+            current_len = len(piece)
+        else:
+            current.append(piece)
+            current_len += extra
+    if current:
+        chunks.append("\n".join(current))
+    if len(chunks) > max_chunks:
+        chunks = chunks[:max_chunks]
+        chunks[-1] = chunks[-1][: max(0, limit - 20)] + "\n…（内容过长已截断）"
+    return chunks
+
+
 def feishu_sign(secret: str, timestamp: int) -> str:
     # 飞书自定义机器人签名：以“时间戳\n密钥”为 HMAC 密钥，对空消息做 SHA-256。
     key = f"{timestamp}\n{secret}".encode()
@@ -63,6 +97,8 @@ class ChannelSender:
         self._direct = None
         # Worker 每轮从系统设置刷新：channel -> 已解密配置字典；空表示未启用。
         self.configs: dict[str, dict] = {}
+        # 飞书应用机器人 tenant_access_token 缓存：(domain, app_id, secret_hash) -> (token, exp)
+        self._feishu_tokens: dict[tuple[str, str, str], tuple[str, float]] = {}
 
     async def __aenter__(self):
         options = dict(timeout=TIMEOUT, follow_redirects=False, trust_env=False)
@@ -74,9 +110,17 @@ class ChannelSender:
     async def __aexit__(self, *exc_info):
         await self._stack.aclose()
 
-    async def _post(self, client, channel: str, url: str, body: dict) -> dict:
+    async def _post(
+        self,
+        client,
+        channel: str,
+        url: str,
+        body: dict,
+        *,
+        headers: dict[str, str] | None = None,
+    ) -> dict:
         try:
-            async with client.stream("POST", url, json=body) as response:
+            async with client.stream("POST", url, json=body, headers=headers) as response:
                 raw = b""
                 async for chunk in response.aiter_bytes():
                     raw += chunk
@@ -104,13 +148,17 @@ class ChannelSender:
         try:
             # httpx 的超时按单次读写计，缓慢滴流的响应可以无限拖长；这里限定总时长。
             async with asyncio.timeout(SEND_DEADLINE_SECONDS):
-                await getattr(self, "_send_" + channel.lower())(title, text)
+                await getattr(self, "_send_" + channel.lower())(title, text, payload)
         except TimeoutError as error:
             raise ChannelError("CHANNEL_TIMEOUT") from error
 
-    async def _send_feishu(self, title: str, text: str) -> None:
+    async def _send_feishu(self, title: str, text: str, payload: dict) -> None:
         config = self.configs["FEISHU"]
-        message = {"msg_type": "text", "content": {"text": text}}
+        card = payload.get("feishu_card")
+        if isinstance(card, dict) and card:
+            message: dict = {"msg_type": "interactive", "card": card}
+        else:
+            message = {"msg_type": "text", "content": {"text": text}}
         secret = config.get("secret", "")
         if secret:
             timestamp = int(self.clock())
@@ -121,7 +169,70 @@ class ChannelSender:
         if data["__status__"] != 200 or code != 0:
             raise ChannelError(f"FEISHU_HTTP_{data['__status__']}_CODE_{_code(code)}")
 
-    async def _send_bark(self, title: str, text: str) -> None:
+    async def _feishu_tenant_token(self, config: dict, *, force_refresh: bool = False) -> str:
+        domain = str(config.get("domain") or "https://open.feishu.cn").rstrip("/")
+        app_id = config["app_id"]
+        app_secret = config["app_secret"]
+        secret_hash = hashlib.sha256(app_secret.encode()).hexdigest()[:16]
+        cache_key = (domain, app_id, secret_hash)
+        now = self.clock()
+        if not force_refresh:
+            cached = self._feishu_tokens.get(cache_key)
+            if cached is not None and cached[1] - now > 120:
+                return cached[0]
+        auth_url = f"{domain}/open-apis/auth/v3/tenant_access_token/internal"
+        data = await self._post(
+            self._direct,
+            "FEISHU_APP_AUTH",
+            auth_url,
+            {"app_id": app_id, "app_secret": app_secret},
+        )
+        code = data.get("code")
+        token = str(data.get("tenant_access_token") or "").strip()
+        if data["__status__"] != 200 or code != 0 or not token:
+            raise ChannelError(f"FEISHU_APP_AUTH_HTTP_{data['__status__']}_CODE_{_code(code)}")
+        ttl = data.get("expire")
+        seconds = (
+            int(ttl) if isinstance(ttl, int) and not isinstance(ttl, bool) and ttl > 60 else 7200
+        )
+        self._feishu_tokens[cache_key] = (token, now + seconds)
+        return token
+
+    async def _send_feishu_app(self, title: str, text: str, payload: dict) -> None:
+        """飞书自建应用机器人（IM v1 API）：支持私聊 open_id / 群 chat_id，支持文本与交互卡片。"""
+        config = self.configs["FEISHU_APP"]
+        domain = str(config.get("domain") or "https://open.feishu.cn").rstrip("/")
+        receive_id_type = config.get("receive_id_type", "open_id")
+        url = f"{domain}/open-apis/im/v1/messages?receive_id_type={receive_id_type}"
+        card = payload.get("feishu_card")
+        if isinstance(card, dict) and card:
+            msg_type = "interactive"
+            content = json.dumps(card, ensure_ascii=False)
+        else:
+            msg_type = "text"
+            content = json.dumps({"text": text}, ensure_ascii=False)
+        body = {
+            "receive_id": config["receive_id"],
+            "msg_type": msg_type,
+            "content": content,
+        }
+        for attempt in range(2):
+            token = await self._feishu_tenant_token(config, force_refresh=attempt > 0)
+            data = await self._post(
+                self._direct,
+                "FEISHU_APP",
+                url,
+                body,
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            code = data.get("code")
+            if data["__status__"] == 200 and code == 0:
+                return
+            if attempt == 0 and (data["__status__"] == 401 or code in FEISHU_TOKEN_INVALID_CODES):
+                continue
+            raise ChannelError(f"FEISHU_APP_HTTP_{data['__status__']}_CODE_{_code(code)}")
+
+    async def _send_bark(self, title: str, text: str, payload: dict) -> None:
         config = self.configs["BARK"]
         # 设备密钥放请求体，不进入地址。
         message = {
@@ -135,33 +246,46 @@ class ChannelSender:
         if data["__status__"] != 200 or data.get("code") != 200:
             raise ChannelError(f"BARK_HTTP_{data['__status__']}_CODE_{_code(data.get('code'))}")
 
-    async def _send_telegram(self, title: str, text: str) -> None:
+    async def _send_telegram(self, title: str, text: str, payload: dict) -> None:
         # Bot API 把 Token 放在路径中：该地址不得写入日志、错误或接口响应。
         config = self.configs["TELEGRAM"]
         token = config["bot_token"]
-        message = {
-            "chat_id": config["chat_id"],
-            "text": text,
-            "disable_web_page_preview": True,
-        }
+        full_text = render_full(title, text, payload)
+        chunks = split_telegram_chunks(full_text)
         url = f"https://api.telegram.org/bot{token}/sendMessage"
         proxy = config.get("proxy_url", "")
         if proxy and self._transport is None:
             options = dict(timeout=TIMEOUT, follow_redirects=False, trust_env=False)
             async with httpx.AsyncClient(proxy=proxy, **options) as client:
-                data = await self._post(client, "TELEGRAM", url, message)
+                for chunk in chunks:
+                    message = {
+                        "chat_id": config["chat_id"],
+                        "text": chunk,
+                        "disable_web_page_preview": True,
+                    }
+                    data = await self._post(client, "TELEGRAM", url, message)
+                    if data["__status__"] != 200 or data.get("ok") is not True:
+                        code = _code(data.get("error_code"))
+                        raise ChannelError(f"TELEGRAM_HTTP_{data['__status__']}_CODE_{code}")
         else:
-            data = await self._post(self._direct, "TELEGRAM", url, message)
-        if data["__status__"] != 200 or data.get("ok") is not True:
-            code = _code(data.get("error_code"))
-            raise ChannelError(f"TELEGRAM_HTTP_{data['__status__']}_CODE_{code}")
+            for chunk in chunks:
+                message = {
+                    "chat_id": config["chat_id"],
+                    "text": chunk,
+                    "disable_web_page_preview": True,
+                }
+                data = await self._post(self._direct, "TELEGRAM", url, message)
+                if data["__status__"] != 200 or data.get("ok") is not True:
+                    code = _code(data.get("error_code"))
+                    raise ChannelError(f"TELEGRAM_HTTP_{data['__status__']}_CODE_{code}")
 
-    async def _send_email(self, title: str, text: str) -> None:
+    async def _send_email(self, title: str, text: str, payload: dict) -> None:
         config = self.configs.get("EMAIL")
         if config is None:
             raise ChannelError("EMAIL_NOT_CONFIGURED")
+        full_text = render_full(title, text, payload)
         try:
-            await asyncio.to_thread(self._send_email_sync, config.copy(), title, text)
+            await asyncio.to_thread(self._send_email_sync, config.copy(), title, full_text)
         except ChannelError:
             raise
         except Exception as error:
