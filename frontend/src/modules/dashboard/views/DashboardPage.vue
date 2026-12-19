@@ -70,6 +70,8 @@ const partialErrors = ref<string[]>([])
 
 let controller: AbortController | undefined
 let revision = 0
+let groupController: AbortController | undefined
+let groupRevision = 0
 
 const currencySymbol: Record<ConsolidatedCurrency, string> = { CNY: '¥', HKD: 'HK$', USD: '$' }
 
@@ -196,14 +198,22 @@ const visiblePositionRows = computed(() => dashboardPositionRows.value.slice(0, 
 const hiddenPositionCount = computed(() =>
   Math.max(0, dashboardPositionRows.value.length - POSITION_ROW_LIMIT),
 )
+const filteredVenueSummaries = computed(() =>
+  venueSummaries.value.filter(
+    item => positionsVenueFilter.value === 'ALL' || item.venue === positionsVenueFilter.value,
+  ),
+)
 const positionsConfigured = computed(() =>
-  venueSummaries.value.some(item => item.configured && item.data?.error?.code !== 'NOT_CONFIGURED'),
+  filteredVenueSummaries.value.some(
+    item => item.configured && !item.errorMessage && item.data?.error?.code !== 'NOT_CONFIGURED',
+  ),
 )
 const positionsAllUnconfigured = computed(
   () =>
-    venueSummaries.value.every(
+    filteredVenueSummaries.value.length > 0 &&
+    filteredVenueSummaries.value.every(
       item => !item.data || item.data.error?.code === 'NOT_CONFIGURED',
-    ) && venueSummaries.value.some(item => item.data?.error?.code === 'NOT_CONFIGURED'),
+    ) && filteredVenueSummaries.value.some(item => item.data?.error?.code === 'NOT_CONFIGURED'),
 )
 
 function marginModeText(value: string | null): string {
@@ -245,7 +255,7 @@ async function loadGroupQuotes(groupId: string, signal: AbortSignal, current: nu
     return
   }
   const itemsRes = await getDashboardGroupItems(groupId, { signal })
-  if (signal.aborted || current !== revision) return
+  if (signal.aborted || current !== groupRevision) return
   groupItems.value = itemsRes.items
   const symbols = itemsRes.items.slice(0, 12).map(item => item.security.symbol)
   if (!symbols.length) {
@@ -254,20 +264,20 @@ async function loadGroupQuotes(groupId: string, signal: AbortSignal, current: nu
   }
   try {
     const qRes = await getDashboardQuotes(symbols, { signal })
-    if (signal.aborted || current !== revision) return
+    if (signal.aborted || current !== groupRevision) return
     quotes.value = qRes.quotes
   } catch {
-    if (signal.aborted || current !== revision) return
+    if (signal.aborted || current !== groupRevision) return
     quotes.value = []
   }
 }
 
 async function switchGroup(groupId: string) {
   activeGroupId.value = groupId
-  const current = ++revision
-  controller?.abort()
+  const current = ++groupRevision
+  groupController?.abort()
   const request = new AbortController()
-  controller = request
+  groupController = request
   try {
     await loadGroupQuotes(groupId, request.signal, current)
   } catch {
@@ -284,77 +294,84 @@ async function refreshAll() {
   partialErrors.value = []
   const errors: string[] = []
 
-  const [
-    calRes,
-    valRes,
-    grpRes,
-    ruleRes,
-    evtRes,
-    schRes,
-    inboxRes,
-    bitgetPosRes,
-    binancePosRes,
-  ] = await Promise.allSettled([
-    getDashboardCalendar({ signal: request.signal }),
-    getDashboardValuation(baseCurrency.value, { signal: request.signal }),
-    getDashboardGroups({ signal: request.signal }),
-    getDashboardRules({ signal: request.signal }),
-    getDashboardEvents({ signal: request.signal }),
-    getDashboardSchedules({ signal: request.signal }),
-    getDashboardInbox({ signal: request.signal }),
-    getPositions('BITGET', { signal: request.signal }),
-    getPositions('BINANCE', { signal: request.signal }),
-  ])
+  try {
+    const [
+      calRes,
+      valRes,
+      grpRes,
+      ruleRes,
+      evtRes,
+      schRes,
+      inboxRes,
+      bitgetPosRes,
+      binancePosRes,
+    ] = await Promise.allSettled([
+      getDashboardCalendar({ signal: request.signal }),
+      getDashboardValuation(baseCurrency.value, { signal: request.signal }),
+      getDashboardGroups({ signal: request.signal }),
+      getDashboardRules({ signal: request.signal }),
+      getDashboardEvents({ signal: request.signal }),
+      getDashboardSchedules({ signal: request.signal }),
+      getDashboardInbox({ signal: request.signal }),
+      getPositions('BITGET', { signal: request.signal }),
+      getPositions('BINANCE', { signal: request.signal }),
+    ])
 
-  if (request.signal.aborted || current !== revision) return
+    if (request.signal.aborted || current !== revision) return
 
-  // 合约持仓为独立只读观察域：单所失败只影响自身卡片，不阻塞组合估值等主数据。
-  const positionFailures: string[] = []
-  for (const [venue, result] of [
-    ['BITGET', bitgetPosRes],
-    ['BINANCE', binancePosRes],
-  ] as const) {
-    if (result.status === 'fulfilled' && result.value && Array.isArray(result.value.positions)) {
-      exchangePositions.value = { ...exchangePositions.value, [venue]: result.value }
+    // 合约持仓为独立只读观察域：单所失败只影响自身卡片，不阻塞组合估值等主数据。
+    const positionFailures: string[] = []
+    for (const [venue, result] of [
+      ['BITGET', bitgetPosRes],
+      ['BINANCE', binancePosRes],
+    ] as const) {
+      if (result.status === 'fulfilled' && result.value && Array.isArray(result.value.positions)) {
+        exchangePositions.value = { ...exchangePositions.value, [venue]: result.value }
+      } else {
+        exchangePositions.value = { ...exchangePositions.value, [venue]: null }
+        positionFailures.push(venueLabels[venue])
+      }
+    }
+    positionsError.value = positionFailures.length
+      ? `合约持仓读取失败：${positionFailures.join(' / ')}`
+      : ''
+
+    if (calRes.status === 'fulfilled') calendar.value = calRes.value.statuses
+    else errors.push('市场日历')
+
+    if (valRes.status === 'fulfilled') valuation.value = valRes.value
+    else errors.push('资产估值')
+
+    if (grpRes.status === 'fulfilled') {
+      groups.value = grpRes.value.groups
+      if (!groups.value.some(g => g.id === activeGroupId.value)) {
+        activeGroupId.value = groups.value[0]?.id || ''
+      }
+      if (activeGroupId.value) {
+        const gCurrent = ++groupRevision
+        groupController?.abort()
+        const gRequest = new AbortController()
+        groupController = gRequest
+        await loadGroupQuotes(activeGroupId.value, gRequest.signal, gCurrent)
+      } else {
+        groupItems.value = []
+        quotes.value = []
+      }
     } else {
-      exchangePositions.value = { ...exchangePositions.value, [venue]: null }
-      positionFailures.push(venueLabels[venue])
+      errors.push('自选分组')
     }
+
+    if (ruleRes.status === 'fulfilled') rules.value = ruleRes.value
+    if (evtRes.status === 'fulfilled') events.value = evtRes.value
+    if (schRes.status === 'fulfilled') schedules.value = schRes.value
+    if (inboxRes.status === 'fulfilled') inbox.value = inboxRes.value
+
+    if (request.signal.aborted || current !== revision) return
+    partialErrors.value = errors
+    refreshedAt.value = new Date().toISOString()
+  } finally {
+    if (current === revision) loading.value = false
   }
-  positionsError.value = positionFailures.length
-    ? `合约持仓读取失败：${positionFailures.join(' / ')}`
-    : ''
-
-  if (calRes.status === 'fulfilled') calendar.value = calRes.value.statuses
-  else errors.push('市场日历')
-
-  if (valRes.status === 'fulfilled') valuation.value = valRes.value
-  else errors.push('资产估值')
-
-  if (grpRes.status === 'fulfilled') {
-    groups.value = grpRes.value.groups
-    if (!groups.value.some(g => g.id === activeGroupId.value)) {
-      activeGroupId.value = groups.value[0]?.id || ''
-    }
-    if (activeGroupId.value) {
-      await loadGroupQuotes(activeGroupId.value, request.signal, current)
-    } else {
-      groupItems.value = []
-      quotes.value = []
-    }
-  } else {
-    errors.push('自选分组')
-  }
-
-  if (ruleRes.status === 'fulfilled') rules.value = ruleRes.value
-  if (evtRes.status === 'fulfilled') events.value = evtRes.value
-  if (schRes.status === 'fulfilled') schedules.value = schRes.value
-  if (inboxRes.status === 'fulfilled') inbox.value = inboxRes.value
-
-  if (request.signal.aborted || current !== revision) return
-  partialErrors.value = errors
-  refreshedAt.value = new Date().toISOString()
-  loading.value = false
 }
 
 function selectCurrency(currency: ConsolidatedCurrency) {
@@ -364,7 +381,12 @@ function selectCurrency(currency: ConsolidatedCurrency) {
 }
 
 onMounted(() => { void refreshAll() })
-onBeforeUnmount(() => { ++revision; controller?.abort() })
+onBeforeUnmount(() => {
+  ++revision
+  ++groupRevision
+  controller?.abort()
+  groupController?.abort()
+})
 </script>
 
 <template>
@@ -644,8 +666,8 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
                   {{ quoteRowFor(item)?.price ? `${quoteRowFor(item)?.price} ${item.security.currency}` : '—' }}
                 </td>
                 <td class="tr-num">
-                  <span class="tr-pill" :class="directionClass(quoteRowFor(item)?.change_pct)">
-                    {{ formatPct(quoteRowFor(item)?.change_pct) }}
+                  <span class="tr-pill" :class="directionClass(quoteRowFor(item)?.change_percent)">
+                    {{ formatPct(quoteRowFor(item)?.change_percent) }}
                   </span>
                 </td>
                 <td>

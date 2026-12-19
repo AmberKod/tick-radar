@@ -117,7 +117,8 @@ export const useAuthStore = defineStore('auth', () => {
     loading.value = true
     setAccessToken(token.trim())
     try {
-      const session = await authApi.verifySession(current.signal)
+      // 显式开启 silentUnauthorized，避免 401 触发全局 api:unauthorized 自中止并吞掉真实错误。
+      const session = await authApi.verifySession(current.signal, true)
       if (current.signal.aborted) return
       if (!session.authenticated) throw new Error('Token 验证未通过')
       authenticated.value = true

@@ -628,12 +628,12 @@ describe('合约趋势页交易所切换', () => {
     const wrapper = page()
     await flushPromises()
     expect(trendsApi.getExchangeTrends).toHaveBeenLastCalledWith('BITGET', expect.anything())
-    expect(trendsApi.getExchangeTrendCandidates).toHaveBeenLastCalledWith('BITGET')
+    expect(trendsApi.getExchangeTrendCandidates).toHaveBeenLastCalledWith('BITGET', expect.anything())
     await wrapper.find('[data-testid="trends-venue-binance"]').trigger('click')
     await flushPromises()
     expect(trendsApi.getExchangeTrends).toHaveBeenLastCalledWith('BINANCE', expect.anything())
-    expect(trendsApi.getExchangeTrendCandidates).toHaveBeenLastCalledWith('BINANCE')
-    expect(accountApi.getPositions).toHaveBeenLastCalledWith('BINANCE')
+    expect(trendsApi.getExchangeTrendCandidates).toHaveBeenLastCalledWith('BINANCE', expect.anything())
+    expect(accountApi.getPositions).toHaveBeenLastCalledWith('BINANCE', expect.anything())
     expect(localStorage.getItem('trends:venue:v1')).toBe('BINANCE')
     await wrapper.find('[data-testid="trends-tab-all"]').trigger('click')
     await flushPromises()
@@ -657,6 +657,47 @@ describe('合约趋势页交易所切换', () => {
     await flushPromises()
     expect(trendsApi.getExchangeTrends).toHaveBeenLastCalledWith('BINANCE', expect.anything())
     expect(wrapper.find('[data-testid="trends-venue-binance"]').attributes('aria-selected')).toBe('true')
+    wrapper.unmount()
+  })
+
+  it('双向持仓下正确区分多空行、点击空单展示空单抽屉且缺杠杆不显示 nullx（P1 回归）', async () => {
+    vi.mocked(accountApi.getPositions).mockResolvedValue({
+      ...positionsResponse,
+      venue: 'BITGET' as const,
+      spot_balances: [],
+      positions: [
+        {
+          ...positionsResponse.positions[0]!,
+          symbol: 'BTCUSDT',
+          hold_side: 'long',
+          unrealized_pl: '12.5',
+          leverage: '20',
+          position_amt: null,
+          notional: null,
+        },
+        {
+          ...positionsResponse.positions[0]!,
+          symbol: 'BTCUSDT',
+          hold_side: 'short',
+          unrealized_pl: '-8.8',
+          leverage: null,
+          position_amt: null,
+          notional: null,
+        },
+      ],
+    } as never)
+    const wrapper = page()
+    await flushPromises()
+    const rows = wrapper.findAll('[data-testid="trend-position-row"]')
+    expect(rows).toHaveLength(2)
+    expect(wrapper.text()).not.toContain('nullx')
+    // 点击空单行的 K 线按钮，抽屉应展示空单（-8.8）而不是永远落到第一条多单
+    await rows[1]!.find('[data-testid="trend-kline-BTCUSDT"]').trigger('click')
+    await flushPromises()
+    const drawerPos = wrapper.find('.drawer-position')
+    expect(drawerPos.exists()).toBe(true)
+    expect(drawerPos.text()).toContain('空')
+    expect(drawerPos.text()).toContain('-8.8')
     wrapper.unmount()
   })
 })

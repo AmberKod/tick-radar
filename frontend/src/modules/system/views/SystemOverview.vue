@@ -26,6 +26,8 @@ const overall = computed(() => {
   if (!system.status) return '等待系统检查'
   return { healthy: '基础服务运行正常', degraded: '部分依赖暂不可用', unhealthy: '系统当前不可用' }[system.status.status]
 })
+const alertEngineTask = computed(() => system.status?.tasks.find(task => task.name === 'alert_engine'))
+const alertsEnabled = computed(() => Boolean(alertEngineTask.value && alertEngineTask.value.status !== 'disabled'))
 </script>
 
 <template>
@@ -61,7 +63,15 @@ const overall = computed(() => {
       </section>
       <div class="right-column">
         <section class="panel data-panel"><div class="panel-heading"><div><h2>行情数据</h2><p>数据连接与采集状态</p></div><span class="module-tag">{{ system.status?.market_data_enabled ? '观察版' : '未启用' }}</span></div><div class="data-empty"><span class="empty-illustration"><NIcon :component="ChartNoAxesCombined" size="33" /></span><h3>{{ system.status?.market_data_enabled ? '真实观察报价已接入' : '尚未接入行情数据' }}</h3><p>{{ system.status?.market_data_enabled ? '价格来自实际供应商响应；源端时间、采集时间和失败状态分开展示。' : '行情采集任务启用后，这里将展示真实的数据接入状态。' }}</p><RouterLink v-if="system.status?.market_data_enabled" to="/market"><NButton>查看行情看板<template #icon><NIcon :component="ArrowUpRight" /></template></NButton></RouterLink><NButton v-else disabled>查看行情看板</NButton></div><div class="panel-note"><NIcon :component="Info" size="14" /> {{ system.status?.market_data_enabled ? '实时等级未知，自动风控未启用' : '当前无行情采集任务运行' }}</div></section>
-        <section class="panel alert-panel"><span class="alert-icon"><NIcon :component="Bell" size="23" /></span><div><h3>预警尚未启用</h3><p>依赖行情与指标能力，当前不会触发或发送通知。</p><NButton text disabled>管理预警规则 <NIcon :component="ArrowUpRight" size="14" /></NButton></div></section>
+        <section class="panel alert-panel">
+          <span class="alert-icon"><NIcon :component="Bell" size="23" /></span>
+          <div>
+            <h3>{{ alertsEnabled ? '观察预警已接入' : '预警尚未启用' }}</h3>
+            <p>{{ alertsEnabled ? '支持价格穿越、涨跌幅、持仓盈亏、技术指标与复合观察规则及交易日尾盘提醒；实时风控保持锁定。' : '依赖行情与指标能力，当前不会触发或发送通知。' }}</p>
+            <RouterLink v-if="alertsEnabled" to="/alerts"><NButton text>管理预警规则 <NIcon :component="ArrowUpRight" size="14" /></NButton></RouterLink>
+            <NButton v-else text disabled>管理预警规则 <NIcon :component="ArrowUpRight" size="14" /></NButton>
+          </div>
+        </section>
         <section v-if="system.status?.tasks.length" class="task-note"><span class="eyebrow">后台任务</span><div v-for="task in system.status.tasks" :key="task.name"><strong>{{ task.name }}</strong><span>{{ taskLabels[task.status] || '状态未知' }}</span><p>{{ task.detail }}</p><p v-if="task.last_success_at">上次成功：{{ new Date(task.last_success_at).toLocaleString('zh-CN', { hour12: false }) }}</p></div></section>
       </div>
     </div>

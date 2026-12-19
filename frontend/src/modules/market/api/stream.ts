@@ -86,7 +86,7 @@ export async function streamQuotes(symbols: string[], options: {
           streamConnection = envelope.connection_id
           streamSequence = envelope.sequence
         }
-        if (event === 'snapshot') { receivedSnapshot = true; options.onState('connected') }
+        if (event === 'snapshot') { receivedSnapshot = true; attempt = 0; options.onState('connected') }
         options.onEvent(envelope)
       })
       while (!signal.aborted) {
@@ -98,7 +98,10 @@ export async function streamQuotes(symbols: string[], options: {
       if (!signal.aborted) throw new Error('行情连接已断开')
     } catch (cause) {
       if (signal.aborted) break
-      if (cause instanceof ApiError && (cause.status === 401 || cause.code === 'AUTH_NOT_CONFIGURED')) {
+      if (
+        cause instanceof ApiError &&
+        (cause.code === 'AUTH_NOT_CONFIGURED' || (cause.status >= 400 && cause.status < 500 && cause.status !== 408 && cause.status !== 429))
+      ) {
         options.onState('error'); options.onError(cause); return
       }
       // 短暂断线仅显示连接状态，不重复弹出错误。

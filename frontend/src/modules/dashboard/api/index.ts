@@ -26,7 +26,7 @@ export interface DashboardQuoteItem {
   price?: string | null
   prev_close?: string | null
   change?: string | null
-  change_pct?: string | null
+  change_percent?: string | null
   source: string
   quality_status: string
   delay_status?: string

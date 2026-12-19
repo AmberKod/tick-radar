@@ -43,14 +43,16 @@ async function loadSymbols() {
   }
 }
 
-async function refreshCandidates() {
+async function refreshCandidates(signal?: AbortSignal, expectedRevision = revision) {
   if (!symbols.value.length) return
+  const targetDate = tradeDate.value
   try {
-    const result = await api.getTailCandidates(symbols.value)
-    if (!mounted) return
+    const result = await api.getTailCandidates(symbols.value, signal ? { signal } : undefined)
+    if (!mounted || signal?.aborted || expectedRevision !== revision || targetDate !== tradeDate.value) return
     warnings.value = result.warnings
     payload.value = mergeCandidates(payload.value, result.items)
   } catch (cause) {
+    if (signal?.aborted || expectedRevision !== revision || targetDate !== tradeDate.value) return
     if (mounted) error.value = `候选读取失败：${errorMessage(cause)}`
   }
 }
@@ -63,15 +65,15 @@ async function loadSession(date: string) {
   loading.value = true
   error.value = ''
   try {
-    const session = await api.getTailSession(date)
+    const session = await api.getTailSession(date, { signal: request.signal })
     if (!mounted || current !== revision || request.signal.aborted) return
     version.value = session?.version ?? null
     stage.value = session?.stage ?? 'CANDIDATES'
     updatedAt.value = session?.updated_at ?? ''
     payload.value = session ? structuredClone(session.payload) : emptyPayload()
-    await refreshCandidates()
+    await refreshCandidates(request.signal, current)
   } catch (cause) {
-    if (mounted && current === revision) error.value = `读取失败：${errorMessage(cause)}`
+    if (mounted && current === revision && !request.signal.aborted) error.value = `读取失败：${errorMessage(cause)}`
   } finally {
     if (mounted && current === revision) loading.value = false
   }
@@ -103,20 +105,24 @@ async function save() {
     error.value = blocked.join('；')
     return
   }
+  const targetDate = tradeDate.value
+  const current = revision
   saving.value = true
   error.value = ''
   message.value = ''
   try {
-    const saved = await api.saveTailSession(tradeDate.value, {
+    const saved = await api.saveTailSession(targetDate, {
       stage: stage.value,
       payload: payload.value,
       ...(version.value ? { version: version.value } : {}),
     })
+    if (!mounted || current !== revision || targetDate !== tradeDate.value) return
     version.value = saved.version
     updatedAt.value = saved.updated_at
     message.value = `已保存 ${saved.trade_date} · ${saved.stage} · v${saved.version}`
     await loadHistory()
   } catch (cause) {
+    if (!mounted || current !== revision || targetDate !== tradeDate.value) return
     if (cause instanceof ApiError && cause.code === 'TAIL_VERSION_CONFLICT') {
       error.value = '该交易日记录已被修改，请刷新后重试'
     } else {

@@ -111,10 +111,19 @@ async function lookup(value = symbol.value) {
   if (route.query.symbol !== next || route.query.period !== query.period || route.query.indicators !== query.indicators) await router.push({ path: '/market/history', query })
   else await load(next)
 }
-watch(indicatorsEnabled, () => { if (symbol.value.trim()) void load(symbol.value) })
+let skipIndicatorWatch = false
+watch(indicatorsEnabled, () => {
+  if (skipIndicatorWatch) { skipIndicatorWatch = false; return }
+  if (symbol.value.trim()) void load(symbol.value)
+})
 watch(period, value => { if (value !== (route.query.period === 'm15' ? 'm15' : 'day')) void lookup() })
-watch(() => [route.query.symbol, route.query.period, route.query.indicators], ([value, requestedPeriod]) => {
+watch(() => [route.query.symbol, route.query.period, route.query.indicators], ([value, requestedPeriod, requestedIndicators]) => {
   period.value = requestedPeriod === 'm15' ? 'm15' : 'day'
+  const desiredIndicators = requestedIndicators !== 'off'
+  if (indicatorsEnabled.value !== desiredIndicators) {
+    skipIndicatorWatch = true
+    indicatorsEnabled.value = desiredIndicators
+  }
   void load(typeof value === 'string' ? value : '')
 }, { immediate: true })
 
@@ -125,21 +134,28 @@ const quickAlertPrice = ref('')
 const quickAlertNotice = ref('')
 const prefetched = new Set<string>()
 const currentNavIndex = computed(() => navSymbols.value.indexOf(symbol.value.trim().toUpperCase()))
+let navController: AbortController | undefined
 
 async function loadWatchlistNav() {
+  navController?.abort()
   if (!auth.authenticated) { navSymbols.value = []; return }
+  const request = new AbortController()
+  navController = request
+  const epoch = auth.epoch
   try {
-    const res = await getGroups()
+    const res = await getGroups({ signal: request.signal })
+    if (!auth.authenticated || auth.epoch !== epoch || request.signal.aborted) return
     const collected: string[] = []
     for (const group of res.groups.slice(0, 6)) {
-      const items = await getItems(group.id)
+      const items = await getItems(group.id, { signal: request.signal })
+      if (!auth.authenticated || auth.epoch !== epoch || request.signal.aborted) return
       for (const item of items.items) {
         if (!collected.includes(item.security.symbol)) collected.push(item.security.symbol)
       }
     }
     navSymbols.value = collected
   } catch {
-    navSymbols.value = []
+    if (!request.signal.aborted) navSymbols.value = []
   }
 }
 
@@ -185,9 +201,9 @@ function onQuickAlertCreated(message: string) {
   quickAlertNotice.value = message
 }
 
-watch(() => auth.epoch, () => { navSymbols.value = []; quickAlertOpen.value = false; quickAlertNotice.value = ''; prefetched.clear() })
+watch(() => auth.epoch, () => { navController?.abort(); navSymbols.value = []; quickAlertOpen.value = false; quickAlertNotice.value = ''; prefetched.clear() })
 onMounted(() => { void loadWatchlistNav(); window.addEventListener('keydown', onKeydown) })
-onBeforeUnmount(() => { ++revision; controller?.abort(); window.removeEventListener('keydown', onKeydown) })
+onBeforeUnmount(() => { ++revision; controller?.abort(); navController?.abort(); window.removeEventListener('keydown', onKeydown) })
 function time(value: string) {
   const parsed = new Date(value)
   return Number.isNaN(parsed.getTime()) ? value : `${parsed.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })} GMT+8`

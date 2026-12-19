@@ -17,8 +17,11 @@ const soundEnabled = ref(isAlertSoundEnabled())
 const unreadCount = ref(0)
 const latestToast = ref<{ id: string; title: string; body: string } | null>(null)
 let lastKnownLatestId = ''
+let inboxInitialized = false
 let pollTimer: number | undefined
 let toastTimer: number | undefined
+let pollController: AbortController | undefined
+let pollGeneration = 0
 
 function toggleSound() {
   soundEnabled.value = !soundEnabled.value
@@ -33,12 +36,25 @@ function dismissToast() {
 
 async function pollInbox(initial = false) {
   if (!auth.authenticated) return
+  const gen = pollGeneration
+  pollController?.abort()
+  const request = new AbortController()
+  pollController = request
   try {
-    const page = await getInbox(1, true)
+    const page = await getInbox(1, true, { signal: request.signal })
+    if (!auth.authenticated || request.signal.aborted || gen !== pollGeneration) return
     unreadCount.value = page.total
     const head = page.items[0]
-    if (!head) return
-    if (!initial && lastKnownLatestId && head.id !== lastKnownLatestId) {
+    if (initial) {
+      inboxInitialized = true
+      lastKnownLatestId = head?.id ?? ''
+      return
+    }
+    if (!head) {
+      lastKnownLatestId = ''
+      return
+    }
+    if (inboxInitialized && head.id !== lastKnownLatestId) {
       latestToast.value = { id: head.id, title: head.title, body: head.body }
       if (soundEnabled.value) playAlertChime()
       if (toastTimer) window.clearTimeout(toastTimer)
@@ -57,10 +73,14 @@ function startPolling() {
 }
 
 function stopPolling() {
+  ++pollGeneration
+  pollController?.abort()
+  pollController = undefined
   if (pollTimer) { window.clearInterval(pollTimer); pollTimer = undefined }
   dismissToast()
   unreadCount.value = 0
   lastKnownLatestId = ''
+  inboxInitialized = false
 }
 
 const groupedNav = computed(() =>
@@ -168,7 +188,7 @@ onUnmounted(() => { system.cancel(); stopPolling() })
         </footer>
       </div>
     </div>
-    <aside v-if="latestToast" class="alert-live-toast" role="status" data-testid="alert-live-toast">
+    <aside v-if="auth.authenticated && latestToast" class="alert-live-toast" role="status" data-testid="alert-live-toast">
       <div class="alt-head">
         <strong>{{ latestToast.title }}</strong>
         <button type="button" aria-label="关闭通知弹窗" @click="dismissToast">×</button>

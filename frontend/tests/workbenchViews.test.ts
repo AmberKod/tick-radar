@@ -563,4 +563,80 @@ describe('P0 工作台主视图与正式页面', () => {
     expect(panel.find('[data-testid="dashboard-positions-empty"]').text()).toContain('当前所选交易所没有永续持仓')
     wrapper.unmount()
   })
+
+  it('自选焦点行情正确渲染 change_percent，且刷新期间切分组不会锁死刷新按钮（P0 回归）', async () => {
+    mockDashboardDefaults()
+    vi.mocked(exchangeAccountApi.getPositions).mockResolvedValue(bitgetPositionsFixture as never)
+    const groups = [
+      { id: 'g1', name: '核心', sort_order: 1, item_count: 1, created_at: '2026-12-18T00:00:00Z' },
+      { id: 'g2', name: '观察', sort_order: 2, item_count: 1, created_at: '2026-12-18T00:00:00Z' },
+    ]
+    vi.mocked(dashboardApi.getDashboardGroups).mockResolvedValue({ groups } as never)
+    vi.mocked(dashboardApi.getDashboardGroupItems).mockResolvedValue({
+      items: [
+        {
+          id: 'i1',
+          group_id: 'g1',
+          sort_order: 1,
+          note: '',
+          security: {
+            id: 's1', symbol: 'CN:600519', name: '贵州茅台', market: 'CN',
+            exchange: 'SSE', security_type: 'STOCK', currency: 'CNY', status: 'ACTIVE',
+          },
+        },
+      ],
+    } as never)
+    vi.mocked(dashboardApi.getDashboardQuotes).mockResolvedValue({
+      checked_at: '2026-12-18T15:30:00Z',
+      quotes: [
+        {
+          symbol: 'CN:600519', name: '贵州茅台', market: 'CN', currency: 'CNY',
+          price: '1542.00', prev_close: '1506.59', change: '35.41', change_percent: '2.35',
+          source: 'futu_openapi', quality_status: 'UNKNOWN',
+        },
+      ],
+    } as never)
+
+    const wrapper = mount(DashboardPage, { global: { stubs: routerStub } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('+2.35%')
+    expect(wrapper.find('.tr-pill.up').exists()).toBe(true)
+
+    // 模拟 refreshAll 在途时切换自选分组，完成后刷新按钮不得永久卡在 loading
+    let resolveCal!: (v: unknown) => void
+    vi.mocked(dashboardApi.getDashboardCalendar).mockImplementationOnce(
+      () => new Promise(resolve => { resolveCal = resolve }) as never,
+    )
+    const refreshBtn = wrapper.findAll('button').find(b => b.text().includes('刷新总览'))!
+    await refreshBtn.trigger('click')
+    const select = wrapper.find('select.dash-select')
+    await select.setValue('g2')
+    resolveCal({ checked_at: '2026-12-18T15:31:00Z', statuses: [] })
+    await flushPromises()
+    expect(refreshBtn.attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('工作台按交易所筛选到未配置交易所时提示未配置而非没有持仓（P1 回归）', async () => {
+    mockDashboardDefaults()
+    vi.mocked(exchangeAccountApi.getPositions).mockImplementation(async venue =>
+      (venue === 'BITGET'
+        ? bitgetPositionsFixture
+        : {
+            ...binancePositionsFixture,
+            configured: false,
+            account: null,
+            positions: [],
+            spot_balances: [],
+            error: { code: 'NOT_CONFIGURED', message: '尚未配置币安凭据' },
+          }) as never,
+    )
+    const wrapper = mount(DashboardPage, { global: { stubs: routerStub } })
+    await flushPromises()
+    const panel = wrapper.find('[data-testid="dashboard-positions"]')
+    await panel.find('[data-testid="dashboard-positions-filter-binance"]').trigger('click')
+    expect(panel.find('[data-testid="dashboard-positions-empty"]').text()).toContain('尚未配置')
+    expect(panel.find('[data-testid="dashboard-positions-empty"]').text()).not.toContain('没有永续持仓')
+    wrapper.unmount()
+  })
 })

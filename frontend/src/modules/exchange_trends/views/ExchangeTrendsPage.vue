@@ -101,6 +101,7 @@ const candidatesError = ref('')
 const candidateInput = ref('')
 const candidateBusy = ref('')
 const selectedSymbol = ref('')
+const selectedHoldSide = ref<'long' | 'short' | null>(null)
 const detailInterval = ref<'1h' | '1d'>('1h')
 const detail = ref<ExchangeCandlesResponse | null>(null)
 const detailError = ref('')
@@ -108,6 +109,11 @@ const detailLoading = ref(false)
 
 let revision = 0
 let controller: AbortController | undefined
+let positionsRevision = 0
+let positionsController: AbortController | undefined
+let candidatesRevision = 0
+let candidatesController: AbortController | undefined
+let venueGeneration = 0
 let detailRevision = 0
 let detailController: AbortController | undefined
 let autoTimer: ReturnType<typeof setInterval> | undefined
@@ -124,7 +130,12 @@ const candidateSymbols = computed(() => new Set(candidates.value.map(item => ite
 
 const selectedContract = computed(() => contractMap.value.get(selectedSymbol.value) ?? null)
 const selectedPosition = computed(
-  () => positions.value.find(item => item.symbol === selectedSymbol.value) ?? null,
+  () =>
+    positions.value.find(
+      item =>
+        item.symbol === selectedSymbol.value &&
+        (selectedHoldSide.value === null || item.hold_side === selectedHoldSide.value),
+    ) ?? null,
 )
 
 const positionRows = computed<PositionRow[]>(() =>
@@ -641,8 +652,16 @@ async function load(forceRefresh = false, silent = false) {
 }
 
 async function loadPositions() {
+  const targetVenue = venue.value
+  const current = ++positionsRevision
+  positionsController?.abort()
+  const request = new AbortController()
+  positionsController = request
   try {
-    const response = await getPositions(venue.value)
+    const response = await getPositions(targetVenue, { signal: request.signal })
+    if (request.signal.aborted || current !== positionsRevision || targetVenue !== venue.value) {
+      return
+    }
     const list = Array.isArray(response?.positions) ? response.positions : []
     positions.value = list
     positionsAccount.value = response?.account ?? null
@@ -650,6 +669,9 @@ async function loadPositions() {
     positionsConfigured.value = response?.configured !== false
     positionsError.value = response?.error ? response.error.message : ''
   } catch (cause) {
+    if (request.signal.aborted || current !== positionsRevision || targetVenue !== venue.value) {
+      return
+    }
     positions.value = []
     positionsAccount.value = null
     positionsError.value = errorMessage(cause)
@@ -657,11 +679,22 @@ async function loadPositions() {
 }
 
 async function loadCandidates() {
+  const targetVenue = venue.value
+  const current = ++candidatesRevision
+  candidatesController?.abort()
+  const request = new AbortController()
+  candidatesController = request
   try {
-    const response = await api.getExchangeTrendCandidates(venue.value)
+    const response = await api.getExchangeTrendCandidates(targetVenue, { signal: request.signal })
+    if (request.signal.aborted || current !== candidatesRevision || targetVenue !== venue.value) {
+      return
+    }
     candidates.value = Array.isArray(response?.candidates) ? response.candidates : []
     candidatesError.value = ''
   } catch (cause) {
+    if (request.signal.aborted || current !== candidatesRevision || targetVenue !== venue.value) {
+      return
+    }
     candidatesError.value = errorMessage(cause)
   }
 }
@@ -669,18 +702,22 @@ async function loadCandidates() {
 async function addCandidate(symbol: string) {
   const target = symbol.trim().toUpperCase()
   if (!target || candidateBusy.value) return
+  const targetVenue = venue.value
+  const gen = venueGeneration
   candidateBusy.value = target
   candidatesError.value = ''
   try {
-    const created = await api.addExchangeTrendCandidate(venue.value, target)
+    const created = await api.addExchangeTrendCandidate(targetVenue, target)
+    if (gen !== venueGeneration || targetVenue !== venue.value) return
     if (created && created.symbol && !isCandidate(created.symbol)) {
       candidates.value = [...candidates.value, created]
     }
     candidateInput.value = ''
   } catch (cause) {
+    if (gen !== venueGeneration || targetVenue !== venue.value) return
     candidatesError.value = errorMessage(cause)
   } finally {
-    candidateBusy.value = ''
+    if (gen === venueGeneration && candidateBusy.value === target) candidateBusy.value = ''
   }
 }
 
@@ -691,15 +728,19 @@ function addFirstSuggestion() {
 
 async function removeCandidate(symbol: string) {
   if (!symbol || candidateBusy.value) return
+  const targetVenue = venue.value
+  const gen = venueGeneration
   candidateBusy.value = symbol
   candidatesError.value = ''
   try {
-    await api.removeExchangeTrendCandidate(venue.value, symbol)
+    await api.removeExchangeTrendCandidate(targetVenue, symbol)
+    if (gen !== venueGeneration || targetVenue !== venue.value) return
     candidates.value = candidates.value.filter(item => item.symbol !== symbol)
   } catch (cause) {
+    if (gen !== venueGeneration || targetVenue !== venue.value) return
     candidatesError.value = errorMessage(cause)
   } finally {
-    candidateBusy.value = ''
+    if (gen === venueGeneration && candidateBusy.value === symbol) candidateBusy.value = ''
   }
 }
 
@@ -761,8 +802,9 @@ async function loadDetail() {
   }
 }
 
-function selectSymbol(symbol: string) {
+function selectSymbol(symbol: string, holdSide: 'long' | 'short' | null = null) {
   selectedSymbol.value = symbol
+  selectedHoldSide.value = holdSide
   void loadDetail()
 }
 
@@ -775,8 +817,14 @@ function selectVenue(next: ExchangeTrendVenue) {
     // 本地存储不可用时仅保留本次会话的选择
   }
   // 两所快照、候选池与持仓互相独立：先清空再重新加载，避免短暂展示另一所的数据。
+  ++venueGeneration
   ++revision
   controller?.abort()
+  ++positionsRevision
+  positionsController?.abort()
+  ++candidatesRevision
+  candidatesController?.abort()
+  candidateBusy.value = ''
   closeDetail()
   data.value = null
   error.value = ''
@@ -795,6 +843,7 @@ function closeDetail() {
   ++detailRevision
   detailController?.abort()
   selectedSymbol.value = ''
+  selectedHoldSide.value = null
   detail.value = null
   detailError.value = ''
   detailLoading.value = false
@@ -828,8 +877,13 @@ onMounted(() => {
 onBeforeUnmount(() => {
   stopAutoRefresh()
   window.removeEventListener('keydown', onKeydown)
+  ++venueGeneration
   ++revision
   controller?.abort()
+  ++positionsRevision
+  positionsController?.abort()
+  ++candidatesRevision
+  candidatesController?.abort()
   ++detailRevision
   detailController?.abort()
 })
@@ -1215,8 +1269,12 @@ onBeforeUnmount(() => {
             <tbody>
               <tr
                 v-for="row in filteredPositionRows"
-                :key="row.symbol"
-                :class="{ 'active-row': selectedSymbol === row.symbol }"
+                :key="`${row.symbol}-${row.position.hold_side}`"
+                :class="{
+                  'active-row':
+                    selectedSymbol === row.symbol &&
+                    (selectedHoldSide === null || selectedHoldSide === row.position.hold_side),
+                }"
                 data-testid="trend-position-row"
               >
                 <td>
@@ -1228,7 +1286,7 @@ onBeforeUnmount(() => {
                   <span class="side-badge" :class="row.position.hold_side === 'long' ? 'side-long' : 'side-short'">
                     {{ row.position.hold_side === 'long' ? '多' : '空' }}
                   </span>
-                  <small>{{ row.position.leverage }}x</small>
+                  <small>{{ row.position.leverage ? `${row.position.leverage}x` : '—' }}</small>
                 </td>
                 <td class="price-cell">{{ row.contract?.last_price ?? row.position.mark_price }}</td>
                 <td :class="pctClass(row.contract?.change_1h_pct)" data-testid="trend-change-1h">{{ formatPct(row.contract?.change_1h_pct) }}</td>
@@ -1244,11 +1302,15 @@ onBeforeUnmount(() => {
                   <button
                     type="button"
                     class="kline-link"
-                    :class="{ active: selectedSymbol === row.symbol }"
+                    :class="{
+                      active:
+                        selectedSymbol === row.symbol &&
+                        (selectedHoldSide === null || selectedHoldSide === row.position.hold_side),
+                    }"
                     :data-testid="`trend-kline-${row.symbol}`"
-                    @click="selectSymbol(row.symbol)"
+                    @click="selectSymbol(row.symbol, row.position.hold_side)"
                   >
-                    {{ selectedSymbol === row.symbol ? '查看中' : 'K 线' }}
+                    {{ selectedSymbol === row.symbol && (selectedHoldSide === null || selectedHoldSide === row.position.hold_side) ? '查看中' : 'K 线' }}
                   </button>
                 </td>
               </tr>

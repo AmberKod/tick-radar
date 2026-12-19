@@ -1,4 +1,4 @@
-import { apiGet, apiPost, apiPut } from '../../../shared/api/client'
+import { apiGet, apiPost, apiPut, type RequestOptions } from '../../../shared/api/client'
 
 export type TailStage = 'CANDIDATES' | 'REVIEW' | 'EXECUTION' | 'POSTMORTEM' | 'DONE'
 
@@ -62,14 +62,17 @@ export interface TailCandidates {
   warnings: string[]
 }
 
-export const getTailSession = (tradeDate: string) =>
-  apiGet<TailSession | null>(`/analytics/tail-sessions/${tradeDate}`)
+export const getTailSession = (tradeDate: string, options?: RequestOptions) =>
+  apiGet<TailSession | null>(`/analytics/tail-sessions/${tradeDate}`, options)
 
-export const listTailSessions = (limit = 10) =>
-  apiGet<{ items: TailSession[] }>(`/analytics/tail-sessions?limit=${limit}`)
+export const listTailSessions = (limit = 10, options?: RequestOptions) =>
+  apiGet<{ items: TailSession[] }>(`/analytics/tail-sessions?limit=${limit}`, options)
 
-export const saveTailSession = (tradeDate: string, body: { stage: TailStage; payload: TailPayload; version?: number }) =>
-  apiPut<TailSession>(`/analytics/tail-sessions/${tradeDate}`, body)
+export const saveTailSession = (
+  tradeDate: string,
+  body: { stage: TailStage; payload: TailPayload; version?: number },
+  options?: RequestOptions,
+) => apiPut<TailSession>(`/analytics/tail-sessions/${tradeDate}`, body, options)
 
-export const getTailCandidates = (symbols: string[]) =>
-  apiPost<TailCandidates>('/analytics/tail-candidates', { symbols }, { timeoutMs: 15_000 })
+export const getTailCandidates = (symbols: string[], options?: RequestOptions) =>
+  apiPost<TailCandidates>('/analytics/tail-candidates', { symbols }, { timeoutMs: 15_000, ...options })

@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiPut } from '../../shared/api/client'
+import { apiDelete, apiGet, apiPut, type RequestOptions } from '../../shared/api/client'
 
 export interface EmailSettings {
   configured: boolean
@@ -53,11 +53,13 @@ export interface ChannelSettingsInput {
   clear_proxy?: boolean
 }
 
-export const getEmailSettings = () => apiGet<EmailSettings>('/system/settings/email')
+export const getEmailSettings = (options?: RequestOptions) =>
+  apiGet<EmailSettings>('/system/settings/email', options)
 export const saveEmailSettings = (data: EmailSettingsInput) => apiPut<EmailSettings>('/system/settings/email', data)
 export const disableEmailSettings = () => apiDelete<void>('/system/settings/email')
 
-export const getChannelSettings = () => apiGet<ChannelSettingsList>('/system/settings/channels')
+export const getChannelSettings = (options?: RequestOptions) =>
+  apiGet<ChannelSettingsList>('/system/settings/channels', options)
 export const saveChannelSettings = (channel: NotificationChannelName, data: ChannelSettingsInput) =>
   apiPut<ChannelSettings>(`/system/settings/channels/${channel}`, data)
 export const disableChannelSettings = (channel: NotificationChannelName) =>
@@ -78,8 +80,8 @@ export interface BitgetAccountSettingsInput {
   passphrase: string
 }
 
-export const getBitgetAccountSettings = () =>
-  apiGet<BitgetAccountSettings>('/system/settings/exchange/bitget')
+export const getBitgetAccountSettings = (options?: RequestOptions) =>
+  apiGet<BitgetAccountSettings>('/system/settings/exchange/bitget', options)
 export const saveBitgetAccountSettings = (data: BitgetAccountSettingsInput) =>
   apiPut<BitgetAccountSettings>('/system/settings/exchange/bitget', data)
 export const disableBitgetAccountSettings = () =>
@@ -98,8 +100,8 @@ export interface BinanceAccountSettingsInput {
   api_secret: string
 }
 
-export const getBinanceAccountSettings = () =>
-  apiGet<BinanceAccountSettings>('/system/settings/exchange/binance')
+export const getBinanceAccountSettings = (options?: RequestOptions) =>
+  apiGet<BinanceAccountSettings>('/system/settings/exchange/binance', options)
 export const saveBinanceAccountSettings = (data: BinanceAccountSettingsInput) =>
   apiPut<BinanceAccountSettings>('/system/settings/exchange/binance', data)
 export const disableBinanceAccountSettings = () =>

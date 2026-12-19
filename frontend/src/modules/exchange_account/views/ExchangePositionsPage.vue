@@ -226,7 +226,9 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
           </tbody>
         </table>
       </div>
-      <p v-else class="small-empty" data-testid="positions-spot-empty">{{ data?.error ? '未读取到现货余额。' : '当前账户没有非零现货余额。' }}</p>
+      <p v-else class="small-empty" data-testid="positions-spot-empty">
+        {{ loading ? '正在读取现货余额…' : error || data?.error || !data ? '未读取到现货余额。' : '当前账户没有非零现货余额。' }}
+      </p>
     </section>
 
     <section class="panel business-panel" data-testid="positions-panel">
@@ -271,7 +273,15 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
         </table>
       </div>
       <p v-else class="small-empty" data-testid="positions-empty">
-        {{ needsSetup ? `尚未配置 ${venueLabel} 只读 API 凭据，请前往系统设置页填写。` : `当前 ${venueLabel} 账户没有 USDT 永续持仓。` }}
+        {{
+          loading
+            ? `正在读取 ${venueLabel} 持仓快照…`
+            : needsSetup
+              ? `尚未配置 ${venueLabel} 只读 API 凭据，请前往系统设置页填写。`
+              : error || data?.error || !data
+                ? `暂未读取到 ${venueLabel} 持仓快照，请查看上方提示后重试。`
+                : `当前 ${venueLabel} 账户没有 USDT 永续持仓。`
+        }}
       </p>
       <p class="muted">数据状态：{{ data ? qualityLabels[data.quality_status] : '—' }} · 来源 {{ data?.source ?? '—' }} · 只读展示，不含交易能力。</p>
     </section>

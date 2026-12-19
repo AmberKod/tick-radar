@@ -133,18 +133,18 @@ onBeforeUnmount(() => { alive = false; resetPrivate() })
           <thead><tr><th>标的 / 名称</th><th>类别 / 来源</th><th>对应正股 / 结算</th><th>状态</th><th>操作</th></tr></thead>
           <tbody>
             <tr v-for="row in rows" :key="row.id" :data-symbol="row.symbol">
-            <td><strong>{{ row.symbol }}</strong><small>{{ row.name }}</small></td>
-            <td>{{ assetClassLabels[row.asset_class] }}<small>{{ venueLabels[row.exchange] }} · 显式登记 EXCHANGE_MANUAL</small></td>
-            <td>{{ row.underlying_symbol || '未登记对应正股' }}<small>价格数值 USD · 结算资产 {{ row.settle_asset }}</small></td>
-            <td>{{ row.status === 'ACTIVE' ? '启用' : '停用' }}<small v-if="row.security_type === 'TOKEN_SPOT'">报价 / K线端点未验证</small></td>
-            <td>
-              <div class="cx-registry-row-actions">
-              <button type="button" :disabled="busy || row.status !== 'ACTIVE'" @click="observe(row, false)">查看报价</button>
-              <button type="button" :disabled="busy || row.status !== 'ACTIVE'" @click="observe(row, true)">查看 K 线</button>
-              <button v-if="confirmation !== row.id" type="button" :disabled="busy" @click="confirmation = row.id">{{ row.status === 'ACTIVE' ? '停用标的' : '启用标的' }}</button>
-              <template v-else><button type="button" :disabled="busy" @click="changeStatus(row)">确认{{ row.status === 'ACTIVE' ? '停用' : '启用' }}</button><button type="button" :disabled="busy" @click="confirmation = ''">取消</button></template>
-              </div>
-            </td>
+              <td><strong>{{ row.symbol }}</strong><small>{{ row.name }}</small></td>
+              <td>{{ assetClassLabels[row.asset_class] }}<small>{{ venueLabels[row.exchange] }} · 显式登记 EXCHANGE_MANUAL</small></td>
+              <td>{{ row.underlying_symbol || '未登记对应正股' }}<small>价格数值 USD · 结算资产 {{ row.settle_asset }}</small></td>
+              <td>{{ row.status === 'ACTIVE' ? '启用' : '停用' }}<small v-if="row.security_type === 'TOKEN_SPOT'">报价 / K线端点未验证</small></td>
+              <td>
+                <div class="cx-registry-row-actions">
+                  <button type="button" :disabled="busy || row.status !== 'ACTIVE'" @click="observe(row, false)">查看报价</button>
+                  <button type="button" :disabled="busy || row.status !== 'ACTIVE'" @click="observe(row, true)">查看 K 线</button>
+                  <button v-if="confirmation !== row.id" type="button" :disabled="busy" @click="confirmation = row.id">{{ row.status === 'ACTIVE' ? '停用标的' : '启用标的' }}</button>
+                  <template v-else><button type="button" :disabled="busy" @click="changeStatus(row)">确认{{ row.status === 'ACTIVE' ? '停用' : '启用' }}</button><button type="button" :disabled="busy" @click="confirmation = ''">取消</button></template>
+                </div>
+              </td>
             </tr>
           </tbody>
         </table>

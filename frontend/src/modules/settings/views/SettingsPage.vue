@@ -102,43 +102,65 @@ async function refresh() {
   loading.value = true
   error.value = ''
   try {
-    const [ch, src, cap, email, channelConfig, bitget, binance] = await Promise.all([
-      getChannels({ signal: request.signal }),
-      getSourcesHealth({ signal: request.signal }).catch(() => null),
-      getCapabilities({ signal: request.signal }).catch(() => null),
-      getEmailSettings(),
-      getChannelSettings(),
-      getBitgetAccountSettings(),
-      getBinanceAccountSettings(),
+    const opts = { signal: request.signal }
+    const [chRes, srcRes, capRes, emailRes, channelConfigRes, bitgetRes, binanceRes] = await Promise.allSettled([
+      getChannels(opts),
+      getSourcesHealth(opts),
+      getCapabilities(opts),
+      getEmailSettings(opts),
+      getChannelSettings(opts),
+      getBitgetAccountSettings(opts),
+      getBinanceAccountSettings(opts),
       system.refresh(),
     ])
     if (request.signal.aborted || current !== revision) return
-    channels.value = ch
-    emailSettings.value = email
-    emailForm.value = {
-      host: email.host,
-      port: email.port,
-      security: email.security,
-      username: email.username,
-      password: '',
-      clear_password: false,
-      from_address: email.from_address,
-      to_addresses: email.to_addresses,
+    const failedParts: string[] = []
+    if (chRes.status === 'fulfilled') channels.value = chRes.value
+    else failedParts.push(`通知渠道状态（${errorMessage(chRes.reason)}）`)
+    if (emailRes.status === 'fulfilled') {
+      const email = emailRes.value
+      emailSettings.value = email
+      emailForm.value = {
+        host: email.host,
+        port: email.port,
+        security: email.security,
+        username: email.username,
+        password: '',
+        clear_password: false,
+        from_address: email.from_address,
+        to_addresses: email.to_addresses,
+      }
+    } else {
+      failedParts.push(`邮件配置（${errorMessage(emailRes.reason)}）`)
     }
-    channelSettings.value = channelConfig.items
-    bitgetSettings.value = bitget
-    bitgetForm.value = { api_key: '', api_secret: '', passphrase: '' }
-    binanceSettings.value = binance
-    binanceForm.value = { api_key: '', api_secret: '' }
-    const bark = channelConfig.items.find(item => item.channel === 'BARK')
-    const telegram = channelConfig.items.find(item => item.channel === 'TELEGRAM')
-    channelForms.value = {
-      FEISHU: { webhook_url: '', secret: '', clear_secret: false },
-      BARK: { server_url: bark?.server_url || 'https://api.day.app', device_key: '', clear_device_key: false },
-      TELEGRAM: { bot_token: '', chat_id: telegram?.chat_id || '', proxy_url: '', clear_proxy: false },
+    if (channelConfigRes.status === 'fulfilled') {
+      const channelConfig = channelConfigRes.value
+      channelSettings.value = channelConfig.items
+      const bark = channelConfig.items.find(item => item.channel === 'BARK')
+      const telegram = channelConfig.items.find(item => item.channel === 'TELEGRAM')
+      channelForms.value = {
+        FEISHU: { webhook_url: '', secret: '', clear_secret: false },
+        BARK: { server_url: bark?.server_url || 'https://api.day.app', device_key: '', clear_device_key: false },
+        TELEGRAM: { bot_token: '', chat_id: telegram?.chat_id || '', proxy_url: '', clear_proxy: false },
+      }
+    } else {
+      failedParts.push(`外部渠道配置（${errorMessage(channelConfigRes.reason)}）`)
     }
-    if (src) sources.value = src.sources
-    capabilities.value = cap
+    if (bitgetRes.status === 'fulfilled') {
+      bitgetSettings.value = bitgetRes.value
+      bitgetForm.value = { api_key: '', api_secret: '', passphrase: '' }
+    } else {
+      failedParts.push(`Bitget 凭据（${errorMessage(bitgetRes.reason)}）`)
+    }
+    if (binanceRes.status === 'fulfilled') {
+      binanceSettings.value = binanceRes.value
+      binanceForm.value = { api_key: '', api_secret: '' }
+    } else {
+      failedParts.push(`币安凭据（${errorMessage(binanceRes.reason)}）`)
+    }
+    if (srcRes.status === 'fulfilled' && srcRes.value) sources.value = srcRes.value.sources
+    if (capRes.status === 'fulfilled') capabilities.value = capRes.value
+    if (failedParts.length) error.value = `部分配置加载失败：${failedParts.join('；')}`
   } catch (cause) {
     if (request.signal.aborted || current !== revision) return
     error.value = errorMessage(cause)
