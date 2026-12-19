@@ -393,15 +393,17 @@ def _execute(
         final_equity = equity_values[-1]
         total_return = final_equity / params.initial_cash - 1
         wins = sum(1 for trade in trades if trade.return_pct > 0)
+        # 样本外切分（trade_start_index > 0）时，年化与仓位暴露必须按实际交易段根数计算。
+        active_bars = len(equity_values)
         return Result(
-            bars=len(bars),
+            bars=active_bars,
             final_equity=final_equity,
             total_return_pct=total_return * 100,
-            annualized_return_pct=_annualized(total_return, len(bars)),
+            annualized_return_pct=_annualized(total_return, active_bars),
             max_drawdown_pct=_max_drawdown(equity_values),
             sharpe=_sharpe(equity_values),
             win_rate_pct=(Decimal(wins) / len(trades) * 100) if trades else None,
-            exposure_pct=Decimal(days_in_market) / len(bars) * 100,
+            exposure_pct=Decimal(days_in_market) / active_bars * 100,
             open_position=shares > 0,
             trades=trades,
             equity=equity_points,

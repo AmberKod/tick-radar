@@ -63,11 +63,13 @@ class FutuRestSource:
         access_token: str,
         *,
         refresh: Callable[[], Awaitable[str]] | None = None,
+        token_getter: Callable[[], str] | None = None,
         url: str = SNAPSHOT_URL,
     ):
         self.client = client
         self._access_token = access_token.strip()
         self._refresh = refresh
+        self._token_getter = token_getter
         self._url = url
 
     def symbol_key(self, symbol: str) -> str | None:
@@ -101,6 +103,10 @@ class FutuRestSource:
         return records, received_at
 
     async def _token(self) -> str:
+        if self._token_getter is not None:
+            latest = self._token_getter().strip()
+            if latest:
+                self._access_token = latest
         if not self._access_token and self._refresh is not None:
             self._access_token = (await self._refresh()).strip()
         return self._access_token

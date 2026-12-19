@@ -366,20 +366,13 @@ def run(
             if day < initial:
                 continue
 
-            # 先更新当日收盘与陈旧计数：当日有 Bar 的标的用当日收盘，否则沿用最后可得收盘。
-            for slot, asset in enumerate(assets):
-                position = index_of[slot].get(day)
-                if position is not None:
-                    last_close[slot] = asset.bars[position].close
-                    stale_streak[slot] = 0
-                elif last_close[slot] is not None:
-                    stale_days[slot] += 1
-                    stale_streak[slot] += 1
-                    max_streak[slot] = max(max_streak[slot], stale_streak[slot])
-
             if day in rebalance_set:
+                # 开盘再平衡按当日开盘价估值并下单，严禁提前读取当日收盘价（防未来函数）。
                 marked = cash + sum(
-                    (shares[slot] * last_close[slot] for slot in range(count)),
+                    (
+                        shares[slot] * assets[slot].bars[index_of[slot][day]].open
+                        for slot in range(count)
+                    ),
                     Decimal(0),
                 )
                 targets: list[Decimal] = []
@@ -455,6 +448,17 @@ def run(
                     traded_notional += gross
 
                 rebalance_count += 1
+
+            # 收盘后再更新当日收盘价与陈旧计数，用于当日收盘净值（NAV）核算。
+            for slot, asset in enumerate(assets):
+                position = index_of[slot].get(day)
+                if position is not None:
+                    last_close[slot] = asset.bars[position].close
+                    stale_streak[slot] = 0
+                elif last_close[slot] is not None:
+                    stale_days[slot] += 1
+                    stale_streak[slot] += 1
+                    max_streak[slot] = max(max_streak[slot], stale_streak[slot])
 
             marked = cash + sum(
                 (shares[slot] * last_close[slot] for slot in range(count)),

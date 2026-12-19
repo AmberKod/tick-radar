@@ -149,7 +149,9 @@ def evaluate(
             )
         )
         if reset:
-            current = replace(current, phase="ARMED", last_reset_at=now)
+            # once=True 规则自动复位不改写 last_reset_at，仅人工重置才解除单次锁。
+            next_reset_at = state.last_reset_at if rule.once else now
+            current = replace(current, phase="ARMED", last_reset_at=next_reset_at)
             return finish(current, "RESET", "已进入复位区，本笔不触发", eligible=True, value=value)
         return finish(current, "TRIGGERED", "等待进入复位区", eligible=True, value=value)
     if is_signal:
@@ -173,7 +175,10 @@ def evaluate(
             value=value,
         )
     # 限频门禁放在静默窗之后、冷却之前：命中条件但被上限挡住时只更新基线。
-    if hit and rule.once and state.trigger_count >= 1:
+    manually_rearmed = state.last_reset_at is not None and (
+        state.last_triggered_at is None or state.last_reset_at > state.last_triggered_at
+    )
+    if hit and rule.once and state.trigger_count >= 1 and not manually_rearmed:
         return finish(
             current,
             "ONCE_REACHED",

@@ -78,6 +78,12 @@ class SourceCircuitBreaker:
         state.successes += 1
         state.last_success_at = self._clock()
 
+    def release_half_open(self, source_name: str) -> None:
+        """半开试探因预算不足、取消或未完成请求而未记录成败时归还试探名额，防止永久死锁。"""
+        state = self._states.get(source_name)
+        if state is not None:
+            state.half_open_in_flight = False
+
     def record_failure(self, source_name: str, error_code: str) -> bool:
         """记录一次源级失败；若本次触发或延续熔断返回 True。"""
         state = self._state(source_name)

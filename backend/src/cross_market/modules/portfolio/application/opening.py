@@ -20,6 +20,7 @@ from cross_market.modules.portfolio.application.opening_schemas import (
     PortfolioOpeningResult,
 )
 from cross_market.modules.portfolio.application.schemas import PortfolioEntryCreate
+from cross_market.modules.portfolio.domain.replay import money
 from cross_market.modules.portfolio.infrastructure.models import Entry
 from cross_market.modules.securities.application.service import get_securities
 from cross_market.shared.exceptions import AppError
@@ -80,9 +81,11 @@ async def create_opening(session, account_id: str, body: PortfolioOpeningCreate)
                 "OPENING_NOT_FIRST",
                 "账户已有流水，期初建仓只能作为第一笔事实；追加持仓请逐笔录入或导入 CSV",
             )
+    # 按账本重放同一 8 位 HALF_EVEN 逐笔舍入口径汇总成本，避免零现金多笔碎股建仓差 1e-8 透支。
+    gross_amounts = [money(Decimal(item.quantity) * Decimal(item.price)) for item in body.positions]
     amounts = [
-        Decimal(item.quantity) * Decimal(item.price) + Decimal(item.fee) + Decimal(item.tax)
-        for item in body.positions
+        gross + Decimal(item.fee) + Decimal(item.tax)
+        for gross, item in zip(gross_amounts, body.positions, strict=True)
     ]
     # 按入库精度（8 位小数）判断，避免 1e-16 这种「算得出来但存成 0」的行混进账本。
     if any(Decimal(_text(amount)) <= 0 for amount in amounts):
@@ -91,9 +94,7 @@ async def create_opening(session, account_id: str, body: PortfolioOpeningCreate)
             "OPENING_AMOUNT_TOO_SMALL",
             "存在四舍五入到8位小数后为0的建仓行，请检查数量与成本价",
         )
-    cost_total = sum(
-        (Decimal(item.quantity) * Decimal(item.price) for item in body.positions), Decimal(0)
-    )
+    cost_total = sum(gross_amounts, Decimal(0))
     fee_total = sum((Decimal(item.fee) + Decimal(item.tax) for item in body.positions), Decimal(0))
     cash = Decimal(body.cash)
     deposit_total = cost_total + fee_total + cash

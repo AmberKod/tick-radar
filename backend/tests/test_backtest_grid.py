@@ -87,7 +87,12 @@ def test_trade_start_index_skips_warmup_and_resets_capital():
     assert first_marked < params.initial_cash * Decimal("1.02")
     # 全段在切点处已经赚到 28%，正是「绝不能带进样本外」的那部分盈亏。
     assert full.equity[split][1] > params.initial_cash * Decimal("1.2")
-    assert sliced.bars == len(bars)
+    # 样本外 bars/年化/暴露度必须按实际交易段长度计算，而非全段含预热长度（P0 回归）。
+    active_len = len(bars) - split
+    assert sliced.bars == active_len
+    assert sliced.annualized_return_pct == engine._annualized(
+        sliced.final_equity / params.initial_cash - 1, active_len
+    )
     # 样本外不能凭空多出「切点之前」的成交。
     assert all(trade.entry_date >= bars[split].date for trade in sliced.trades)
 

@@ -71,7 +71,7 @@ def test_future_session_known_even_when_now_outside_coverage(service, exchange):
     assert result.checked_at == now
     assert result.calendar_version == calendars.CALENDAR_VERSION
     assert result.coverage_start == calendars.COVERAGE_START
-    assert result.coverage_end == calendars.COVERAGE_END
+    assert result.coverage_end == calendars.coverage_end_for(result.calendar_name)
 
 
 @pytest.mark.parametrize("exchange", [Exchange.NYSE, Exchange.NASDAQ, Exchange.AMEX])
@@ -142,15 +142,26 @@ async def test_manual_close_skips_all_overrides():
 
 
 @pytest.mark.parametrize("exchange", list(Exchange))
-@pytest.mark.parametrize("day", [date(2025, 12, 31), date(2027, 1, 1), date(2027, 1, 2)])
-def test_outside_coverage_unknown(service, exchange, day):
-    result = service.get_session(exchange, day, datetime(2026, 11, 23, tzinfo=UTC))
-    assert_unknown_session(result)
-    assert result.is_trading_day is None
-    assert result.basis == CalendarBasis.UNAVAILABLE
-    assert result.exchange == exchange and result.requested_date == day
-    assert result.coverage_start == calendars.COVERAGE_START
-    assert result.coverage_end == calendars.COVERAGE_END
+def test_outside_coverage_unknown(service, exchange):
+    coverage_end = calendars.coverage_end_for(
+        "XSHG"
+        if exchange in (Exchange.SSE, Exchange.SZSE, Exchange.BSE)
+        else "XHKG"
+        if exchange == Exchange.HKEX
+        else "XNYS"
+    )
+    for day in (
+        date(2025, 12, 31),
+        date(coverage_end.year + 1, 1, 1),
+        date(coverage_end.year + 1, 1, 2),
+    ):
+        result = service.get_session(exchange, day, datetime(2026, 11, 23, tzinfo=UTC))
+        assert_unknown_session(result)
+        assert result.is_trading_day is None
+        assert result.basis == CalendarBasis.UNAVAILABLE
+        assert result.exchange == exchange and result.requested_date == day
+        assert result.coverage_start == calendars.COVERAGE_START
+        assert result.coverage_end == coverage_end
 
 
 def assert_unknown_session(result):

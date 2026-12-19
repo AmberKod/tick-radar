@@ -149,13 +149,42 @@ class UsmartRestSource:
         client: httpx.AsyncClient,
         session: UsmartSession,
         *,
+        token_file: Path | None = None,
+        private_key_file: Path | None = None,
         url: str | None = None,
         clock: Callable[[], float] | None = None,
     ):
         self.client = client
         self._session = session
+        self._token_file = token_file
+        self._private_key_file = private_key_file
+        self._token_mtime: float | None = None
+        if token_file is not None:
+            try:
+                self._token_mtime = token_file.stat().st_mtime
+            except OSError:
+                pass
         self._url = url or f"{QUOTE_URLS[session.env]}{REALTIME_PATH}"
         self._clock = clock or time.time
+
+    def _reload_if_changed(self) -> None:
+        if self._token_file is None or self._private_key_file is None:
+            return
+        try:
+            mtime = self._token_file.stat().st_mtime
+        except OSError:
+            return
+        if self._token_mtime is not None and mtime == self._token_mtime:
+            return
+        reloaded, _ = load_usmart_session(self._token_file, self._private_key_file)
+        self._token_mtime = mtime
+        if reloaded is not None:
+            self._session = reloaded
+
+    def session_note(self) -> str:
+        """动态计算当前 uSMART 令牌剩余天数提示，避免进程启动后文案冻结。"""
+        self._reload_if_changed()
+        return self._session.expiry_note(self._clock())
 
     def symbol_key(self, symbol: str) -> str | None:
         return usmart_symbol_key(symbol)
@@ -185,9 +214,13 @@ class UsmartRestSource:
         return records, received_at
 
     async def _post(self, codes: list[str]) -> list:
+        self._reload_if_changed()
+        now = self._clock()
+        if self._session.expires_at is not None and self._session.expires_at <= now:
+            raise ProviderFailure("PROVIDER_AUTH_FAILED")
         body = json.dumps({"secuIds": codes}, separators=(",", ":"), ensure_ascii=False)
         req_id = _request_id()
-        timestamp = str(int(self._clock()))
+        timestamp = str(int(now))
         lang = "1"
         session = self._session
         content = f"{session.token}{session.channel}{lang}{req_id}{timestamp}{body}".encode()

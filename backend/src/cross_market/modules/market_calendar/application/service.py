@@ -34,6 +34,12 @@ MARKET_EXCHANGE = {
     "HK": Exchange.HKEX,
     "US": Exchange.NYSE,
 }
+# 距覆盖到期不足该天数时在状态告警中提前提醒，防止跨年静默降级。
+EXPIRY_WARNING_DAYS = 30
+
+
+def coverage_end_for_exchange(exchange: Exchange) -> date:
+    return calendars.coverage_end_for(EXCHANGE_CONFIG[exchange][0])
 
 
 class CalendarService:
@@ -52,8 +58,9 @@ class CalendarService:
                 day = date.fromisoformat(day_text)
                 if day.isoformat() != day_text:
                     raise ValueError("日期格式必须为YYYY-MM-DD")
-                if not calendars.COVERAGE_START <= day <= calendars.COVERAGE_END:
-                    raise ValueError("临时闭市日期超出2026验证范围")
+                coverage_end = coverage_end_for_exchange(exchange)
+                if not calendars.COVERAGE_START <= day <= coverage_end:
+                    raise ValueError(f"临时闭市日期超出 {coverage_end.year} 年已验证覆盖范围")
             except ValueError as exc:
                 raise ValueError(f"无效临时闭市键：{key}") from exc
             self._closed_dates[exchange, day] = reason
@@ -160,6 +167,7 @@ class CalendarService:
             raise ValueError("now必须为带时区的datetime")
         checked_at = now.astimezone(UTC)
         name, market, timezone, normal_close = EXCHANGE_CONFIG[exchange]
+        coverage_end = calendars.coverage_end_for(name)
         local_time = checked_at.astimezone(ZoneInfo(timezone))
         day = local_time.date()
         warnings = ["仅覆盖常规股票交易；扩展时段、竞价及个股停牌未覆盖。"]
@@ -181,15 +189,21 @@ class CalendarService:
             calendar_name=name,
             calendar_version=calendars.CALENDAR_VERSION,
             coverage_start=calendars.COVERAGE_START,
-            coverage_end=calendars.COVERAGE_END,
+            coverage_end=coverage_end,
             basis=CalendarBasis.UNAVAILABLE,
             reason="",
             warnings=warnings,
         )
-        if not calendars.COVERAGE_START <= day <= calendars.COVERAGE_END:
-            status.reason = "本地日期超出2026年已验证覆盖范围，无法判断交易状态。"
+        if not calendars.COVERAGE_START <= day <= coverage_end:
+            status.reason = f"本地日期超出{coverage_end.year}年已验证覆盖范围，无法判断交易状态。"
             status.warnings.append("未验证覆盖范围内不推算交易日及下一次开收盘。")
             return status
+        remaining_days = (coverage_end - day).days
+        if 0 <= remaining_days <= EXPIRY_WARNING_DAYS:
+            status.warnings.append(
+                f"日历已验证覆盖将于 {coverage_end.isoformat()} 到期（剩余 {remaining_days} 天），"
+                f"请及时核对并更新 {coverage_end.year + 1} 年休市安排。"
+            )
         rows = self._rows.get(exchange)
         manual_reason = self._closed_dates.get((exchange, day))
         if rows is None and manual_reason is None:
@@ -208,7 +222,10 @@ class CalendarService:
             if close_index < len(rows.closes):
                 status.next_close = rows.closes[close_index].astimezone(ZoneInfo(timezone))
             if status.next_open is None or status.next_close is None:
-                status.warnings.append("2026年已验证覆盖内无后续开盘或收盘，不推算2027年。")
+                status.warnings.append(
+                    f"{coverage_end.year}年已验证覆盖内无后续开盘或收盘，"
+                    f"不推算{coverage_end.year + 1}年。"
+                )
         else:
             status.warnings.append("日历不可用，无法确定下一次开收盘。")
         if manual_reason is not None:
@@ -267,7 +284,7 @@ class CalendarService:
         rows = self._rows.get(exchange)
         if rows is None:
             return None
-        if not calendars.COVERAGE_START <= local_date <= calendars.COVERAGE_END:
+        if not calendars.COVERAGE_START <= local_date <= coverage_end_for_exchange(exchange):
             return None
         row = rows.sessions.get(local_date)
         if row is None:

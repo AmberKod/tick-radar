@@ -204,6 +204,21 @@ async def create_batch(session, account_id, body):
             select(Entry).where(Entry.account_id == account_id, Entry.request_id.in_(ids))
         )
     )
+    if existing:
+        # 核对批次长度一致：同一批次 ID 不允许追加新行，也不允许提交更短前缀静默放行。
+        next_id = batch_request_id(body.request_id, len(body.entries))
+        has_more = (
+            await session.scalar(
+                select(Entry.id).where(Entry.account_id == account_id, Entry.request_id == next_id)
+            )
+            is not None
+        )
+        if len(existing) != len(ids) or has_more:
+            raise AppError(
+                409,
+                "IDEMPOTENCY_CONFLICT",
+                "同一批次请求编号对应的明细行数与已记录批次不一致",
+            )
     created = []
     for index, item in enumerate(body.entries):
         created.append(

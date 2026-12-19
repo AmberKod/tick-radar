@@ -37,7 +37,7 @@ def test_holiday_and_weekday(service, exchange):
     trading = service.get_status(exchange, instant("2026-03-06T15:00:00+00:00"))
     assert trading.is_trading_day is True
     assert trading.coverage_start == date(2026, 1, 1)
-    assert trading.coverage_end == date(2026, 12, 31)
+    assert trading.coverage_end == calendars.coverage_end_for(trading.calendar_name)
     assert trading.calendar_version == "4.13.3"
     assert trading.scope == "REGULAR_EQUITIES_ONLY"
 
@@ -136,14 +136,44 @@ def test_new_york_uses_local_date(service):
     assert status.state != CalendarState.UNKNOWN
 
 
-@pytest.mark.parametrize("day", ["2027-01-01", "2027-01-02", "2025-12-31"])
 @pytest.mark.parametrize("exchange", list(Exchange))
-def test_out_of_range_even_on_weekends(service, day, exchange):
-    status = service.get_status(exchange, instant(f"{day}T12:00:00+00:00"))
-    assert status.state == CalendarState.UNKNOWN
-    assert status.basis == CalendarBasis.UNAVAILABLE
-    assert status.is_trading_day is None and status.is_early_close is None
-    assert status.next_open is None and status.next_close is None
+def test_out_of_range_even_on_weekends(service, exchange):
+    coverage_end = calendars.coverage_end_for(
+        "XSHG"
+        if exchange in (Exchange.SSE, Exchange.SZSE, Exchange.BSE)
+        else "XHKG"
+        if exchange == Exchange.HKEX
+        else "XNYS"
+    )
+    out_days = [
+        "2025-12-31",
+        (coverage_end.replace(year=coverage_end.year + 1, month=1, day=1)).isoformat(),
+        (coverage_end.replace(year=coverage_end.year + 1, month=1, day=2)).isoformat(),
+    ]
+    for day in out_days:
+        status = service.get_status(exchange, instant(f"{day}T12:00:00+00:00"))
+        assert status.state == CalendarState.UNKNOWN
+        assert status.basis == CalendarBasis.UNAVAILABLE
+        assert status.is_trading_day is None and status.is_early_close is None
+        assert status.next_open is None and status.next_close is None
+
+
+@pytest.mark.parametrize("exchange", [Exchange.HKEX, Exchange.NYSE, Exchange.NASDAQ, Exchange.AMEX])
+def test_hk_and_us_support_2027_sessions(service, exchange):
+    """港美日在 exchange-calendars 4.13.3 已包含 2027 完整日程，跨年不得误判 UNKNOWN。"""
+    zone = ZoneInfo("Asia/Hong_Kong" if exchange == Exchange.HKEX else "America/New_York")
+    new_year = service.get_status(exchange, datetime(2027, 1, 1, 12, tzinfo=zone))
+    assert new_year.state == CalendarState.CLOSED
+    assert new_year.is_trading_day is False
+    first_trading = service.get_status(exchange, datetime(2027, 1, 4, 10, 30, tzinfo=zone))
+    assert first_trading.state == CalendarState.REGULAR_SESSION
+    assert first_trading.is_trading_day is True
+    assert first_trading.coverage_end == date(2027, 12, 31)
+
+
+def test_cn_emits_expiry_warning_within_30_days(service):
+    status = service.get_status(Exchange.SSE, instant("2026-12-19T10:00:00+08:00"))
+    assert any("将于 2026-12-31 到期" in warning for warning in status.warnings)
 
 
 @pytest.mark.parametrize("exchange", list(Exchange))
@@ -153,12 +183,19 @@ def test_yearend_no_projection(service, exchange):
         if exchange in (Exchange.NYSE, Exchange.NASDAQ, Exchange.AMEX)
         else "Asia/Shanghai"
     )
-    now = datetime(2026, 12, 31, 23, tzinfo=zone)
+    coverage_end = calendars.coverage_end_for(
+        "XSHG"
+        if exchange in (Exchange.SSE, Exchange.SZSE, Exchange.BSE)
+        else "XHKG"
+        if exchange == Exchange.HKEX
+        else "XNYS"
+    )
+    now = datetime(coverage_end.year, 12, 31, 23, tzinfo=zone)
     status = service.get_status(exchange, now)
-    assert status.session_date == date(2026, 12, 31)
+    assert status.session_date == coverage_end
     assert status.state == CalendarState.OUTSIDE_REGULAR_SESSION
     assert status.next_open is None and status.next_close is None
-    assert any("2027" in warning for warning in status.warnings)
+    assert any(str(coverage_end.year + 1) in warning for warning in status.warnings)
 
 
 def test_naive_rejected(service):

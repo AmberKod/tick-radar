@@ -2,7 +2,8 @@
 
 仅新增 3 个可空列，完全向下兼容既有价格/涨跌幅/持仓规则：
 - `quiet_start` / `quiet_end`：北京时间 HH:MM 格式，支持跨夜（如 23:00 → 08:30）；
-- `rule_config`：JSON 结构，用于 `INDICATOR_SIGNAL`（技术指标信号）或 `COMPOSITE`（AND/OR 复合规则）。
+- `rule_config`：JSON 结构，用于 `INDICATOR_SIGNAL`（技术指标信号）
+  或 `COMPOSITE`（AND/OR 复合规则）。
 """
 
 import sqlalchemy as sa

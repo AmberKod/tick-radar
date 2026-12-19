@@ -133,7 +133,12 @@ def sample_for(
         return None, "报价证券身份或币种不匹配"
     if quote.error or quote.quality_status not in {"UNKNOWN", "MARKET_CLOSED"}:
         return None, "报价错误、过期或不可用"
-    source_age = source_time_age(quote.market, quote.market_timestamp, now)
+    source_age = source_time_age(
+        quote.market,
+        quote.market_timestamp,
+        now,
+        timezone_basis=quote.timestamp_timezone_basis,
+    )
     if (
         quote.market_state == "REGULAR_SESSION"
         and source_age is not None
@@ -244,7 +249,8 @@ def _smart_sample_for(
             Sample(
                 Decimal("1") if hit else Decimal("0"),
                 hashlib.sha256(canonical.encode()).hexdigest(),
-                received,
+                # 纯指标规则不依赖实时报价，用当前求值时刻避免报价未刷新时新 K 线被判 OLD_SAMPLE。
+                now,
                 display_value=reading or ("满足" if hit else "未满足"),
                 detail=detail,
             ),

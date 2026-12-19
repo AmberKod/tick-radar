@@ -95,3 +95,49 @@ async def test_quote_service_skips_open_finnhub_circuit_and_falls_back_fast():
         assert r2.quotes[0].source == "tencent_public"
         assert r2.quotes[0].fallback_used is True
         assert finnhub_calls == 1
+
+
+async def test_half_open_probe_released_when_budget_exceeded():
+    """冷却到期进入半开试探，若预算不足未发请求，必须归还试探名额防止永久死锁（P0 回归）。"""
+    now = [100.0]
+    cb = SourceCircuitBreaker(failure_threshold=1, cooldown_seconds=30.0, clock=lambda: now[0])
+    cb.record_failure("finnhub_rest", "PROVIDER_TIMEOUT")
+    assert cb.allow("finnhub_rest") is False
+
+    now[0] = 131.0
+    finnhub_calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal finnhub_calls
+        if request.url.host == FINNHUB_HOST:
+            finnhub_calls += 1
+            return httpx.Response(200, json={"c": 230.0, "pc": 225.0, "t": 1796418000})
+        if request.url.host == TENCENT_HOST:
+            return httpx.Response(200, content=_tencent_us().encode("gb18030"))
+        raise AssertionError(f"未预期请求: {request.url}")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+        svc = QuoteService(
+            client,
+            redis,
+            Settings(
+                finnhub_api_key="test-key",
+                finnhub_budget_per_minute=1,
+                quote_fallback_enabled=False,
+            ),
+            finnhub_client=client,
+            circuit_breaker=cb,
+        )
+        # 预算耗尽（请求 2 个标的超过 1 次/分预算）：半开试探不应死锁
+        await svc.get_quotes(["US:AAPL", "US:MSFT"], refresh=True)
+        assert finnhub_calls == 0
+        assert cb.snapshot()["finnhub_rest"]["status"] == "closed"
+
+        # 下一次请求预算放行后，Finnhub 必须能正常试探并恢复
+        svc._attempts.clear()
+        await redis.delete("market:refresh:US:AAPL")
+        r2 = await svc.get_quotes(["US:AAPL"], refresh=True)
+        assert finnhub_calls == 1
+        assert r2.quotes[0].source == "finnhub_rest"
+        assert cb.snapshot()["finnhub_rest"]["status"] == "closed"

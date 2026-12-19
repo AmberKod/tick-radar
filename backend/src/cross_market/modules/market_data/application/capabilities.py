@@ -93,6 +93,12 @@ _PROVIDERS: tuple[_ProviderSpec, ...] = (
         (("quote.realtime", ("CN", "HK", "US")),),
     ),
     _ProviderSpec(
+        "tdx",
+        "通达信备用行情",
+        "tdx",
+        (("quote.realtime", ("CN", "HK", "US")),),
+    ),
+    _ProviderSpec(
         "finnhub",
         "Finnhub 美股",
         "finnhub_rest",
@@ -131,12 +137,14 @@ _DATASET_ORDERS: dict[tuple[str, str], tuple[str, ...]] = {
         "usmart_openapi",
         "tencent_public",
         "sina_public",
+        "tdx",
     ),
     ("quote.realtime", "HK"): (
         "futu_openapi",
         "usmart_openapi",
         "tencent_public",
         "sina_public",
+        "tdx",
     ),
     ("quote.realtime", "US"): (
         "futu_openapi",
@@ -144,6 +152,7 @@ _DATASET_ORDERS: dict[tuple[str, str], tuple[str, ...]] = {
         "finnhub",
         "tencent_public",
         "sina_public",
+        "tdx",
     ),
     ("quote.realtime", "CX"): ("bitget_cx", "binance_cx"),
     ("kline.daily", "CN"): ("futu_openapi", "tencent_public"),
@@ -206,11 +215,15 @@ def _flags(settings: object) -> dict[str, tuple[bool, bool, bool, Transport]]:
         and str(getattr(settings, "usmart_private_key_file", "") or "").strip()
     )
     usmart_enabled = usmart_configured and bool(getattr(settings, "usmart_quote_enabled", True))
+    fallback_source = str(getattr(settings, "quote_fallback_source", "sina") or "sina")
+    sina_enabled = observation and fallback and fallback_source == "sina"
+    tdx_quote_enabled = observation and fallback and fallback_source == "tdx"
     return {
         "futu_openapi": (futu_enabled, futu_token, False, "REST"),
         "usmart_openapi": (usmart_enabled, usmart_configured, False, "REST"),
         "tencent_public": (observation, observation, False, "REST"),
-        "sina_public": (observation and fallback, observation and fallback, False, "REST"),
+        "sina_public": (sina_enabled, sina_enabled, False, "REST"),
+        "tdx": (tdx_quote_enabled, tdx_quote_enabled, False, "REST"),
         "finnhub": (
             finnhub,
             finnhub,

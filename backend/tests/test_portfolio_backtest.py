@@ -107,6 +107,32 @@ def test_monthly_rebalance_trims_the_winner_and_lowers_return():
     assert trimmed.turnover_pct is not None and trimmed.turnover_pct > 0
 
 
+def test_rebalance_does_not_peek_at_rebalance_day_close():
+    """再平衡日按开盘价估值下单，改变当日收盘价不得影响开盘成交股数（P0 未来函数回归）。"""
+    base_a = [(day, "10", "10") for day in JAN]
+    bars_b = _bars([(day, "10", "10") for day in JAN + FEB])
+    # FEB[0] 开盘同为 20，但收盘分别设为 30 与 10；开盘再平衡下单量必须完全一致。
+    a_up = _bars(base_a + [(FEB[0], "20", "30")] + [(day, "30", "30") for day in FEB[1:]])
+    a_down = _bars(base_a + [(FEB[0], "20", "10")] + [(day, "10", "10") for day in FEB[1:]])
+
+    res_up = engine.run(
+        (_spec("CN:600000", "0.5", a_up), _spec("CN:600001", "0.5", bars_b)),
+        _params(),
+        weight_mode="static",
+        rebalance="monthly",
+    )
+    res_down = engine.run(
+        (_spec("CN:600000", "0.5", a_down), _spec("CN:600001", "0.5", bars_b)),
+        _params(),
+        weight_mode="static",
+        rebalance="monthly",
+    )
+    # 两种情形在 FEB[0] 开盘都把 A 减至 3750 股、B 加至 7500 股：
+    # 收盘 30 → 3750*30 + 7500*10 = 187500；收盘 10 → 3750*10 + 7500*10 = 112500。
+    assert res_up.final_equity == Decimal("187500")
+    assert res_down.final_equity == Decimal("112500")
+
+
 def test_signal_mode_leaves_bearish_asset_in_cash():
     """信号为假的标的权重归零，资金回到现金；且建仓必须等指标预热完成。"""
     rising = _bars([(JAN[index], str(10 + index), str(10 + index)) for index in range(5)])
