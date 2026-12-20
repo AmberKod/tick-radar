@@ -108,13 +108,24 @@ async def _security_quotes(
     symbols = list(dict.fromkeys(member.symbol for member in members))
     quotes: dict[str, object] = {}
     if quote_service is not None and symbols:
-        for start in range(0, len(symbols), 50):
-            try:
-                response = await quote_service.snapshot(symbols[start : start + 50])
-                for quote in getattr(response, "quotes", []) or []:
-                    quotes[quote.symbol] = quote
-            except Exception:  # noqa: BLE001
-                continue
+        # 真实 QuoteService 用 get_quotes（按刷新间隔补采池内标的，不要求先加自选）；
+        # 仅提供纯缓存 snapshot 的实现（旧桩/测试）保持兼容。
+        fetch = getattr(quote_service, "get_quotes", None)
+        if fetch is None:
+            fetch = getattr(quote_service, "snapshot", None)
+        max_symbols = getattr(getattr(quote_service, "settings", None), "quote_max_symbols", 50)
+        try:
+            batch_size = max(1, min(50, int(max_symbols or 50)))
+        except (TypeError, ValueError):
+            batch_size = 50
+        if fetch is not None:
+            for start in range(0, len(symbols), batch_size):
+                try:
+                    response = await fetch(symbols[start : start + batch_size])
+                    for quote in getattr(response, "quotes", []) or []:
+                        quotes[quote.symbol] = quote
+                except Exception:  # noqa: BLE001 - 单批失败不阻断其它批次
+                    continue
     for member in members:
         quote = quotes.get(member.symbol)
         name = getattr(quote, "name", None) if quote is not None else None

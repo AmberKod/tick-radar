@@ -784,9 +784,13 @@ async def test_collect_quotes_merges_contracts_securities_and_spots(factory):
         ),
     ]
 
+    quote_calls: list[list[str]] = []
+
     class _QuoteService:
-        async def snapshot(self, symbols):
-            assert symbols == ["CN:600519"]
+        settings = SimpleNamespace(quote_max_symbols=50)
+
+        async def get_quotes(self, symbols, refresh=False):
+            quote_calls.append(list(symbols))
             return SimpleNamespace(
                 quotes=[
                     SimpleNamespace(
@@ -798,6 +802,9 @@ async def test_collect_quotes_merges_contracts_securities_and_spots(factory):
                     )
                 ]
             )
+
+        async def snapshot(self, symbols):  # pragma: no cover - 不应回退到纯缓存
+            raise AssertionError("应优先调用 get_quotes")
 
     class _SpotService:
         async def snapshot(self, items):
@@ -833,6 +840,7 @@ async def test_collect_quotes_merges_contracts_securities_and_spots(factory):
     assert security.display_name == "贵州茅台 CN:600519"
     assert security.price == Decimal("1500.5")
     assert security.change_24h == Decimal("1.25")
+    assert quote_calls == [["CN:600519"]]
 
     spot = quotes["CRYPTO_SPOT:BINANCE:BTCUSDT"]
     assert spot.display_name == "比特币 BTCUSDT"
