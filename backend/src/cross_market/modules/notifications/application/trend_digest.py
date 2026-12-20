@@ -202,18 +202,14 @@ def _option(text: str, color: str) -> list[dict]:
     return [{"text": text, "color": color}]
 
 
-def _col(
-    name: str, display_name: str, data_type: str, width: str, align: str | None = None
-) -> dict:
-    column = {
+def _col(name: str, display_name: str, data_type: str, width: str) -> dict:
+    """表格列定义；统一左对齐（表头与单元格对齐方式保持一致）。"""
+    return {
         "name": name,
         "display_name": display_name,
         "data_type": data_type,
         "width": width,
     }
-    if align:
-        column["horizontal_align"] = align
-    return column
 
 
 def _pct_option(value: Decimal | None) -> list[dict]:
@@ -235,28 +231,30 @@ def _append_tables(
     rows: list[dict],
     budget: list[int],
 ) -> int:
-    """按每表最多 10 行拆成飞书 2.0 原生表格，返回已写入的行数。
+    """写入一张飞书 2.0 原生表格，返回已写入的行数。
 
-    卡片 2.0 单卡最多 5 个表格组件；预算用尽后由调用方把剩余行退回 Markdown。
+    行数超过 page_size 时由飞书客户端自动分页（避免拆成多张表重复表头、撑高卡片触发「展开」）；
+    卡片 2.0 单卡最多 5 个表格组件，预算用尽后由调用方把剩余行退回 Markdown。
     """
-    consumed = 0
-    for start in range(0, len(rows), TABLE_PAGE_SIZE):
-        if budget[0] <= 0:
-            break
-        chunk = rows[start : start + TABLE_PAGE_SIZE]
-        budget[0] -= 1
-        elements.append(
-            {
-                "tag": "table",
-                "page_size": TABLE_PAGE_SIZE,
-                "row_height": "low",
-                "header_style": {"background_style": "grey", "bold": True, "lines": 1},
-                "columns": columns,
-                "rows": chunk,
-            }
-        )
-        consumed += len(chunk)
-    return consumed
+    if not rows or budget[0] <= 0:
+        return 0
+    budget[0] -= 1
+    elements.append(
+        {
+            "tag": "table",
+            "page_size": TABLE_PAGE_SIZE,
+            "row_height": "low",
+            "header_style": {
+                "background_style": "grey",
+                "bold": True,
+                "lines": 1,
+                "text_align": "left",
+            },
+            "columns": columns,
+            "rows": rows,
+        }
+    )
+    return len(rows)
 
 
 async def _read_baseline(redis, rule_id: str) -> dict:
@@ -334,6 +332,8 @@ async def build_trend_digest(
     total_stock_items = 0
     total_contract_pnl = Decimal(0)
     has_contract_pnl = False
+    total_display_pnl = Decimal(0)
+    has_display_pnl = False
     max_abs_change: Decimal | None = None
     up_count = 0
     down_count = 0
@@ -400,7 +400,7 @@ async def build_trend_digest(
                 else None
             )
 
-            rows = []
+            grouped: dict[str, dict] = {}
             venue_pnl = Decimal(0)
             long_count = sum(1 for pos in positions if pos.hold_side == "long")
             short_count = sum(1 for pos in positions if pos.hold_side == "short")
@@ -430,29 +430,60 @@ async def build_trend_digest(
                     if upl is not None and _dec(prev_pnl.get(pnl_key)) is not None
                     else None
                 )
+                side = "多" if pos.hold_side == "long" else "空"
+                lev = f"{pos.leverage}x" if pos.leverage else ""
+                entry = grouped.get(sym)
+                if entry is None:
+                    entry = {
+                        "symbol": sym,
+                        "price_str": price_str,
+                        "win_pct": win_pct,
+                        "c1h": c1h,
+                        "c24h": c24h,
+                        "upl": Decimal(0),
+                        "has_upl": False,
+                        "pnl_delta": Decimal(0),
+                        "has_delta": False,
+                        "sides": [],
+                    }
+                    grouped[sym] = entry
+                # 同合约双向持仓（多 + 空）合并为一行：方向标签并列展示，盈亏取净额
+                entry["sides"].append((side, lev))
+                if upl is not None:
+                    entry["upl"] += upl
+                    entry["has_upl"] = True
+                if pnl_delta is not None:
+                    entry["pnl_delta"] += pnl_delta
+                    entry["has_delta"] = True
+
+            rows = list(grouped.values())
+            for entry in rows:
+                win_pct = entry["win_pct"]
                 track_change(win_pct)
                 if win_pct is not None and win_pct > 0:
                     local_up += 1
                 elif win_pct is not None and win_pct < 0:
                     local_down += 1
-                rows.append((pos, price_str, win_pct, c1h, c24h, upl, pnl_delta))
 
             if rows:
-                total_items += len(rows)
-                total_contract_pos += len(rows)
+                position_total = len(positions)
+                total_items += position_total
+                total_contract_pos += position_total
                 # 按周期涨跌幅从高到低排序（涨幅在前、跌幅在后），便于一眼看出强弱顺序。
                 rows.sort(
                     key=lambda item: (
-                        item[2] is not None,
-                        item[2] if item[2] is not None else Decimal(0),
-                        item[5] if item[5] is not None else Decimal(0),
+                        item["win_pct"] is not None,
+                        item["win_pct"] if item["win_pct"] is not None else Decimal(0),
+                        item["upl"] if item["has_upl"] else Decimal(0),
                     ),
                     reverse=True,
                 )
                 shown = rows[: rule.top_n]
                 upl_summary = acc_upl if acc_upl is not None else venue_pnl
+                total_display_pnl += upl_summary
+                has_display_pnl = True
                 plain_lines = [
-                    f"【{label} 合约持仓（{len(rows)}条）】"
+                    f"【{label} 合约持仓（{len(rows)}个合约/{position_total}笔）】"
                     + (
                         f"权益 {_fmt_amount(equity_val, 'U')}"
                         + (
@@ -469,7 +500,8 @@ async def build_trend_digest(
                     + f"（按{window_label}涨跌幅从高到低排序）"
                 ]
                 summary_md = (
-                    f"**{label} 合约持仓（{len(rows)} 条）** · 按{window_label}涨跌幅从高到低排序\n"
+                    f"**{label} 合约持仓** · {len(rows)} 个合约（{position_total} 笔）"
+                    f" · 按 {window_label} 涨跌幅从高到低排序\n"
                     + (
                         f"**账户权益** {_fmt_amount(equity_val, ' U')}"
                         + (
@@ -482,60 +514,46 @@ async def build_trend_digest(
                         else ""
                     )
                     + f"**浮盈亏** {_feishu_signed(upl_summary, 'U')} · "
-                    f"**持仓** 多 {long_count} / 空 {short_count} · "
-                    f"**涨跌** 涨 {local_up} / 跌 {local_down}"
+                    f"**持仓** 多 {long_count} / 空 {short_count}"
                 )
                 has_one_hour = rule.interval_minutes != 60
                 table_columns = [
                     _col("symbol", "合约", "lark_md", "20%" if has_one_hour else "22%"),
-                    _col(
-                        "side",
-                        "方向",
-                        "options",
-                        "12%" if has_one_hour else "13%",
-                        "center",
-                    ),
-                    _col(
-                        "price",
-                        "现价",
-                        "text",
-                        "14%" if has_one_hour else "15%",
-                        "right",
-                    ),
+                    _col("side", "方向", "options", "15%" if has_one_hour else "16%"),
+                    _col("price", "现价", "text", "13%" if has_one_hour else "15%"),
                     _col(
                         "window",
                         window_label,
                         "options",
-                        "13%" if has_one_hour else "15%",
-                        "right",
+                        "14%" if has_one_hour else "15%",
                     ),
                 ]
                 if has_one_hour:
-                    table_columns.append(
-                        _col("one_hour", "1h", "options", "11%", "right")
-                    )
+                    table_columns.append(_col("one_hour", "1h", "options", "11%"))
                 table_columns.extend(
                     [
-                        _col("day24", "24h", "lark_md", "12%", "right"),
+                        _col("day24", "24h", "lark_md", "11%" if has_one_hour else "14%"),
                         _col(
                             "pnl",
                             "盈亏",
                             "options",
-                            "18%" if has_one_hour else "23%",
-                            "right",
+                            "16%" if has_one_hour else "18%",
                         ),
                     ]
                 )
                 md_lines = []
                 table_rows = []
-                for rank, (pos, price_str, win_pct, c1h, c24h, upl, pnl_delta) in enumerate(
-                    shown, 1
-                ):
-                    side = "多" if pos.hold_side == "long" else "空"
-                    lev = f"{pos.leverage}x" if pos.leverage else ""
-                    delta_str = (
-                        f" Δ{_fmt_signed(pnl_delta)}" if _non_zero(pnl_delta) else ""
-                    )
+                for rank, entry in enumerate(shown, 1):
+                    sym = entry["symbol"]
+                    price_str = entry["price_str"]
+                    win_pct = entry["win_pct"]
+                    c1h = entry["c1h"]
+                    c24h = entry["c24h"]
+                    upl_val = entry["upl"] if entry["has_upl"] else None
+                    delta_val = entry["pnl_delta"] if entry["has_delta"] else None
+                    sides = sorted(entry["sides"], key=lambda item: 0 if item[0] == "多" else 1)
+                    side_desc = " / ".join(f"{side}{lev}" for side, lev in sides)
+                    delta_str = f" Δ{_fmt_signed(delta_val)}" if _non_zero(delta_val) else ""
                     change_plain = _window_change_plain(
                         win_pct, window_label, rule.interval_minutes, c1h
                     )
@@ -543,34 +561,40 @@ async def build_trend_digest(
                         win_pct, window_label, rule.interval_minutes, c1h
                     )
                     plain_lines.append(
-                        f"{rank}. {pos.symbol} [{side}{lev}] 现价 {_fmt_price(price_str)} | "
+                        f"{rank}. {sym} [{side_desc}] 现价 {_fmt_price(price_str)} | "
                         f"{change_plain} | "
-                        f"24h {_fmt_pct(c24h)} | 盈亏 {_fmt_signed(upl, 'U')}{delta_str}"
+                        f"24h {_fmt_pct(c24h)} | 盈亏 {_fmt_signed(upl_val, 'U')}{delta_str}"
                     )
                     md_lines.append(
-                        f"**{rank}. {pos.symbol}** `{side}{lev}` · `{_fmt_price(price_str)}` · "
+                        f"**{rank}. {sym}** `{side_desc}` · `{_fmt_price(price_str)}` · "
                         f"{change_md} · "
-                        f"24h {_feishu_pct(c24h)} · 盈亏 {_feishu_signed(upl, 'U')}{delta_str}"
+                        f"24h {_feishu_pct(c24h)} · 盈亏 {_feishu_signed(upl_val, 'U')}{delta_str}"
                     )
+                    side_tags = [
+                        {"text": f"{side}{lev}", "color": "blue" if side == "多" else "orange"}
+                        for side, lev in sides
+                    ]
                     table_row = {
-                        "symbol": f"**{pos.symbol}**",
-                        "side": _option(f"{side}{lev}", "blue" if side == "多" else "orange"),
+                        "symbol": f"**{sym}**",
+                        "side": side_tags,
                         "price": _fmt_price(price_str),
                         "window": _pct_option(win_pct),
                         "day24": _feishu_pct(c24h),
-                        "pnl": _signed_option(upl, "U"),
+                        "pnl": _signed_option(upl_val, "U"),
                     }
                     if has_one_hour:
                         table_row["one_hour"] = _pct_option(c1h)
                     table_rows.append(table_row)
                 if len(rows) > rule.top_n:
                     rest = len(rows) - rule.top_n
-                    plain_lines.append(f"  （其余 {rest} 条持仓已省略，按涨跌幅排序）")
+                    plain_lines.append(f"  （其余 {rest} 个合约已省略，按涨跌幅排序）")
                 text_sections.append("\n".join(plain_lines))
                 short_lines.append(
-                    f"{label}持仓 {len(rows)}条 浮盈亏{_fmt_signed(upl_summary, 'U')}："
+                    f"{label}持仓 {len(rows)}个合约/{position_total}笔 "
+                    f"浮盈亏{_fmt_signed(upl_summary, 'U')}："
                     + "，".join(
-                        f"{pos.symbol}({_fmt_pct(win_pct)})" for pos, _, win_pct, *_ in shown[:3]
+                        f"{entry['symbol']}({_fmt_pct(entry['win_pct'])})"
+                        for entry in shown[:3]
                     )
                 )
                 card_elements.append({"tag": "markdown", "content": summary_md})
@@ -585,7 +609,7 @@ async def build_trend_digest(
                     card_elements.append(
                         {
                             "tag": "markdown",
-                            "content": f"*其余 {rest} 条持仓已省略（按涨跌幅排序）*",
+                            "content": f"*其余 {rest} 个合约已省略（按涨跌幅排序）*",
                         }
                     )
 
@@ -631,29 +655,20 @@ async def build_trend_digest(
                 has_one_hour = rule.interval_minutes != 60
                 table_columns = [
                     _col("symbol", "合约", "lark_md", "24%" if has_one_hour else "28%"),
-                    _col(
-                        "price",
-                        "现价",
-                        "text",
-                        "16%" if has_one_hour else "20%",
-                        "right",
-                    ),
+                    _col("price", "现价", "text", "16%" if has_one_hour else "20%"),
                     _col(
                         "window",
                         window_label,
                         "options",
                         "14%" if has_one_hour else "18%",
-                        "right",
                     ),
                 ]
                 if has_one_hour:
-                    table_columns.append(
-                        _col("one_hour", "1h", "options", "12%", "right")
-                    )
+                    table_columns.append(_col("one_hour", "1h", "options", "12%"))
                 table_columns.extend(
                     [
-                        _col("day24", "24h", "lark_md", "16%" if has_one_hour else "17%", "right"),
-                        _col("day7", "7d", "lark_md", "18%" if has_one_hour else "17%", "right"),
+                        _col("day24", "24h", "lark_md", "16%" if has_one_hour else "17%"),
+                        _col("day7", "7d", "lark_md", "18%" if has_one_hour else "17%"),
                     ]
                 )
                 md_lines = []
@@ -748,10 +763,10 @@ async def build_trend_digest(
             table_columns = [
                 _col("symbol", "代码", "lark_md", "16%"),
                 _col("name", "名称", "text", "20%"),
-                _col("price", "现价", "text", "16%", "right"),
-                _col("window", window_label, "options", "16%", "right"),
-                _col("day", "日涨跌", "options", "15%", "right"),
-                _col("pnl", "浮盈亏", "options", "17%", "right"),
+                _col("price", "现价", "text", "16%"),
+                _col("window", window_label, "options", "16%"),
+                _col("day", "日涨跌", "options", "15%"),
+                _col("pnl", "浮盈亏", "options", "17%"),
             ]
             md_lines = []
             table_rows = []
@@ -816,9 +831,9 @@ async def build_trend_digest(
             table_columns = [
                 _col("symbol", "代码", "lark_md", "20%"),
                 _col("name", "名称", "text", "26%"),
-                _col("price", "现价", "text", "18%", "right"),
-                _col("window", window_label, "options", "18%", "right"),
-                _col("day", "日涨跌", "options", "18%", "right"),
+                _col("price", "现价", "text", "18%"),
+                _col("window", window_label, "options", "18%"),
+                _col("day", "日涨跌", "options", "18%"),
             ]
             md_lines = []
             table_rows = []
@@ -878,8 +893,9 @@ async def build_trend_digest(
         summary_parts.append(f"候选{total_candidates}")
     if total_stock_items:
         summary_parts.append(f"股票{total_stock_items}")
-    if has_contract_pnl:
-        summary_parts.append(f"浮盈亏{_fmt_signed(total_contract_pnl, 'U')}")
+    if has_display_pnl or has_contract_pnl:
+        pnl_for_title = total_display_pnl if has_display_pnl else total_contract_pnl
+        summary_parts.append(f"浮盈亏{_fmt_signed(pnl_for_title, 'U')}")
     summary_tag = " · ".join(summary_parts) if summary_parts else "暂无监控标的"
     title = f"【TickRadar {window_label}趋势】{rule.name}（{summary_tag}）"[:160]
 
@@ -919,13 +935,9 @@ async def build_trend_digest(
             ),
         }
     ]
-    prev_tag: str | None = None
     for elem in card_elements:
-        # 同一分区被拆成多张表格时直接相邻展示，不额外插入分割线
-        if not (elem.get("tag") == "table" and prev_tag == "table"):
-            spaced_elements.append({"tag": "hr"})
+        spaced_elements.append({"tag": "hr"})
         spaced_elements.append(elem)
-        prev_tag = elem.get("tag")
     spaced_elements.append({"tag": "hr"})
     spaced_elements.append(
         {

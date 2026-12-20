@@ -351,15 +351,112 @@ async def test_trend_digest_positions_sorted_by_signed_change_and_card_fields(fa
 
 def test_append_tables_respects_card_table_budget():
     elements: list[dict] = []
-    budget = [2]
+    budget = [1]
     columns = [{"name": "symbol", "display_name": "合约", "data_type": "text", "width": "100%"}]
     rows = [{"symbol": f"SYM{i}"} for i in range(25)]
     consumed = _append_tables(elements, columns, rows, budget)
-    # 单卡最多 5 个表格组件，本用例预算 2 个 -> 写入 20 行，剩余行由调用方回退 Markdown。
-    assert consumed == 20
+    # 全部行写入同一张表（超过 page_size 由客户端自动分页）；单卡最多 5 个表格，预算用尽后回退。
+    assert consumed == 25
     assert budget[0] == 0
-    assert [len(elem["rows"]) for elem in elements] == [10, 10]
-    assert all(elem["tag"] == "table" and elem["page_size"] == 10 for elem in elements)
+    assert len(elements) == 1
+    table = elements[0]
+    assert table["tag"] == "table"
+    assert table["page_size"] == 10
+    assert len(table["rows"]) == 25
+    assert _append_tables(elements, columns, rows, budget) == 0
+    assert len(elements) == 1
+
+
+async def test_trend_digest_merges_hedge_positions_by_symbol(factory):
+    redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    positions = [
+        SimpleNamespace(
+            symbol="ANTUSDT",
+            hold_side="long",
+            leverage="20",
+            mark_price="150",
+            unrealized_pl="0.52",
+        ),
+        SimpleNamespace(
+            symbol="ANTUSDT",
+            hold_side="short",
+            leverage="20",
+            mark_price="150",
+            unrealized_pl="-7.12",
+        ),
+        SimpleNamespace(
+            symbol="BTCUSDT",
+            hold_side="long",
+            leverage="10",
+            mark_price="46000",
+            unrealized_pl="2.00",
+        ),
+    ]
+    contracts = [
+        SimpleNamespace(
+            symbol="ANTUSDT",
+            last_price="151.77",
+            change_5m_pct="0.10",
+            change_1h_pct="0.34",
+            change_24h_pct="-1.31",
+            change_7d_pct="0.00",
+        ),
+        SimpleNamespace(
+            symbol="BTCUSDT",
+            last_price="46502.6",
+            change_5m_pct="0.10",
+            change_1h_pct="0.31",
+            change_24h_pct="-1.55",
+            change_7d_pct="0.00",
+        ),
+    ]
+    services = DigestServices(
+        exchange_account_bitget=SimpleNamespace(
+            get_positions=AsyncMock(
+                return_value=SimpleNamespace(
+                    account=SimpleNamespace(account_equity="583.26", unrealized_pl="-6.60"),
+                    positions=positions,
+                )
+            )
+        ),
+        exchange_trends_bitget=SimpleNamespace(
+            get_trends=AsyncMock(return_value=SimpleNamespace(contracts=contracts))
+        ),
+        redis=redis,
+    )
+    now = datetime(2026, 12, 19, 4, 7, tzinfo=UTC)
+    async with factory() as session:
+        async with session.begin():
+            rule = await create_trend_digest(
+                session,
+                TrendDigestRuleInput(
+                    name="每小时持仓",
+                    enabled=True,
+                    interval_minutes=60,
+                    channels=["FEISHU"],
+                    scopes=["BITGET_POSITIONS"],
+                    top_n=10,
+                ),
+            )
+        async with session.begin():
+            preview = await build_trend_digest(session, rule, services, now=now)
+
+    elements = preview.feishu_card["body"]["elements"]
+    tables = [elem for elem in elements if elem.get("tag") == "table"]
+    # 3 笔持仓（2 个合约）只生成 1 张表，不再按 10 行拆分
+    assert len(tables) == 1
+    rows = tables[0]["rows"]
+    assert [row["symbol"] for row in rows] == ["**ANTUSDT**", "**BTCUSDT**"]
+    ant = rows[0]
+    assert ant["side"] == [
+        {"text": "多20x", "color": "blue"},
+        {"text": "空20x", "color": "orange"},
+    ]
+    assert ant["pnl"] == [{"text": "-6.60U", "color": "green"}]
+    card_text = json.dumps(preview.feishu_card, ensure_ascii=False)
+    assert "**持仓** 多 2 / 空 1" in card_text
+    assert "浮盈亏-6.60U" in preview.title
+    assert preview.item_count == 3
 
 
 @pytest.mark.parametrize("top_n,ok", [(3, True), (50, True), (2, False), (51, False)])
