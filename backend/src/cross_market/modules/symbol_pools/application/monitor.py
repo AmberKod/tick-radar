@@ -247,7 +247,7 @@ async def build_pool_event_notification(
     first_change = _primary_change(first_quote, first_matched)
     change_text = digest._arrow_value(
         first_change,
-        f"{digest._fmt_pct(first_change)}%" if first_change is not None else "—",
+        digest._fmt_pct(first_change) if first_change is not None else "—",
     )
     change_color = (
         "red" if first_change is not None and first_change > 0
@@ -266,9 +266,9 @@ async def build_pool_event_notification(
     table_columns = [
         digest._col("symbol", "标的", "lark_md", "24%"),
         digest._col("price", "现价", "text", "13%"),
-        digest._col("change_5m", "5m", "text", "10%"),
-        digest._col("change_1h", "1h", "text", "10%"),
-        digest._col("change_24h", "24h", "text", "11%"),
+        digest._col("change_5m", "5m", "options", "10%"),
+        digest._col("change_1h", "1h", "options", "10%"),
+        digest._col("change_24h", "24h", "options", "11%"),
         digest._col("condition", "触发条件", "lark_md", "32%"),
     ]
     table_rows = []
@@ -277,9 +277,9 @@ async def build_pool_event_notification(
             {
                 "symbol": f"**{quote.display_name}**",
                 "price": digest._fmt_price(quote.price),
-                "change_5m": digest._fmt_pct(quote.change_5m),
-                "change_1h": digest._fmt_pct(quote.change_1h),
-                "change_24h": digest._fmt_pct(quote.change_24h),
+                "change_5m": digest._pct_option(quote.change_5m),
+                "change_1h": digest._pct_option(quote.change_1h),
+                "change_24h": digest._pct_option(quote.change_24h),
                 "condition": "；".join(item["text"] for item in matched[:2]),
             }
         )

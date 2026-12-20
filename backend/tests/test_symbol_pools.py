@@ -519,6 +519,9 @@ async def test_build_pool_event_notification_card_and_kline():
     card_text = json.dumps(card, ensure_ascii=False)
     assert '"img_key": "__kline__:POOL:evt-1:BITGET:BTCUSDT"' in card_text
     assert "触发条件" in card_text and "现价" in card_text
+    assert "▲ +2.40%" in card_text and "+2.40%%" not in card_text
+    assert '"text": "▲ +2.40%", "color": "red"' in card_text
+    assert '"text": "▲ +5.10%", "color": "red"' in card_text
 
     charts = notification["kline_charts"]
     assert len(charts) == 1
