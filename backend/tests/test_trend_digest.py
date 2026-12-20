@@ -282,6 +282,23 @@ async def test_trend_digest_builds_contracts_candidates_stocks_and_dispatches_to
             assert all_channels == ["EMAIL", "FEISHU"]
 
 
+@pytest.mark.parametrize("top_n,ok", [(3, True), (50, True), (2, False), (51, False)])
+def test_trend_digest_top_n_bounds(top_n, ok):
+    payload = dict(
+        name="t",
+        enabled=False,
+        interval_minutes=60,
+        channels=["FEISHU"],
+        scopes=["BITGET_POSITIONS"],
+        top_n=top_n,
+    )
+    if ok:
+        assert TrendDigestRuleInput(**payload).top_n == top_n
+    else:
+        with pytest.raises(ValueError):
+            TrendDigestRuleInput(**payload)
+
+
 async def test_trend_digest_http_crud_and_preview(factory):
     redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
     services = _fake_services(redis)

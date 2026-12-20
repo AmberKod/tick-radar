@@ -416,8 +416,8 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
             <label>异动门槛（%，0 表示定时必发）
               <input v-model.trim="form.min_change_pct" placeholder="0" data-testid="digest-threshold-input">
             </label>
-            <label>每类最多展示条数（3–30）
-              <input v-model.number="form.top_n" type="number" min="3" max="30">
+            <label>每类最多展示条数（3–50）
+              <input v-model.number="form.top_n" type="number" min="3" max="50">
             </label>
             <label>静默开始（北京时间 HH:MM，可选）
               <input v-model.trim="form.quiet_start" placeholder="如 01:00">

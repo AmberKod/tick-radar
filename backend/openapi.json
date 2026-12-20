@@ -31437,7 +31437,7 @@
           },
           "top_n": {
             "type": "integer",
-            "maximum": 30.0,
+            "maximum": 50.0,
             "minimum": 3.0,
             "title": "Top N",
             "default": 12
@@ -31588,7 +31588,7 @@
           },
           "top_n": {
             "type": "integer",
-            "maximum": 30.0,
+            "maximum": 50.0,
             "minimum": 3.0,
             "title": "Top N",
             "default": 12

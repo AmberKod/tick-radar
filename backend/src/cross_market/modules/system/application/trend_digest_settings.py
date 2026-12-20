@@ -49,7 +49,7 @@ class TrendDigestRuleInput(BaseModel):
     include_in_app: bool = False
     scopes: list[DigestScope] = Field(min_length=1, max_length=6)
     min_change_pct: str = "0"
-    top_n: int = Field(default=12, ge=3, le=30)
+    top_n: int = Field(default=12, ge=3, le=50)
     quiet_start: str | None = None
     quiet_end: str | None = None
 
