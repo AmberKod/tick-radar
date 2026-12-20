@@ -98,7 +98,7 @@ const eventFixture: PoolEventDTO = {
   pool_id: 'pool-1',
   pool_name: '核心池',
   rule_id: 'rule-1',
-  rule_name: '1小时异动',
+  rule_name: '旧规则名',
   item_count: 1,
   symbols_summary: '比特币 BTCUSDT',
   title: '【TickRadar 标的池触发】1小时异动（比特币 BTCUSDT）',
@@ -187,13 +187,18 @@ describe('标的池监控页面', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('核心池')
-    expect(wrapper.text()).toContain('比特币 BTCUSDT')
+    const memberRow = wrapper.find('[data-testid="member-row"]')
+    expect(memberRow.text()).toContain('比特币')
+    expect(memberRow.text()).toContain('BTCUSDT')
+    expect(memberRow.text()).toContain('Bitget')
     expect(wrapper.text()).toContain('+2.40%')
     expect(wrapper.text()).toContain('1小时异动')
-    expect(wrapper.text()).toContain('1小时涨跌幅高于 2%')
+    // 触发历史中的规则名优先展示当前规则名，避免改名后历史记录显示旧名称
+    expect(wrapper.text()).not.toContain('旧规则名')
+    expect(wrapper.findAll('[data-testid="rule-conditions"] .pools-condition-chip')).toHaveLength(1)
+    expect(wrapper.text()).toContain('1h 涨跌幅 > 2%')
     expect(wrapper.text()).toContain('合约急报群 / 站内通知')
     expect(wrapper.text()).toContain('已触发')
-    expect(wrapper.text()).toContain('比特币 BTCUSDT')
 
     await wrapper.find('[data-testid="rule-preview-btn"]').trigger('click')
     await flushPromises()

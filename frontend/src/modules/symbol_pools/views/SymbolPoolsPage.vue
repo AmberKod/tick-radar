@@ -181,23 +181,38 @@ function venueText(venue: string | null | undefined): string {
 }
 
 function conditionText(condition: RuleCondition): string {
-  const label = CONDITION_LABELS[condition.type] ?? condition.type
   if (condition.type.startsWith('CHANGE_')) {
-    const window = condition.window ? WINDOW_LABELS[condition.window] : ''
-    return `${window}${label} ${condition.threshold}%`
+    const window = condition.window ?? ''
+    const op = condition.type === 'CHANGE_ABOVE' ? '>' : '<'
+    return `${window} 涨跌幅 ${op} ${condition.threshold}%`
   }
   if (condition.type.startsWith('FUNDING_RATE')) {
-    return `${label} ${condition.threshold}%`
+    const op = condition.type === 'FUNDING_RATE_ABOVE' ? '>' : '<'
+    return `资金费率 ${op} ${condition.threshold}%`
   }
   if (condition.type === 'VOLUME24H_ABOVE') {
-    return `${label} ${condition.threshold} U`
+    return `24h 成交额 > ${condition.threshold} U`
   }
-  return `${label} ${condition.threshold}`
+  const op = condition.type === 'PRICE_ABOVE' ? '>' : '<'
+  return `价格 ${op} ${condition.threshold}`
 }
 
-function ruleSummary(rule: PoolRuleDTO): string {
-  const joiner = rule.match_mode === 'ALL' ? ' 且 ' : ' 或 '
-  return rule.conditions.map(conditionText).join(joiner)
+function beijingCompact(value: string | null | undefined): string {
+  return beijingTime(value).replace(' GMT+8', '')
+}
+
+function memberPrimaryName(member: PoolMemberDTO): string {
+  const full = member.display_name || member.symbol
+  const suffix = ` ${member.symbol}`
+  return full.endsWith(suffix) ? full.slice(0, -suffix.length) : full
+}
+
+function memberCode(member: PoolMemberDTO): string {
+  return member.display_name && member.display_name !== member.symbol ? member.symbol : ''
+}
+
+function eventRuleName(event: PoolEventDTO): string {
+  return rules.value.find(item => item.id === event.rule_id)?.name ?? event.rule_name
 }
 
 function describeRuleChannels(rule: PoolRuleDTO): string {
@@ -685,17 +700,17 @@ onBeforeUnmount(() => {
           </header>
 
           <form class="pools-member-form" @submit.prevent="addMember">
-            <label>类型
+            <label class="pools-field">类型
               <select v-model="memberForm.kind" data-testid="member-kind-select">
                 <option v-for="kind in KIND_OPTIONS" :key="kind" :value="kind">{{ KIND_LABELS[kind] }}</option>
               </select>
             </label>
-            <label>交易所
+            <label class="pools-field">交易所
               <select v-model="memberForm.venue" :disabled="memberKindIsSecurity" data-testid="member-venue-select">
                 <option v-for="venue in VENUE_OPTIONS" :key="venue" :value="venue">{{ VENUE_LABELS[venue] }}</option>
               </select>
             </label>
-            <label class="grow">标的代码
+            <label class="pools-field grow">标的代码
               <input
                 v-model.trim="memberForm.symbol"
                 maxlength="40"
@@ -703,19 +718,19 @@ onBeforeUnmount(() => {
                 :placeholder="memberKindIsSecurity ? '如 CN:600519 / HK:00700 / US:AAPL' : memberKindIsContract ? '输入代码筛选，如 AAPLUSDT / MUUSDT' : '如 BTCUSDT / ETHUSDT'"
                 data-testid="member-symbol-input"
               >
-              <small v-if="memberKindIsContract" class="pools-sub" data-testid="member-contract-hint">
-                <template v-if="memberContractOptions.length">已加载 {{ memberContractOptions.length }} 个 {{ VENUE_LABELS[memberForm.venue] }} 合约，可直接输入代码筛选</template>
-                <template v-else-if="contractLoading">正在加载 {{ VENUE_LABELS[memberForm.venue] }} 合约列表…</template>
-                <template v-else>可直接输入合约代码，或切换到「交易所合约」后从列表筛选</template>
-              </small>
-              <datalist v-if="memberKindIsContract" id="pool-contract-options">
-                <option v-for="symbol in memberContractOptions" :key="symbol" :value="symbol" />
-              </datalist>
             </label>
-            <NButton type="primary" size="small" :loading="addingMember" attr-type="submit" data-testid="member-add-btn">
+            <NButton class="pools-member-add" type="primary" size="small" :loading="addingMember" attr-type="submit" data-testid="member-add-btn">
               <template #icon><NIcon :component="Plus" /></template>
               添加标的
             </NButton>
+            <small v-if="memberKindIsContract" class="pools-sub pools-member-hint" data-testid="member-contract-hint">
+              <template v-if="memberContractOptions.length">已加载 {{ memberContractOptions.length }} 个 {{ VENUE_LABELS[memberForm.venue] }} 合约，可直接输入代码筛选</template>
+              <template v-else-if="contractLoading">正在加载 {{ VENUE_LABELS[memberForm.venue] }} 合约列表…</template>
+              <template v-else>可直接输入合约代码，或切换到「交易所合约」后从列表筛选</template>
+            </small>
+            <datalist v-if="memberKindIsContract" id="pool-contract-options">
+              <option v-for="symbol in memberContractOptions" :key="symbol" :value="symbol" />
+            </datalist>
           </form>
 
           <div v-if="members.length" class="table-scroll">
@@ -736,10 +751,10 @@ onBeforeUnmount(() => {
               <tbody>
                 <tr v-for="member in members" :key="member.id" data-testid="member-row">
                   <td>
-                    <strong>{{ member.display_name }}</strong>
-                    <small class="pools-sub">{{ member.symbol }}</small>
+                    <strong>{{ memberPrimaryName(member) }}</strong>
+                    <small v-if="memberCode(member)" class="pools-sub">{{ memberCode(member) }}</small>
                   </td>
-                  <td>{{ kindText(member.kind) }}<small class="pools-sub">{{ venueText(member.venue) }}</small></td>
+                  <td>{{ kindText(member.kind) }}<small v-if="member.venue" class="pools-sub">{{ venueText(member.venue) }}</small></td>
                   <td>{{ priceText(member.quote?.price) }}</td>
                   <td :class="changeClass(member.quote?.change_5m)">{{ pctText(member.quote?.change_5m) }}</td>
                   <td :class="changeClass(member.quote?.change_1h)">{{ pctText(member.quote?.change_1h) }}</td>
@@ -774,7 +789,7 @@ onBeforeUnmount(() => {
           </header>
 
           <div v-if="rules.length" class="table-scroll">
-            <table class="data-table pools-table">
+            <table class="data-table pools-table pools-rule-table">
               <thead>
                 <tr>
                   <th>规则名称</th>
@@ -787,26 +802,28 @@ onBeforeUnmount(() => {
               </thead>
               <tbody>
                 <tr v-for="rule in rules" :key="rule.id" data-testid="rule-row">
-                  <td><strong>{{ rule.name }}</strong></td>
-                  <td>
+                  <td class="pools-rule-name"><strong>{{ rule.name }}</strong></td>
+                  <td class="pools-rule-conditions">
                     <span class="pools-badge">{{ MATCH_MODE_LABELS[rule.match_mode] }}</span>
-                    <div class="pools-condition-text">{{ ruleSummary(rule) }}</div>
+                    <div class="pools-condition-list" data-testid="rule-conditions">
+                      <span v-for="(condition, index) in rule.conditions" :key="index" class="pools-condition-chip">{{ conditionText(condition) }}</span>
+                    </div>
                   </td>
                   <td>
                     {{ rule.cooldown_seconds > 0 ? `冷却 ${rule.cooldown_seconds} 秒` : '不冷却' }}
                     <small v-if="quietText(rule)" class="pools-sub">静默 {{ quietText(rule) }}（北京时间）</small>
                   </td>
-                  <td>{{ describeRuleChannels(rule) }}</td>
-                  <td>
+                  <td class="pools-rule-channels">{{ describeRuleChannels(rule) }}</td>
+                  <td class="pools-rule-status">
                     <span class="pools-pill" :class="rule.enabled ? 'on' : 'off'">
                       {{ rule.enabled ? '已启用' : '已停用' }}
                     </span>
-                    <small v-if="rule.last_status" class="pools-sub">
+                    <small v-if="rule.last_status" class="pools-sub pools-nowrap">
                       {{ RULE_STATUS_LABELS[rule.last_status] || rule.last_status }}
-                      <template v-if="rule.last_triggered_at"> · {{ beijingTime(rule.last_triggered_at) }}</template>
+                      <template v-if="rule.last_triggered_at"> · {{ beijingCompact(rule.last_triggered_at) }}</template>
                     </small>
                   </td>
-                  <td>
+                  <td class="pools-rule-actions">
                     <div class="pools-row-actions">
                       <NButton size="tiny" :loading="busyId === rule.id" @click="toggleRule(rule)">
                         {{ rule.enabled ? '停用' : '启用' }}
@@ -885,7 +902,7 @@ onBeforeUnmount(() => {
                 <template v-for="event in events" :key="event.id">
                   <tr class="pools-event-row" data-testid="event-row" @click="toggleEvent(event)">
                     <td>{{ beijingTime(event.created_at) }}</td>
-                    <td><strong>{{ event.rule_name }}</strong></td>
+                    <td><strong>{{ eventRuleName(event) }}</strong></td>
                     <td>{{ event.symbols_summary }}</td>
                     <td>{{ event.item_count }}</td>
                     <td>{{ matchedText(event) }}</td>
@@ -1081,18 +1098,28 @@ onBeforeUnmount(() => {
 .pools-pool-select { display: grid; gap: 4px; text-align: left; border: 0; background: transparent; padding: 2px; cursor: pointer; color: #1e293b; font: inherit; }
 .pools-pool-select strong { font-size: 13px; }
 .pools-pool-select small { font-size: 11.5px; color: #64748b; }
-.pools-pool-actions { display: flex; gap: 10px; margin-top: 2px; }
-.pools-link { border: 0; background: transparent; padding: 0; font: inherit; font-size: 11.5px; color: #2563eb; cursor: pointer; }
+.pools-pool-actions { display: flex; gap: 6px; margin-top: 2px; }
+.pools-link { border: 1px solid #dbe4f0; background: #fff; padding: 2px 8px; border-radius: 6px; font: inherit; font-size: 11.5px; line-height: 1.5; color: #2563eb; cursor: pointer; }
+.pools-link:hover { border-color: #bfdbfe; background: #eff6ff; }
 .pools-link.danger { color: #b91c1c; }
+.pools-link.danger:hover { border-color: #fecaca; background: #fef2f2; }
 .pools-empty, .pools-empty-inline { color: #64748b; font-size: 12.5px; }
 .pools-empty { display: grid; gap: 10px; justify-items: center; padding: 18px 8px; text-align: center; }
 .pools-empty-inline { padding: 12px 4px; }
 .pools-empty-inline p { margin: 0; }
 .pools-placeholder { padding: 40px 20px; text-align: center; color: #64748b; font-size: 13px; }
-.pools-member-form { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
-.pools-member-form label { display: grid; gap: 4px; font-size: 12px; color: #334155; }
-.pools-member-form label.grow { flex: 1; min-width: 180px; }
-.pools-member-form input, .pools-member-form select { padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 13px; background: #fff; color: #0f172a; }
+.pools-member-form { display: grid; grid-template-columns: minmax(128px, max-content) minmax(96px, max-content) minmax(200px, 1fr) auto; align-items: end; gap: 4px 10px; }
+.pools-member-form .pools-field { display: grid; gap: 4px; font-size: 12px; color: #334155; min-width: 0; }
+.pools-member-form .pools-field.grow { min-width: 0; }
+.pools-member-form input, .pools-member-form select { height: 34px; padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 13px; background: #fff; color: #0f172a; box-sizing: border-box; }
+.pools-member-form .pools-member-add { align-self: end; }
+.pools-member-hint { grid-column: 3 / -1; margin: 0; }
+@media (max-width: 720px) {
+  .pools-member-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .pools-member-form .pools-field.grow { grid-column: 1 / -1; }
+  .pools-member-form .pools-member-add { grid-column: 1 / -1; justify-self: start; }
+  .pools-member-hint { grid-column: 1 / -1; }
+}
 .pools-table { width: 100%; border-collapse: collapse; }
 .pools-table th, .pools-table td { text-align: left; padding: 9px 8px; border-bottom: 1px solid #e6ebf1; font-size: 12.5px; vertical-align: middle; white-space: nowrap; }
 .pools-table th { font-size: 11.5px; color: #64748b; font-weight: 600; background: #f8fafc; }
@@ -1100,11 +1127,21 @@ onBeforeUnmount(() => {
 .pools-table td.down { color: #16a34a; font-weight: 600; }
 .pools-sub { display: block; margin-top: 2px; font-size: 11px; color: #64748b; font-weight: 400; white-space: normal; }
 .pools-badge { display: inline-block; font-size: 11px; padding: 2px 7px; border-radius: 999px; background: #eef2ff; color: #3730a3; }
-.pools-condition-text { margin-top: 4px; font-size: 12px; color: #334155; white-space: normal; max-width: 320px; }
+.pools-rule-table { min-width: 0; }
+.pools-rule-table th, .pools-rule-table td { padding-left: 6px; padding-right: 6px; }
+.pools-rule-table td { vertical-align: top; }
+.pools-table td.pools-rule-name { white-space: normal; min-width: 150px; max-width: 180px; line-height: 1.45; }
+.pools-table td.pools-rule-conditions { white-space: normal; min-width: 170px; max-width: 215px; }
+.pools-condition-list { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.pools-condition-chip { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 6px; background: #f1f5f9; color: #334155; font-size: 11px; line-height: 1.6; white-space: nowrap; }
+.pools-table td.pools-rule-channels { white-space: normal; word-break: keep-all; min-width: 110px; max-width: 150px; line-height: 1.45; }
+.pools-table td.pools-rule-status { white-space: normal; min-width: 150px; }
+.pools-table td .pools-sub.pools-nowrap { white-space: nowrap; }
+.pools-table td.pools-rule-actions { white-space: nowrap; }
 .pools-pill { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; }
 .pools-pill.on { background: #dcfce7; color: #166534; }
 .pools-pill.off { background: #f1f5f9; color: #475569; }
-.pools-row-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pools-row-actions { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
 .pools-preview { padding: 12px; border: 1px solid #bfdbfe; border-radius: 10px; background: #eff6ff; display: grid; gap: 8px; }
 .pools-preview-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12px; color: #1e3a8a; }
 .pools-event-row { cursor: pointer; }
