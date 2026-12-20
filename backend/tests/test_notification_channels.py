@@ -836,3 +836,126 @@ async def test_feishu_app_sender_caches_token_refreshes_on_99991663_and_sends_ca
     assert msg_calls[2][1] == "Bearer t-token-2"
     assert msg_calls[2][2]["msg_type"] == "interactive"
     assert json.loads(msg_calls[2][2]["content"]) == card
+
+
+async def test_feishu_app_resolves_kline_placeholder_images_and_degrades_failures():
+    uploads = 0
+    msg_contents: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal uploads
+        url = str(request.url)
+        if url.endswith("/open-apis/auth/v3/tenant_access_token/internal"):
+            return httpx.Response(
+                200, json={"code": 0, "tenant_access_token": "t-token", "expire": 7200}
+            )
+        if url.endswith("/open-apis/im/v1/images"):
+            uploads += 1
+            assert request.headers.get("Authorization") == "Bearer t-token"
+            assert b"image/png" in request.content
+            assert b"\x89PNG\r\n\x1a\n" in request.content
+            return httpx.Response(200, json={"code": 0, "data": {"image_key": f"img_v3_{uploads}"}})
+        if "/open-apis/im/v1/messages" in url:
+            msg_contents.append(json.loads(json.loads(request.content)["content"]))
+            return httpx.Response(200, json={"code": 0, "data": {"message_id": "om_1"}})
+        raise AssertionError(f"未预期请求: {url}")
+
+    bars = [
+        {"t": "12-19 08:00", "o": 100.0, "h": 102.0, "l": 98.0, "c": 101.0, "v": 10.0},
+        {"t": "12-19 09:00", "o": 101.0, "h": 103.0, "l": 99.0, "c": 102.0, "v": 12.0},
+    ]
+    payload = {
+        "feishu_card": {
+            "schema": "2.0",
+            "body": {
+                "elements": [
+                    {
+                        "tag": "column_set",
+                        "columns": [
+                            {
+                                "tag": "column",
+                                "elements": [
+                                    {
+                                        "tag": "img",
+                                        "img_key": "__kline__:BITGET:BTCUSDT",
+                                        "alt": {"tag": "plain_text", "content": "BTCUSDT"},
+                                    }
+                                ],
+                            },
+                            {
+                                "tag": "column",
+                                "elements": [
+                                    {
+                                        "tag": "img",
+                                        "img_key": "__kline__:BITGET:ETHUSDT",
+                                        "alt": {"tag": "plain_text", "content": "ETHUSDT"},
+                                    }
+                                ],
+                            },
+                        ],
+                    }
+                ]
+            },
+        },
+        "feishu_kline_charts": [
+            {"key": "BITGET:BTCUSDT", "symbol": "BTCUSDT", "interval": "1H", "bars": bars},
+            {"key": "BITGET:ETHUSDT", "symbol": "ETHUSDT", "interval": "1H", "bars": []},
+        ],
+    }
+    sender = channels.ChannelSender(transport=transport(handler), clock=lambda: 1_700_000_000.0)
+    sender.configs = {
+        "FEISHU_APP": {
+            "domain": "https://open.feishu.cn",
+            "app_id": "cli_test123",
+            "app_secret": "sec_test123456",
+            "receive_id_type": "open_id",
+            "receive_id": "ou_user_1",
+        }
+    }
+    async with sender:
+        await sender.send("FEISHU_APP", "趋势卡片", "简报", payload)
+
+    assert uploads == 1
+    assert len(msg_contents) == 1
+    columns = msg_contents[0]["body"]["elements"][0]["columns"]
+    first_img = columns[0]["elements"][0]
+    assert first_img["tag"] == "img"
+    assert first_img["img_key"] == "img_v3_1"
+    second = columns[1]["elements"][0]
+    assert second == {"tag": "markdown", "content": "*K线图暂不可用*"}
+
+
+async def test_feishu_webhook_strips_kline_placeholder_images():
+    posted: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        posted.append(json.loads(request.content))
+        return httpx.Response(200, json={"code": 0, "StatusCode": 0})
+
+    sender = channels.ChannelSender(transport=transport(handler), clock=lambda: 1_700_000_000.0)
+    sender.configs = {
+        "FEISHU": {"webhook_url": "https://open.feishu.cn/open-apis/bot/v2/hook/test"}
+    }
+    payload = {
+        "feishu_card": {
+            "schema": "2.0",
+            "body": {
+                "elements": [
+                    {
+                        "tag": "img",
+                        "img_key": "__kline__:BITGET:BTCUSDT",
+                        "alt": {"tag": "plain_text", "content": "BTCUSDT"},
+                    }
+                ]
+            },
+        },
+        "feishu_kline_charts": [
+            {"key": "BITGET:BTCUSDT", "symbol": "BTCUSDT", "interval": "1H", "bars": []}
+        ],
+    }
+    async with sender:
+        await sender.send("FEISHU", "趋势卡片", "简报", payload)
+
+    assert len(posted) == 1
+    elem = posted[0]["card"]["body"]["elements"][0]
+    assert elem == {"tag": "markdown", "content": "*K线图仅支持飞书应用机器人渠道*"}

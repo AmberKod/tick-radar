@@ -15,7 +15,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from uuid import NAMESPACE_URL, uuid4, uuid5
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel
+from pydantic import BaseModel, PrivateAttr
 
 from cross_market.modules.exchange_trends.application.candidates import list_candidates
 from cross_market.modules.notifications.application.service import (
@@ -37,6 +37,11 @@ BEIJING = ZoneInfo("Asia/Shanghai")
 BASELINE_PREFIX = "notifications:trend_digest:prev:"
 BASELINE_TTL_SECONDS = 7 * 86400
 INTERVAL_LABELS = {5: "5分钟", 15: "15分钟", 30: "30分钟", 60: "1小时"}
+# 飞书 K 线图使用的蜡烛周期（30 分钟规则复用 15m 数据）与图内 ASCII 周期标签。
+KLINE_INTERVALS = {5: ("5m", "5M"), 15: ("15m", "15M"), 30: ("15m", "15M"), 60: ("1h", "1H")}
+KLINE_BARS = 48
+KLINE_MAX_CHARTS = 2
+KLINE_IMG_PREFIX = "__kline__:"
 
 
 class TrendDigestPreviewResponse(BaseModel):
@@ -50,6 +55,8 @@ class TrendDigestPreviewResponse(BaseModel):
     item_count: int
     max_abs_change_pct: str | None = None
     triggered_threshold: bool
+    # K 线图渲染规格（含 OHLCV 数据）；不随预览接口序列化，仅入队时写入 payload 供发送端渲染上传。
+    _kline_charts: list[dict] = PrivateAttr(default_factory=list)
 
 
 class TrendDigestSendNowResponse(BaseModel):
@@ -69,6 +76,7 @@ class DigestServices:
     exchange_trends_bitget: object | None = None
     exchange_trends_binance: object | None = None
     quote_service: object | None = None
+    candle_service: object | None = None
     redis: object | None = None
 
 
@@ -392,6 +400,84 @@ def _pick_contract_window_pct(
     return fallback_delta
 
 
+async def _load_kline_charts(
+    candle_service,
+    venue: str,
+    rows: list[dict],
+    interval_minutes: int,
+    budget: list[int],
+) -> tuple[list[dict], list[dict]]:
+    """为持仓涨幅/跌幅第一名各取一段 K 线，返回 (飞书 img 元素, payload 图表规格)。"""
+    if candle_service is None or budget[0] <= 0 or not rows:
+        return [], []
+    positive = [e for e in rows if e["win_pct"] is not None and e["win_pct"] > 0]
+    negative = [e for e in rows if e["win_pct"] is not None and e["win_pct"] < 0]
+    targets: list[dict] = []
+    if positive:
+        targets.append(positive[0])
+    if negative:
+        targets.append(min(negative, key=lambda e: e["win_pct"]))
+    interval_code, interval_label = KLINE_INTERVALS.get(interval_minutes, ("1h", "1H"))
+    elements: list[dict] = []
+    specs: list[dict] = []
+    for entry in targets:
+        if budget[0] <= 0:
+            break
+        cx_symbol = f"CX:{venue}:PERP:{entry['symbol']}"
+        try:
+            response = await candle_service.get_candles(
+                cx_symbol, interval_code, KLINE_BARS, refresh=False
+            )
+        except Exception:  # noqa: BLE001 - K 线失败不影响播报主体
+            continue
+        bars = list(getattr(response, "bars", []) or [])
+        if not bars:
+            continue
+        chart_bars = []
+        for bar in bars:
+            open_time = getattr(bar, "open_time_utc", None)
+            label = (
+                open_time.astimezone(BEIJING).strftime("%m-%d %H:%M")
+                if open_time is not None
+                else ""
+            )
+            chart_bars.append(
+                {
+                    "t": label,
+                    "o": float(bar.open),
+                    "h": float(bar.high),
+                    "l": float(bar.low),
+                    "c": float(bar.close),
+                    "v": float(bar.volume or 0),
+                }
+            )
+        budget[0] -= 1
+        key = f"{venue}:{entry['symbol']}"
+        specs.append(
+            {
+                "key": key,
+                "symbol": entry["symbol"],
+                "interval": interval_label,
+                "bars": chart_bars,
+            }
+        )
+        elements.append(
+            {
+                "tag": "img",
+                "img_key": f"{KLINE_IMG_PREFIX}{key}",
+                "alt": {
+                    "tag": "plain_text",
+                    "content": f"{entry['symbol']} {interval_label}",
+                },
+                "scale_type": "fit_horizontal",
+                "corner_radius": "6px",
+                "preview": True,
+                "margin": "0px",
+            }
+        )
+    return elements, specs
+
+
 async def build_trend_digest(
     session,
     rule: TrendDigestRule,
@@ -418,6 +504,8 @@ async def build_trend_digest(
     short_lines: list[str] = []
     card_elements: list[dict | list[dict]] = []
     table_budget = [MAX_CARD_TABLES]
+    kline_charts: list[dict] = []
+    kline_budget = [KLINE_MAX_CHARTS]
 
     total_items = 0
     total_contract_pos = 0
@@ -717,6 +805,34 @@ async def build_trend_digest(
                 movers_md = _movers_md(rows)
                 if movers_md:
                     section_elements.append({"tag": "markdown", "content": movers_md})
+                kline_elements, new_specs = await _load_kline_charts(
+                    services.candle_service,
+                    venue,
+                    rows,
+                    rule.interval_minutes,
+                    kline_budget,
+                )
+                if new_specs:
+                    kline_charts.extend(new_specs)
+                if len(kline_elements) == 1:
+                    section_elements.append(kline_elements[0])
+                elif kline_elements:
+                    section_elements.append(
+                        {
+                            "tag": "column_set",
+                            "flex_mode": "bisect",
+                            "horizontal_spacing": "8px",
+                            "columns": [
+                                {
+                                    "tag": "column",
+                                    "width": "weighted",
+                                    "weight": 1,
+                                    "elements": [element],
+                                }
+                                for element in kline_elements
+                            ],
+                        }
+                    )
                 consumed = _append_tables(
                     section_elements, table_columns, table_rows, table_budget
                 )
@@ -1080,7 +1196,7 @@ async def build_trend_digest(
         "body": {"elements": spaced_elements},
     }
 
-    return TrendDigestPreviewResponse(
+    response = TrendDigestPreviewResponse(
         rule_id=rule.id,
         rule_name=rule.name,
         slot=slot,
@@ -1092,6 +1208,8 @@ async def build_trend_digest(
         max_abs_change_pct=_fmt_pct(max_abs_change) if max_abs_change is not None else None,
         triggered_threshold=triggered,
     )
+    response._kline_charts = kline_charts
+    return response
 
 
 async def send_trend_digest_now(
@@ -1115,6 +1233,8 @@ async def send_trend_digest_now(
         "full_text": preview.full_text,
         "feishu_card": preview.feishu_card,
     }
+    if preview._kline_charts:
+        payload["feishu_kline_charts"] = preview._kline_charts
     if rule.channel_ids or rule.include_in_app:
         outbox_ids = await enqueue_for_channel_ids(
             session,
@@ -1183,6 +1303,8 @@ async def run_due_trend_digests(
             "full_text": preview.full_text,
             "feishu_card": preview.feishu_card,
         }
+        if preview._kline_charts:
+            payload["feishu_kline_charts"] = preview._kline_charts
         if rule.channel_ids or rule.include_in_app:
             await enqueue_for_channel_ids(
                 session,

@@ -126,6 +126,7 @@ def _digest_services(request: Request) -> DigestServices:
         exchange_trends_bitget=getattr(state, "exchange_trends_service", None),
         exchange_trends_binance=getattr(state, "exchange_trends_binance_service", None),
         quote_service=getattr(state, "quote_service", None),
+        candle_service=getattr(state, "exchange_candle_service", None),
         redis=getattr(state, "redis", None),
     )
 

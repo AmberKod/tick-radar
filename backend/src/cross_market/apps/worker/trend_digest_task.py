@@ -43,6 +43,7 @@ async def trend_digest_dispatcher(
     exchange_trends_service=None,
     exchange_trends_binance_service=None,
     quote_service=None,
+    exchange_candle_service=None,
 ):
     services = DigestServices(
         exchange_account_bitget=exchange_account_service,
@@ -50,6 +51,7 @@ async def trend_digest_dispatcher(
         exchange_trends_bitget=exchange_trends_service,
         exchange_trends_binance=exchange_trends_binance_service,
         quote_service=quote_service,
+        candle_service=exchange_candle_service,
         redis=runtime.redis,
     )
 

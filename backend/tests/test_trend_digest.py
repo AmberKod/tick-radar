@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -12,6 +13,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from PIL import Image
 from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -33,6 +35,9 @@ from cross_market.modules.notifications.application.trend_digest import (
     send_trend_digest_now,
 )
 from cross_market.modules.notifications.infrastructure import channels
+from cross_market.modules.notifications.infrastructure.kline_image import (
+    render_candlestick_png,
+)
 from cross_market.modules.notifications.infrastructure.models import (
     InboxMessage,
     NotificationDelivery,
@@ -464,6 +469,91 @@ async def test_trend_digest_merges_hedge_positions_by_symbol(factory):
     assert "多 2 · 空 1" in card_text
     assert "浮盈亏-6.60U" in preview.title
     assert preview.item_count == 3
+
+
+def test_render_candlestick_png_returns_valid_png():
+    bars = [
+        {
+            "t": f"12-19 {i:02d}:00",
+            "o": 100.0 + i,
+            "h": 103.0 + i,
+            "l": 98.0 + i,
+            "c": 101.0 + i,
+            "v": 10.0 + i,
+        }
+        for i in range(12)
+    ]
+    png = render_candlestick_png("BTCUSDT", "1H", bars)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    img = Image.open(io.BytesIO(png))
+    assert img.size == (600, 380)
+    with pytest.raises(ValueError):
+        render_candlestick_png("BTCUSDT", "1H", [])
+
+
+async def test_trend_digest_attaches_kline_chart_payload(factory):
+    redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    services = _fake_services(redis)
+    base_time = datetime(2026, 12, 19, 0, tzinfo=UTC)
+    bars = [
+        SimpleNamespace(
+            open_time_utc=base_time + timedelta(hours=i),
+            open="100",
+            high="102",
+            low="98",
+            close="101",
+            volume="10",
+        )
+        for i in range(3)
+    ]
+    candle_service = SimpleNamespace(
+        get_candles=AsyncMock(return_value=SimpleNamespace(bars=bars))
+    )
+    services.candle_service = candle_service
+    now = datetime(2026, 12, 19, 4, 7, tzinfo=UTC)
+    async with factory() as session:
+        async with session.begin():
+            rule = await create_trend_digest(
+                session,
+                TrendDigestRuleInput(
+                    name="每小时持仓",
+                    enabled=True,
+                    interval_minutes=60,
+                    channels=["FEISHU"],
+                    scopes=["BITGET_POSITIONS"],
+                    top_n=10,
+                ),
+            )
+        async with session.begin():
+            preview = await build_trend_digest(session, rule, services, now=now)
+        async with session.begin():
+            await send_trend_digest_now(session, rule.id, services, now=now)
+
+    # 涨幅第一 BTCUSDT、跌幅第一 ETHUSDT 各生成一张 K 线图规格
+    assert [spec["key"] for spec in preview._kline_charts] == [
+        "BITGET:BTCUSDT",
+        "BITGET:ETHUSDT",
+    ]
+    first = preview._kline_charts[0]
+    assert first["interval"] == "1H"
+    assert first["bars"][0] == {
+        "t": "12-19 08:00",
+        "o": 100.0,
+        "h": 102.0,
+        "l": 98.0,
+        "c": 101.0,
+        "v": 10.0,
+    }
+    card_text = json.dumps(preview.feishu_card, ensure_ascii=False)
+    assert '"img_key": "__kline__:BITGET:BTCUSDT"' in card_text
+    assert '"img_key": "__kline__:BITGET:ETHUSDT"' in card_text
+    assert "_kline_charts" not in preview.model_dump()
+
+    async with factory() as session:
+        rows = list(await session.scalars(select(NotificationOutbox)))
+        digest_rows = [row for row in rows if row.payload.get("kind") == "TREND_DIGEST"]
+        assert digest_rows
+        assert len(digest_rows[-1].payload["feishu_kline_charts"]) == 2
 
 
 @pytest.mark.parametrize("top_n,ok", [(3, True), (50, True), (2, False), (51, False)])

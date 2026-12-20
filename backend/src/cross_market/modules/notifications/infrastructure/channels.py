@@ -5,6 +5,7 @@
 
 import asyncio
 import base64
+import copy
 import hashlib
 import hmac
 import json
@@ -16,6 +17,12 @@ from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 
 import httpx
+
+from cross_market.modules.notifications.infrastructure.kline_image import (
+    render_candlestick_png,
+)
+
+KLINE_MARKER_PREFIX = "__kline__:"
 
 CHANNELS = ("FEISHU", "FEISHU_APP", "BARK", "TELEGRAM", "EMAIL")
 FEISHU_TOKEN_INVALID_CODES = frozenset({99991661, 99991663, 99991668})
@@ -176,6 +183,8 @@ class ChannelSender:
     async def _send_feishu(self, title: str, text: str, payload: dict, config: dict) -> None:
         card = payload.get("feishu_card")
         if isinstance(card, dict) and card:
+            # 自定义机器人 webhook 无法上传图片，占位 K 线图降级为文字说明。
+            card = self._strip_feishu_kline_images(card)
             message: dict = {"msg_type": "interactive", "card": card}
         else:
             message = {"msg_type": "text", "content": {"text": text}}
@@ -218,6 +227,111 @@ class ChannelSender:
         self._feishu_tokens[cache_key] = (token, now + seconds)
         return token
 
+    @staticmethod
+    def _iter_card_elements(elements):
+        for elem in elements:
+            if not isinstance(elem, dict):
+                continue
+            yield elem
+            if isinstance(elem.get("elements"), list):
+                yield from ChannelSender._iter_card_elements(elem["elements"])
+            if isinstance(elem.get("columns"), list):
+                for column in elem["columns"]:
+                    if isinstance(column, dict):
+                        yield from ChannelSender._iter_card_elements(
+                            column.get("elements") or []
+                        )
+
+    @staticmethod
+    def _card_root_elements(card: dict) -> list | None:
+        body = card.get("body")
+        if isinstance(body, dict) and isinstance(body.get("elements"), list):
+            return body["elements"]
+        if isinstance(card.get("elements"), list):
+            return card["elements"]
+        return None
+
+    @classmethod
+    def _strip_feishu_kline_images(cls, card: dict) -> dict:
+        """webhook 渠道无法上传图片：把 K 线占位 img 降级为文字说明。"""
+        resolved = copy.deepcopy(card)
+        elements = cls._card_root_elements(resolved)
+        if not elements:
+            return resolved
+        for elem in list(cls._iter_card_elements(elements)):
+            marker = str(elem.get("img_key") or "")
+            if elem.get("tag") == "img" and marker.startswith(KLINE_MARKER_PREFIX):
+                elem.clear()
+                elem.update({"tag": "markdown", "content": "*K线图仅支持飞书应用机器人渠道*"})
+        return resolved
+
+    async def _resolve_feishu_kline_images(
+        self, card: dict, payload: dict, config: dict
+    ) -> dict:
+        """渲染 payload 中的 K 线规格并上传飞书，替换卡片里的占位 img_key。"""
+        charts = payload.get("feishu_kline_charts")
+        if not isinstance(charts, list) or not charts:
+            return card
+        specs = {
+            f"{KLINE_MARKER_PREFIX}{item.get('key')}": item
+            for item in charts
+            if isinstance(item, dict) and item.get("key")
+        }
+        if not specs:
+            return card
+        resolved = copy.deepcopy(card)
+        elements = self._card_root_elements(resolved)
+        if not elements:
+            return resolved
+        for elem in list(self._iter_card_elements(elements)):
+            marker = str(elem.get("img_key") or "")
+            if elem.get("tag") != "img" or marker not in specs:
+                continue
+            spec = specs[marker]
+            try:
+                png = render_candlestick_png(
+                    str(spec.get("symbol") or ""),
+                    str(spec.get("interval") or ""),
+                    list(spec.get("bars") or []),
+                )
+                elem["img_key"] = await self._upload_feishu_image(config, png)
+            except Exception:  # noqa: BLE001 - 单张 K 线失败不影响整张卡片
+                elem.clear()
+                elem.update({"tag": "markdown", "content": "*K线图暂不可用*"})
+        return resolved
+
+    async def _upload_feishu_image(self, config: dict, png: bytes) -> str:
+        """上传消息图片到飞书 IM，返回 image_key（供卡片 img 组件使用）。"""
+        domain = str(config.get("domain") or "https://open.feishu.cn").rstrip("/")
+        url = f"{domain}/open-apis/im/v1/images"
+        for attempt in range(2):
+            token = await self._feishu_tenant_token(config, force_refresh=attempt > 0)
+            try:
+                response = await self._direct.post(
+                    url,
+                    headers={"Authorization": f"Bearer {token}"},
+                    data={"image_type": "message"},
+                    files={"image": ("kline.png", png, "image/png")},
+                    timeout=httpx.Timeout(10, connect=4),
+                )
+                data = response.json()
+            except (httpx.HTTPError, ValueError) as error:
+                raise ChannelError("FEISHU_IMAGE_UPLOAD_FAILED") from error
+            status = response.status_code
+            code = data.get("code") if isinstance(data, dict) else None
+            payload_data = data.get("data") if isinstance(data, dict) else None
+            image_key = (
+                str(payload_data.get("image_key") or "")
+                if isinstance(payload_data, dict)
+                else ""
+            )
+            if status == 200 and code == 0 and image_key:
+                return image_key
+            if attempt == 0 and (status == 401 or code in FEISHU_TOKEN_INVALID_CODES):
+                continue
+            raise ChannelError(f"FEISHU_IMAGE_UPLOAD_HTTP_{status}_CODE_{_code(code)}")
+        raise ChannelError("FEISHU_IMAGE_UPLOAD_FAILED")
+
     async def _send_feishu_app(self, title: str, text: str, payload: dict, config: dict) -> None:
         """飞书自建应用机器人（IM v1 API）：支持私聊 open_id / 群 chat_id，支持文本与交互卡片。"""
         domain = str(config.get("domain") or "https://open.feishu.cn").rstrip("/")
@@ -225,6 +339,7 @@ class ChannelSender:
         url = f"{domain}/open-apis/im/v1/messages?receive_id_type={receive_id_type}"
         card = payload.get("feishu_card")
         if isinstance(card, dict) and card:
+            card = await self._resolve_feishu_kline_images(card, payload, config)
             msg_type = "interactive"
             content = json.dumps(card, ensure_ascii=False)
         else:

@@ -33,6 +33,7 @@ def registered_tasks(
     exchange_account_binance_service=None,
     exchange_trends_service=None,
     exchange_trends_binance_service=None,
+    exchange_candle_service=None,
     indicator_service=None,
     minute_indicator_service=None,
     settings=None,
@@ -163,6 +164,7 @@ def registered_tasks(
                 exchange_trends_service=exchange_trends_service,
                 exchange_trends_binance_service=exchange_trends_binance_service,
                 quote_service=quote_service,
+                exchange_candle_service=exchange_candle_service,
             )
         )
     # Sender 常驻后轮询系统设置；所有外部渠道都可由管理页面随时启停。

@@ -14,6 +14,9 @@ from cross_market.apps.worker.task_registry import registered_tasks
 from cross_market.modules.exchange_account.application.service import (
     ExchangeAccountService,
 )
+from cross_market.modules.exchange_quotes.application.candle_service import (
+    ExchangeCandleService,
+)
 from cross_market.modules.exchange_quotes.application.service import ExchangeQuoteService
 from cross_market.modules.exchange_trends.application.service import (
     ExchangeTrendsService,
@@ -182,6 +185,9 @@ async def run() -> int:
             ),
             exchange_trends_binance_service=ExchangeTrendsService(
                 exchange_client, redis, settings, venue="BINANCE"
+            ),
+            exchange_candle_service=ExchangeCandleService(
+                exchange_client, redis, settings
             ),
             indicator_service=indicator_service,
             minute_indicator_service=minute_indicator_service,
