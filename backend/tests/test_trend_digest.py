@@ -345,8 +345,15 @@ async def test_trend_digest_positions_sorted_by_signed_change_and_card_fields(fa
     assert rows[1]["pnl"] == [{"text": "-30.80U", "color": "green"}]
     card_text = json.dumps(card, ensure_ascii=False)
     assert "1h <font" not in card_text
-    assert "**账户权益** 568.04 U" in card_text
-    assert "**持仓** 多 1 / 空 1" in card_text
+    # 指标块：账户权益 / 持仓浮盈亏 / 持仓笔数 / 涨跌分布
+    grids = [elem for elem in elements if elem.get("tag") == "column_set"]
+    assert len(grids) == 2
+    assert "568.04 U" in card_text
+    assert "多 1 · 空 1" in card_text
+    assert "涨 1 · 跌 1" in card_text
+    # 异动 TOP 彩色标签
+    assert "<text_tag color='red'>BTCUSDT +2.40%</text_tag>" in card_text
+    assert "<text_tag color='green'>ETHUSDT -1.10%</text_tag>" in card_text
 
 
 def test_append_tables_respects_card_table_budget():
@@ -454,7 +461,7 @@ async def test_trend_digest_merges_hedge_positions_by_symbol(factory):
     ]
     assert ant["pnl"] == [{"text": "-6.60U", "color": "green"}]
     card_text = json.dumps(preview.feishu_card, ensure_ascii=False)
-    assert "**持仓** 多 2 / 空 1" in card_text
+    assert "多 2 · 空 1" in card_text
     assert "浮盈亏-6.60U" in preview.title
     assert preview.item_count == 3
 

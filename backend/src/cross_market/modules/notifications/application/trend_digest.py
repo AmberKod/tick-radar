@@ -257,6 +257,88 @@ def _append_tables(
     return len(rows)
 
 
+def _metric_tile(label: str, value: str, sub: str = "", sub_color: str = "grey") -> dict:
+    """灰底指标块：上方灰色标签、中间大号数值、下方可选说明。"""
+    elements: list[dict] = [
+        {
+            "tag": "div",
+            "text": {
+                "tag": "plain_text",
+                "content": label,
+                "text_size": "normal",
+                "text_align": "left",
+                "text_color": "grey",
+            },
+        },
+        {
+            "tag": "div",
+            "text": {
+                "tag": "plain_text",
+                "content": value,
+                "text_size": "heading",
+                "text_align": "left",
+                "text_color": "default",
+            },
+        },
+    ]
+    if sub:
+        elements.append(
+            {
+                "tag": "markdown",
+                "content": f"<font color='{sub_color}'>{sub}</font>",
+                "text_align": "left",
+                "text_size": "normal",
+            }
+        )
+    return {
+        "tag": "column",
+        "width": "weighted",
+        "weight": 1,
+        "vertical_align": "top",
+        "vertical_spacing": "4px",
+        "background_style": "grey",
+        "padding": "8px",
+        "elements": elements,
+    }
+
+
+def _metric_grid(tiles: list[dict]) -> list[dict]:
+    """每行两列等分排布指标块。"""
+    grids: list[dict] = []
+    for start in range(0, len(tiles), 2):
+        chunk = tiles[start : start + 2]
+        grids.append(
+            {
+                "tag": "column_set",
+                "flex_mode": "bisect" if len(chunk) == 2 else "none",
+                "horizontal_spacing": "8px",
+                "columns": chunk,
+            }
+        )
+    return grids
+
+
+def _movers_md(rows: list[dict]) -> str | None:
+    """涨跌幅 TOP3 彩色标签摘要；rows 已按周期涨跌幅从高到低排序。"""
+    positive = [r for r in rows if r["win_pct"] is not None and r["win_pct"] > 0]
+    negative = [r for r in rows if r["win_pct"] is not None and r["win_pct"] < 0]
+    lines: list[str] = []
+    if positive:
+        tags = " ".join(
+            f"<text_tag color='red'>{r['symbol']} {_fmt_pct(r['win_pct'])}</text_tag>"
+            for r in positive[:3]
+        )
+        lines.append(f"**涨幅 TOP** {tags}")
+    if negative:
+        worst = sorted(negative, key=lambda r: r["win_pct"])[:3]
+        tags = " ".join(
+            f"<text_tag color='green'>{r['symbol']} {_fmt_pct(r['win_pct'])}</text_tag>"
+            for r in worst
+        )
+        lines.append(f"**跌幅 TOP** {tags}")
+    return "\n".join(lines) if lines else None
+
+
 async def _read_baseline(redis, rule_id: str) -> dict:
     if redis is None:
         return {}
@@ -323,7 +405,7 @@ async def build_trend_digest(
     scopes = set(rule.scopes)
     text_sections: list[str] = []
     short_lines: list[str] = []
-    card_elements: list[dict] = []
+    card_elements: list[dict | list[dict]] = []
     table_budget = [MAX_CARD_TABLES]
 
     total_items = 0
@@ -499,23 +581,42 @@ async def build_trend_digest(
                     + f" · 涨 {local_up} / 跌 {local_down}"
                     + f"（按{window_label}涨跌幅从高到低排序）"
                 ]
-                summary_md = (
+                section_md = (
                     f"**{label} 合约持仓** · {len(rows)} 个合约（{position_total} 笔）"
-                    f" · 按 {window_label} 涨跌幅从高到低排序\n"
-                    + (
-                        f"**账户权益** {_fmt_amount(equity_val, ' U')}"
-                        + (
-                            f"（Δ{_feishu_signed(equity_delta, 'U')}）"
-                            if _non_zero(equity_delta)
-                            else ""
-                        )
-                        + " · "
-                        if equity_val is not None
-                        else ""
-                    )
-                    + f"**浮盈亏** {_feishu_signed(upl_summary, 'U')} · "
-                    f"**持仓** 多 {long_count} / 空 {short_count}"
+                    f" · 按 {window_label} 涨跌幅从高到低排序"
                 )
+                if _non_zero(equity_delta):
+                    delta_sub = f"较上次 Δ{_fmt_signed(equity_delta, ' U')}"
+                    delta_color = "red" if equity_delta > 0 else "green"
+                else:
+                    delta_sub = "较上次持平" if equity_val is not None else ""
+                    delta_color = "grey"
+                metric_tiles = [
+                    _metric_tile(
+                        "账户权益",
+                        _fmt_amount(equity_val, " U") if equity_val is not None else "—",
+                        delta_sub,
+                        delta_color,
+                    ),
+                    _metric_tile(
+                        "持仓浮盈亏",
+                        _fmt_signed(upl_summary, " U"),
+                        f"多 {long_count} · 空 {short_count}",
+                        "grey",
+                    ),
+                    _metric_tile(
+                        "持仓笔数",
+                        f"{position_total} 笔",
+                        f"{len(rows)} 个合约",
+                        "grey",
+                    ),
+                    _metric_tile(
+                        "涨跌分布",
+                        f"涨 {local_up} · 跌 {local_down}",
+                        f"{window_label}周期",
+                        "grey",
+                    ),
+                ]
                 has_one_hour = rule.interval_minutes != 60
                 table_columns = [
                     _col("symbol", "合约", "lark_md", "20%" if has_one_hour else "22%"),
@@ -597,21 +698,28 @@ async def build_trend_digest(
                         for entry in shown[:3]
                     )
                 )
-                card_elements.append({"tag": "markdown", "content": summary_md})
+                section_elements: list[dict] = [
+                    {"tag": "markdown", "content": section_md}
+                ]
+                section_elements.extend(_metric_grid(metric_tiles))
+                movers_md = _movers_md(rows)
+                if movers_md:
+                    section_elements.append({"tag": "markdown", "content": movers_md})
                 consumed = _append_tables(
-                    card_elements, table_columns, table_rows, table_budget
+                    section_elements, table_columns, table_rows, table_budget
                 )
                 if consumed < len(table_rows):
-                    card_elements.append(
+                    section_elements.append(
                         {"tag": "markdown", "content": "\n".join(md_lines[consumed:])}
                     )
                 if len(rows) > rule.top_n:
-                    card_elements.append(
+                    section_elements.append(
                         {
                             "tag": "markdown",
                             "content": f"*其余 {rest} 个合约已省略（按涨跌幅排序）*",
                         }
                     )
+                card_elements.append(section_elements)
 
         if need_cand:
             cand_resp = await list_candidates(session, venue=venue)
@@ -937,7 +1045,10 @@ async def build_trend_digest(
     ]
     for elem in card_elements:
         spaced_elements.append({"tag": "hr"})
-        spaced_elements.append(elem)
+        if isinstance(elem, list):
+            spaced_elements.extend(elem)
+        else:
+            spaced_elements.append(elem)
     spaced_elements.append({"tag": "hr"})
     spaced_elements.append(
         {
