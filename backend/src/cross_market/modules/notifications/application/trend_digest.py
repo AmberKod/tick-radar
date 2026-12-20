@@ -150,9 +150,10 @@ def _feishu_pct(value: Decimal | None) -> str:
     text = _fmt_pct(value)
     if value is None or value == 0:
         return text
-    # 按中国市场红涨绿跌配色
+    # 按中国市场红涨绿跌配色，并加 ▲/▼ 指向三角形
     color = "red" if value > 0 else "green"
-    return f"<font color='{color}'>{text}</font>"
+    arrow = "▲" if value > 0 else "▼"
+    return f"<font color='{color}'>{arrow} {text}</font>"
 
 
 def _feishu_signed(value: Decimal | None, suffix: str = "") -> str:
@@ -160,7 +161,8 @@ def _feishu_signed(value: Decimal | None, suffix: str = "") -> str:
     if value is None or value == 0:
         return text
     color = "red" if value > 0 else "green"
-    return f"<font color='{color}'>{text}</font>"
+    arrow = "▲" if value > 0 else "▼"
+    return f"<font color='{color}'>{arrow} {text}</font>"
 
 
 def _pct_delta(now_price: Decimal | None, prev_price: Decimal | None) -> Decimal | None:
@@ -213,16 +215,25 @@ def _col(name: str, display_name: str, data_type: str, width: str) -> dict:
 
 
 def _pct_option(value: Decimal | None) -> list[dict]:
-    """飞书表格 options 单元格：红涨绿跌，0/缺失用蓝色默认标签。"""
+    """飞书表格 options 单元格：红涨绿跌 + ▲/▼，0/缺失用蓝色默认标签。"""
     if value is None or value == 0:
         return _option(_fmt_pct(value), "blue")
-    return _option(_fmt_pct(value), "red" if value > 0 else "green")
+    arrow = "▲" if value > 0 else "▼"
+    return _option(f"{arrow} {_fmt_pct(value)}", "red" if value > 0 else "green")
 
 
 def _signed_option(value: Decimal | None, suffix: str = "") -> list[dict]:
     if value is None or value == 0:
         return _option(_fmt_signed(value, suffix), "blue")
-    return _option(_fmt_signed(value, suffix), "red" if value > 0 else "green")
+    arrow = "▲" if value > 0 else "▼"
+    return _option(f"{arrow} {_fmt_signed(value, suffix)}", "red" if value > 0 else "green")
+
+
+def _arrow_value(value: Decimal | None, text: str) -> str:
+    """为数值文本加 ▲/▼ 前缀；0 或缺失不加。"""
+    if value is None or value == 0:
+        return text
+    return f"{'▲' if value > 0 else '▼'} {text}"
 
 
 def _append_tables(
@@ -325,14 +336,14 @@ def _movers_md(rows: list[dict]) -> str | None:
     lines: list[str] = []
     if positive:
         tags = " ".join(
-            f"<text_tag color='red'>{r['symbol']} {_fmt_pct(r['win_pct'])}</text_tag>"
+            f"<text_tag color='red'>▲ {r['symbol']} {_fmt_pct(r['win_pct'])}</text_tag>"
             for r in positive[:3]
         )
         lines.append(f"**涨幅 TOP** {tags}")
     if negative:
         worst = sorted(negative, key=lambda r: r["win_pct"])[:3]
         tags = " ".join(
-            f"<text_tag color='green'>{r['symbol']} {_fmt_pct(r['win_pct'])}</text_tag>"
+            f"<text_tag color='green'>▼ {r['symbol']} {_fmt_pct(r['win_pct'])}</text_tag>"
             for r in worst
         )
         lines.append(f"**跌幅 TOP** {tags}")
@@ -586,7 +597,8 @@ async def build_trend_digest(
                     f" · 按 {window_label} 涨跌幅从高到低排序"
                 )
                 if _non_zero(equity_delta):
-                    delta_sub = f"较上次 Δ{_fmt_signed(equity_delta, ' U')}"
+                    delta_text = _arrow_value(equity_delta, _fmt_signed(equity_delta, " U"))
+                    delta_sub = f"较上次 {delta_text}"
                     delta_color = "red" if equity_delta > 0 else "green"
                 else:
                     delta_sub = "较上次持平" if equity_val is not None else ""
@@ -600,7 +612,7 @@ async def build_trend_digest(
                     ),
                     _metric_tile(
                         "持仓浮盈亏",
-                        _fmt_signed(upl_summary, " U"),
+                        _arrow_value(upl_summary, _fmt_signed(upl_summary, " U")),
                         f"多 {long_count} · 空 {short_count}",
                         "grey",
                     ),
@@ -612,7 +624,7 @@ async def build_trend_digest(
                     ),
                     _metric_tile(
                         "涨跌分布",
-                        f"涨 {local_up} · 跌 {local_down}",
+                        f"▲ {local_up} · ▼ {local_down}",
                         f"{window_label}周期",
                         "grey",
                     ),

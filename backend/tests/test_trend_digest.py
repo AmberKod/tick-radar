@@ -339,10 +339,10 @@ async def test_trend_digest_positions_sorted_by_signed_change_and_card_fields(fa
     assert [row["symbol"] for row in rows] == ["**BTCUSDT**", "**ETHUSDT**"]
     assert rows[0]["side"] == [{"text": "多20x", "color": "blue"}]
     assert rows[1]["side"] == [{"text": "空10x", "color": "orange"}]
-    assert rows[0]["window"] == [{"text": "+2.40%", "color": "red"}]
-    assert rows[1]["window"] == [{"text": "-1.10%", "color": "green"}]
-    assert rows[0]["pnl"] == [{"text": "+18.50U", "color": "red"}]
-    assert rows[1]["pnl"] == [{"text": "-30.80U", "color": "green"}]
+    assert rows[0]["window"] == [{"text": "▲ +2.40%", "color": "red"}]
+    assert rows[1]["window"] == [{"text": "▼ -1.10%", "color": "green"}]
+    assert rows[0]["pnl"] == [{"text": "▲ +18.50U", "color": "red"}]
+    assert rows[1]["pnl"] == [{"text": "▼ -30.80U", "color": "green"}]
     card_text = json.dumps(card, ensure_ascii=False)
     assert "1h <font" not in card_text
     # 指标块：账户权益 / 持仓浮盈亏 / 持仓笔数 / 涨跌分布
@@ -350,10 +350,10 @@ async def test_trend_digest_positions_sorted_by_signed_change_and_card_fields(fa
     assert len(grids) == 2
     assert "568.04 U" in card_text
     assert "多 1 · 空 1" in card_text
-    assert "涨 1 · 跌 1" in card_text
-    # 异动 TOP 彩色标签
-    assert "<text_tag color='red'>BTCUSDT +2.40%</text_tag>" in card_text
-    assert "<text_tag color='green'>ETHUSDT -1.10%</text_tag>" in card_text
+    assert "▲ 1 · ▼ 1" in card_text
+    # 异动 TOP 彩色标签（带 ▲/▼）
+    assert "<text_tag color='red'>▲ BTCUSDT +2.40%</text_tag>" in card_text
+    assert "<text_tag color='green'>▼ ETHUSDT -1.10%</text_tag>" in card_text
 
 
 def test_append_tables_respects_card_table_budget():
@@ -459,7 +459,7 @@ async def test_trend_digest_merges_hedge_positions_by_symbol(factory):
         {"text": "多20x", "color": "blue"},
         {"text": "空20x", "color": "orange"},
     ]
-    assert ant["pnl"] == [{"text": "-6.60U", "color": "green"}]
+    assert ant["pnl"] == [{"text": "▼ -6.60U", "color": "green"}]
     card_text = json.dumps(preview.feishu_card, ensure_ascii=False)
     assert "多 2 · 空 1" in card_text
     assert "浮盈亏-6.60U" in preview.title
