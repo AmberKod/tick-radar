@@ -26,6 +26,7 @@ from cross_market.modules.exchange_trends.infrastructure.models import ExchangeT
 from cross_market.modules.notifications.application import service as notif_service
 from cross_market.modules.notifications.application.trend_digest import (
     DigestServices,
+    build_trend_digest,
     current_slot,
     run_due_trend_digests,
     send_trend_digest_now,
@@ -280,6 +281,41 @@ async def test_trend_digest_builds_contracts_candidates_stocks_and_dispatches_to
                 set(await session.scalars(select(NotificationOutbox.channel)))
             )
             assert all_channels == ["EMAIL", "FEISHU"]
+
+
+async def test_trend_digest_positions_sorted_by_signed_change_and_card_fields(factory):
+    redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    services = _fake_services(redis)
+    now = datetime(2026, 12, 19, 4, 7, tzinfo=UTC)
+    async with factory() as session:
+        async with session.begin():
+            rule = await create_trend_digest(
+                session,
+                TrendDigestRuleInput(
+                    name="每小时持仓",
+                    enabled=True,
+                    interval_minutes=60,
+                    channels=["FEISHU"],
+                    scopes=["BITGET_POSITIONS"],
+                    top_n=10,
+                ),
+            )
+        async with session.begin():
+            preview = await build_trend_digest(session, rule, services, now=now)
+
+    # 按 1 小时涨跌幅从高到低：BTC +2.40% 在 ETH -1.10% 之前，带序号且 1 小时周期不重复 1h 列。
+    ranked = [line for line in preview.full_text.splitlines() if line[:1].isdigit()]
+    assert [line.split(". ", 1)[1].split(" ", 1)[0] for line in ranked] == [
+        "BTCUSDT",
+        "ETHUSDT",
+    ]
+    card_text = json.dumps(preview.feishu_card, ensure_ascii=False)
+    assert "**1. BTCUSDT**" in card_text
+    assert "1小时 <font color='red'>+2.40%</font>" in card_text
+    assert "1h <font" not in card_text
+    # 飞书卡片摘要使用 fields 网格（账户权益 / 持仓浮盈亏 / 持仓分布 / 涨跌分布）。
+    assert '"fields"' in card_text
+    assert "**持仓分布**" in card_text
 
 
 @pytest.mark.parametrize("top_n,ok", [(3, True), (50, True), (2, False), (51, False)])

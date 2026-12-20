@@ -157,6 +157,31 @@ def _pct_delta(now_price: Decimal | None, prev_price: Decimal | None) -> Decimal
     return (now_price - prev_price) / prev_price * Decimal("100")
 
 
+def _window_change_md(
+    window_pct: Decimal | None,
+    window_label: str,
+    interval_minutes: int,
+    one_hour: Decimal | None,
+) -> str:
+    """周期涨跌展示；1 小时周期与 1h 同值，不再重复展示 1h 列。"""
+    text = f"{window_label} {_feishu_pct(window_pct)}"
+    if interval_minutes != 60 and one_hour is not None:
+        text += f" · 1h {_feishu_pct(one_hour)}"
+    return text
+
+
+def _window_change_plain(
+    window_pct: Decimal | None,
+    window_label: str,
+    interval_minutes: int,
+    one_hour: Decimal | None,
+) -> str:
+    text = f"{window_label} {_fmt_pct(window_pct)}"
+    if interval_minutes != 60 and one_hour is not None:
+        text += f" · 1h {_fmt_pct(one_hour)}"
+    return text
+
+
 async def _read_baseline(redis, rule_id: str) -> dict:
     if redis is None:
         return {}
@@ -299,6 +324,10 @@ async def build_trend_digest(
 
             rows = []
             venue_pnl = Decimal(0)
+            long_count = sum(1 for pos in positions if pos.hold_side == "long")
+            short_count = sum(1 for pos in positions if pos.hold_side == "short")
+            local_up = 0
+            local_down = 0
             for pos in positions:
                 sym = pos.symbol
                 contract = contract_map.get(sym)
@@ -324,62 +353,124 @@ async def build_trend_digest(
                     else None
                 )
                 track_change(win_pct)
+                if win_pct is not None and win_pct > 0:
+                    local_up += 1
+                elif win_pct is not None and win_pct < 0:
+                    local_down += 1
                 rows.append((pos, price_str, win_pct, c1h, c24h, upl, pnl_delta))
 
             if rows:
                 total_items += len(rows)
                 total_contract_pos += len(rows)
+                # 按周期涨跌幅从高到低排序（涨幅在前、跌幅在后），便于一眼看出强弱顺序。
                 rows.sort(
                     key=lambda item: (
-                        abs(item[2]) if item[2] is not None else Decimal(-1),
-                        abs(item[5]) if item[5] is not None else Decimal(-1),
+                        item[2] is not None,
+                        item[2] if item[2] is not None else Decimal(0),
+                        item[5] if item[5] is not None else Decimal(0),
                     ),
                     reverse=True,
                 )
                 shown = rows[: rule.top_n]
-                eq_text = (
-                    f"权益 {_fmt_price(equity_val)}U"
-                    + (f"（Δ{_fmt_signed(equity_delta, 'U')}）" if equity_delta is not None else "")
-                    if equity_val is not None
-                    else ""
-                )
                 upl_summary = acc_upl if acc_upl is not None else venue_pnl
-                header_txt = (
+                plain_lines = [
                     f"【{label} 合约持仓（{len(rows)}条）】"
-                    f"{eq_text + ' · ' if eq_text else ''}"
-                    f"未实现盈亏 {_fmt_signed(upl_summary, 'U')}"
-                )
-                plain_lines = [header_txt]
-                md_lines = [
-                    f"**{label} 合约持仓（{len(rows)}条）**  "
-                    f"{eq_text + ' · ' if eq_text else ''}浮盈亏 {_feishu_signed(upl_summary, 'U')}"
+                    + (
+                        f"权益 {_fmt_price(equity_val)}U"
+                        + (
+                            f"（Δ{_fmt_signed(equity_delta, 'U')}）"
+                            if equity_delta is not None
+                            else ""
+                        )
+                        + " · "
+                        if equity_val is not None
+                        else ""
+                    )
+                    + f"浮盈亏 {_fmt_signed(upl_summary, 'U')} · 多 {long_count} / 空 {short_count}"
+                    + f" · 涨 {local_up} / 跌 {local_down}"
+                    + f"（按{window_label}涨跌幅从高到低排序）"
                 ]
-                for pos, price_str, win_pct, c1h, c24h, upl, pnl_delta in shown:
+                md_summary = [
+                    {
+                        "is_short": True,
+                        "text": {
+                            "tag": "lark_md",
+                            "content": (
+                                f"**账户权益**\n{_fmt_price(equity_val)} U"
+                                + (
+                                    f"（Δ{_feishu_signed(equity_delta, 'U')}）"
+                                    if equity_delta is not None
+                                    else ""
+                                )
+                                if equity_val is not None
+                                else "**账户权益**\n—"
+                            ),
+                        },
+                    },
+                    {
+                        "is_short": True,
+                        "text": {
+                            "tag": "lark_md",
+                            "content": (
+                                f"**持仓浮盈亏**\n{_feishu_signed(upl_summary, 'U')}"
+                            ),
+                        },
+                    },
+                    {
+                        "is_short": True,
+                        "text": {
+                            "tag": "lark_md",
+                            "content": f"**持仓分布**\n多 {long_count} · 空 {short_count}",
+                        },
+                    },
+                    {
+                        "is_short": True,
+                        "text": {
+                            "tag": "lark_md",
+                            "content": f"**涨跌分布**\n涨 {local_up} / 跌 {local_down}",
+                        },
+                    },
+                ]
+                md_lines = [
+                    f"**{label} 合约持仓（{len(rows)} 条）** · 按{window_label}涨跌幅从高到低排序"
+                ]
+                for rank, (pos, price_str, win_pct, c1h, c24h, upl, pnl_delta) in enumerate(
+                    shown, 1
+                ):
                     side = "多" if pos.hold_side == "long" else "空"
                     lev = f"{pos.leverage}x" if pos.leverage else ""
                     delta_str = (
                         f" Δ{_fmt_signed(pnl_delta)}" if pnl_delta is not None else ""
                     )
+                    change_plain = _window_change_plain(
+                        win_pct, window_label, rule.interval_minutes, c1h
+                    )
+                    change_md = _window_change_md(
+                        win_pct, window_label, rule.interval_minutes, c1h
+                    )
                     plain_lines.append(
-                        f"- {pos.symbol} [{side}{lev}] 现价 {_fmt_price(price_str)} | "
-                        f"{window_label} {_fmt_pct(win_pct)} | 1h {_fmt_pct(c1h)} | "
+                        f"{rank}. {pos.symbol} [{side}{lev}] 现价 {_fmt_price(price_str)} | "
+                        f"{change_plain} | "
                         f"24h {_fmt_pct(c24h)} | 盈亏 {_fmt_signed(upl, 'U')}{delta_str}"
                     )
                     md_lines.append(
-                        f"- **{pos.symbol}** `{side}{lev}` 现价 `{_fmt_price(price_str)}` · "
-                        f"{window_label} {_feishu_pct(win_pct)} · 1h {_feishu_pct(c1h)} · "
-                        f"盈亏 {_feishu_signed(upl, 'U')}{delta_str}"
+                        f"**{rank}. {pos.symbol}** `{side}{lev}` · `{_fmt_price(price_str)}` · "
+                        f"{change_md} · "
+                        f"24h {_feishu_pct(c24h)} · 盈亏 {_feishu_signed(upl, 'U')}{delta_str}"
                     )
                 if len(rows) > rule.top_n:
                     rest = len(rows) - rule.top_n
-                    plain_lines.append(f"  （其余 {rest} 条持仓已省略，按异动幅度排序）")
-                    md_lines.append(f"*其余 {rest} 条持仓已省略（按异动幅度排序）*")
+                    plain_lines.append(f"  （其余 {rest} 条持仓已省略，按涨跌幅排序）")
+                    md_lines.append(f"*其余 {rest} 条持仓已省略（按涨跌幅排序）*")
                 text_sections.append("\n".join(plain_lines))
                 short_lines.append(
                     f"{label}持仓 {len(rows)}条 浮盈亏{_fmt_signed(upl_summary, 'U')}："
                     + "，".join(
                         f"{pos.symbol}({_fmt_pct(win_pct)})" for pos, _, win_pct, *_ in shown[:3]
                     )
+                )
+                card_elements.append(
+                    {"tag": "div", "fields": md_summary}
                 )
                 card_elements.append(
                     {"tag": "div", "text": {"tag": "lark_md", "content": "\n".join(md_lines)}}
@@ -410,22 +501,36 @@ async def build_trend_digest(
                 total_items += len(cand_rows)
                 total_candidates += len(cand_rows)
                 cand_rows.sort(
-                    key=lambda item: abs(item[2]) if item[2] is not None else Decimal(-1),
+                    key=lambda item: (
+                        item[2] is not None,
+                        item[2] if item[2] is not None else Decimal(0),
+                    ),
                     reverse=True,
                 )
                 shown = cand_rows[: rule.top_n]
-                plain_lines = [f"【{label} 合约候选（{len(cand_rows)}只）】"]
-                md_lines = [f"**{label} 合约候选（{len(cand_rows)}只）**"]
-                for sym, price_str, win_pct, c1h, c24h, c7d in shown:
+                plain_lines = [
+                    f"【{label} 合约候选（{len(cand_rows)}只）】按{window_label}涨跌幅从高到低排序"
+                ]
+                md_lines = [
+                    f"**{label} 合约候选（{len(cand_rows)} 只）** · "
+                    f"按{window_label}涨跌幅从高到低排序"
+                ]
+                for rank, (sym, price_str, win_pct, c1h, c24h, c7d) in enumerate(shown, 1):
+                    change_plain = _window_change_plain(
+                        win_pct, window_label, rule.interval_minutes, c1h
+                    )
+                    change_md = _window_change_md(
+                        win_pct, window_label, rule.interval_minutes, c1h
+                    )
                     plain_lines.append(
-                        f"- {sym} 现价 {_fmt_price(price_str)} | "
-                        f"{window_label} {_fmt_pct(win_pct)} | "
-                        f"1h {_fmt_pct(c1h)} | 24h {_fmt_pct(c24h)} | 7d {_fmt_pct(c7d)}"
+                        f"{rank}. {sym} 现价 {_fmt_price(price_str)} | "
+                        f"{change_plain} | "
+                        f"24h {_fmt_pct(c24h)} | 7d {_fmt_pct(c7d)}"
                     )
                     md_lines.append(
-                        f"- **{sym}** 现价 `{_fmt_price(price_str)}` · "
-                        f"{window_label} {_feishu_pct(win_pct)} · 1h {_feishu_pct(c1h)} · "
-                        f"24h {_feishu_pct(c24h)}"
+                        f"**{rank}. {sym}** · `{_fmt_price(price_str)}` · "
+                        f"{change_md} · "
+                        f"24h {_feishu_pct(c24h)} · 7d {_feishu_pct(c7d)}"
                     )
                 text_sections.append("\n".join(plain_lines))
                 short_lines.append(
@@ -474,20 +579,22 @@ async def build_trend_digest(
             total_items += len(rows)
             total_stock_items += len(rows)
             rows.sort(
-                key=lambda r: abs(r[2] if r[2] is not None else (r[3] or Decimal(0))),
+                key=lambda r: r[2] if r[2] is not None else (r[3] or Decimal(0)),
                 reverse=True,
             )
             shown = rows[: rule.top_n]
-            plain_lines = [f"【股票持仓（{len(rows)}只）】"]
-            md_lines = [f"**股票持仓（{len(rows)}只）**"]
-            for item, price_str, win_pct, day_pct, pnl_pct in shown:
+            plain_lines = [f"【股票持仓（{len(rows)}只）】按{window_label}涨跌幅从高到低排序"]
+            md_lines = [
+                f"**股票持仓（{len(rows)} 只）** · 按{window_label}涨跌幅从高到低排序"
+            ]
+            for rank, (item, price_str, win_pct, day_pct, pnl_pct) in enumerate(shown, 1):
                 plain_lines.append(
-                    f"- {item['symbol']} {item['name']} 现价 {_fmt_price(price_str)} "
+                    f"{rank}. {item['symbol']} {item['name']} 现价 {_fmt_price(price_str)} "
                     f"{item['currency']} | {window_label} {_fmt_pct(win_pct)} | "
                     f"日涨跌 {_fmt_pct(day_pct)} | 浮盈亏 {_fmt_pct(pnl_pct)}"
                 )
                 md_lines.append(
-                    f"- **{item['symbol']}** {item['name']} `{_fmt_price(price_str)}` · "
+                    f"**{rank}. {item['symbol']}** {item['name']} `{_fmt_price(price_str)}` · "
                     f"{window_label} {_feishu_pct(win_pct)} · "
                     f"日 {_feishu_pct(day_pct)} · 浮盈亏 {_feishu_pct(pnl_pct)}"
                 )
@@ -515,19 +622,21 @@ async def build_trend_digest(
             total_items += len(rows)
             total_stock_items += len(rows)
             rows.sort(
-                key=lambda r: abs(r[3] if r[3] is not None else (r[4] or Decimal(0))),
+                key=lambda r: r[3] if r[3] is not None else (r[4] or Decimal(0)),
                 reverse=True,
             )
             shown = rows[: rule.top_n]
-            plain_lines = [f"【股票自选（{len(rows)}只）】"]
-            md_lines = [f"**股票自选（{len(rows)}只）**"]
-            for sym, name, price_str, win_pct, day_pct in shown:
+            plain_lines = [f"【股票自选（{len(rows)}只）】按{window_label}涨跌幅从高到低排序"]
+            md_lines = [
+                f"**股票自选（{len(rows)} 只）** · 按{window_label}涨跌幅从高到低排序"
+            ]
+            for rank, (sym, name, price_str, win_pct, day_pct) in enumerate(shown, 1):
                 plain_lines.append(
-                    f"- {sym} {name} 现价 {_fmt_price(price_str)} | "
+                    f"{rank}. {sym} {name} 现价 {_fmt_price(price_str)} | "
                     f"{window_label} {_fmt_pct(win_pct)} | 日涨跌 {_fmt_pct(day_pct)}"
                 )
                 md_lines.append(
-                    f"- **{sym}** {name} `{_fmt_price(price_str)}` · "
+                    f"**{rank}. {sym}** {name} `{_fmt_price(price_str)}` · "
                     f"{window_label} {_feishu_pct(win_pct)} · 日 {_feishu_pct(day_pct)}"
                 )
             text_sections.append("\n".join(plain_lines))
