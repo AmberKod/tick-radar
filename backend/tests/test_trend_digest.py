@@ -26,6 +26,7 @@ from cross_market.modules.exchange_trends.infrastructure.models import ExchangeT
 from cross_market.modules.notifications.application import service as notif_service
 from cross_market.modules.notifications.application.trend_digest import (
     DigestServices,
+    _append_tables,
     build_trend_digest,
     current_slot,
     run_due_trend_digests,
@@ -259,6 +260,14 @@ async def test_trend_digest_builds_contracts_candidates_stocks_and_dispatches_to
         assert "SOLUSDT" in rows[0].payload["full_text"]
         assert "CN:600519" in rows[0].payload["full_text"]
         assert rows[0].payload["feishu_card"]["header"]["template"] == "red"
+        card = rows[0].payload["feishu_card"]
+        assert card["schema"] == "2.0"
+        tables = [elem for elem in card["body"]["elements"] if elem.get("tag") == "table"]
+        # 合约持仓 + 合约候选 + 股票自选各一张原生表格
+        assert len(tables) == 3
+        assert [row["symbol"] for row in tables[0]["rows"]] == ["**BTCUSDT**", "**ETHUSDT**"]
+        assert tables[1]["rows"][0]["symbol"] == "**SOLUSDT**"
+        assert tables[2]["rows"][0]["symbol"] == "**CN:600519**"
         saved = (await list_trend_digests(session)).items[0]
         assert saved.last_slot == current_slot(5, now)
         assert saved.last_status == "SENT"
@@ -309,13 +318,48 @@ async def test_trend_digest_positions_sorted_by_signed_change_and_card_fields(fa
         "BTCUSDT",
         "ETHUSDT",
     ]
-    card_text = json.dumps(preview.feishu_card, ensure_ascii=False)
-    assert "**1. BTCUSDT**" in card_text
-    assert "1小时 <font color='red'>+2.40%</font>" in card_text
+    card = preview.feishu_card
+    assert card["schema"] == "2.0"
+    assert card["config"]["width_mode"] == "fill"
+    elements = card["body"]["elements"]
+    assert all(elem.get("tag") != "div" for elem in elements)
+    tables = [elem for elem in elements if elem.get("tag") == "table"]
+    assert len(tables) == 1
+    table = tables[0]
+    assert table["page_size"] == 10
+    assert [col["name"] for col in table["columns"]] == [
+        "symbol",
+        "side",
+        "price",
+        "window",
+        "day24",
+        "pnl",
+    ]
+    rows = table["rows"]
+    assert [row["symbol"] for row in rows] == ["**BTCUSDT**", "**ETHUSDT**"]
+    assert rows[0]["side"] == [{"text": "多20x", "color": "blue"}]
+    assert rows[1]["side"] == [{"text": "空10x", "color": "orange"}]
+    assert rows[0]["window"] == [{"text": "+2.40%", "color": "red"}]
+    assert rows[1]["window"] == [{"text": "-1.10%", "color": "green"}]
+    assert rows[0]["pnl"] == [{"text": "+18.50U", "color": "red"}]
+    assert rows[1]["pnl"] == [{"text": "-30.80U", "color": "green"}]
+    card_text = json.dumps(card, ensure_ascii=False)
     assert "1h <font" not in card_text
-    # 飞书卡片摘要使用 fields 网格（账户权益 / 持仓浮盈亏 / 持仓分布 / 涨跌分布）。
-    assert '"fields"' in card_text
-    assert "**持仓分布**" in card_text
+    assert "**账户权益** 568.04 U" in card_text
+    assert "**持仓** 多 1 / 空 1" in card_text
+
+
+def test_append_tables_respects_card_table_budget():
+    elements: list[dict] = []
+    budget = [2]
+    columns = [{"name": "symbol", "display_name": "合约", "data_type": "text", "width": "100%"}]
+    rows = [{"symbol": f"SYM{i}"} for i in range(25)]
+    consumed = _append_tables(elements, columns, rows, budget)
+    # 单卡最多 5 个表格组件，本用例预算 2 个 -> 写入 20 行，剩余行由调用方回退 Markdown。
+    assert consumed == 20
+    assert budget[0] == 0
+    assert [len(elem["rows"]) for elem in elements] == [10, 10]
+    assert all(elem["tag"] == "table" and elem["page_size"] == 10 for elem in elements)
 
 
 @pytest.mark.parametrize("top_n,ok", [(3, True), (50, True), (2, False), (51, False)])
