@@ -59,7 +59,7 @@ from cross_market.modules.exchange_trends.infrastructure.bitget_public import (
 from cross_market.modules.exchange_trends.infrastructure.models import ExchangeTrendCandidate
 from cross_market.modules.exchange_trends.interfaces.router import router
 from cross_market.shared.config import Settings
-from cross_market.shared.database import Base
+from cross_market.shared.database import SCHEMA_REVISION, Base
 from cross_market.shared.exceptions import AppError, register_exception_handlers
 
 TOKEN = {"Authorization": "Bearer test-token"}
@@ -646,7 +646,8 @@ def test_candidate_migration_adds_venue_and_guards_downgrade(tmp_path):
         )
     command.upgrade(config, "head")
     with engine.begin() as connection:
-        assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) == "0022"
+        version = connection.scalar(sa.text("SELECT version_num FROM alembic_version"))
+        assert version == SCHEMA_REVISION
         columns = {
             row[1]
             for row in connection.execute(sa.text("PRAGMA table_info(t_exchange_trend_candidate)"))

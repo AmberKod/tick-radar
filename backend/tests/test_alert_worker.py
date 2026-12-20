@@ -205,7 +205,10 @@ def test_market_disabled_keeps_notification_task():
         quote_service=object(),
         settings=Settings(market_observation_enabled=False),
     )
-    assert [task.func.__name__ for task in tasks] == ["notification_dispatcher"]
+    assert [task.func.__name__ for task in tasks] == [
+        "notification_dispatcher",
+        "trend_digest_dispatcher",
+    ]
 
 
 async def test_collection_targets_keep_priority_and_cap(monkeypatch):

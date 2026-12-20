@@ -5,6 +5,7 @@ import { Plus, RefreshCw, Send, Trash2, X } from 'lucide-vue-next'
 import { errorMessage } from '../../../shared/api/client'
 import { beijingTime } from '../../portfolio/composables/format'
 import TrendDigestPanel from '../../settings/components/TrendDigestPanel.vue'
+import NotificationProgressPanel from '../components/NotificationProgressPanel.vue'
 import {
   channelTypeLabels,
   createNotificationChannel,
@@ -57,9 +58,11 @@ function emptyForm(type: ChannelInstanceType = 'FEISHU'): NotificationChannelInp
   }
 }
 
-const activeTab = ref<'channels' | 'digests'>(
-  typeof window !== 'undefined' && window.location.hash === '#trend-digests' ? 'digests' : 'channels',
+const initialHash = typeof window !== 'undefined' ? window.location.hash : ''
+const activeTab = ref<'channels' | 'digests' | 'progress'>(
+  initialHash === '#trend-digests' ? 'digests' : initialHash === '#progress' ? 'progress' : 'channels',
 )
+const lastTestOutboxId = ref('')
 const items = ref<NotificationChannelItem[]>([])
 const filterType = ref<'ALL' | ChannelInstanceType>('ALL')
 const searchQuery = ref('')
@@ -214,7 +217,8 @@ async function runTest(item: NotificationChannelItem) {
   notice.value = ''
   try {
     const res = await testNotificationChannel(item.id)
-    notice.value = `已向「${res.channel_name}」发送单渠道测试（队列 ID：${res.outbox_id.slice(0, 8)}），请前往目标端或「预警与通知」查看送达状态。`
+    lastTestOutboxId.value = res.outbox_id
+    notice.value = `已向「${res.channel_name}」发送单渠道测试（队列 ID：${res.outbox_id.slice(0, 8)}），请在「发送进度」页签查看实时送达状态。`
   } catch (cause) {
     error.value = errorMessage(cause)
   } finally {
@@ -272,6 +276,17 @@ onBeforeUnmount(() => {
             @click="activeTab = 'channels'"
           >
             渠道列表（{{ items.length }}）
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="nc-tab"
+            :class="{ active: activeTab === 'progress' }"
+            :aria-selected="activeTab === 'progress'"
+            data-testid="tab-send-progress"
+            @click="activeTab = 'progress'"
+          >
+            发送进度
           </button>
           <button
             type="button"
@@ -397,7 +412,10 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <!-- 页签 2：定时趋势播报 -->
+    <!-- 页签 2：消息发送进度列表 -->
+    <NotificationProgressPanel v-else-if="activeTab === 'progress'" :focus-id="lastTestOutboxId" />
+
+    <!-- 页签 3：定时趋势播报 -->
     <TrendDigestPanel v-else id="trend-digests" />
 
     <!-- 新增 / 编辑渠道弹窗 -->

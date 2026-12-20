@@ -51,7 +51,9 @@ class NotificationOutbox(Base):
     # 同一事件每个渠道一行；站内行由业务事务创建，外部渠道行在首次站内投递时派生。
     __table_args__ = (
         UniqueConstraint("event_id", "target_key", name="uq_alert_outbox_event_target"),
-        Index("ix_alert_outbox_due", "status", "next_attempt_at"),
+        # channel 必须作为前缀：FOR UPDATE SKIP LOCKED 按索引范围加锁，
+        # 缺少前缀会跨渠道锁住其它渠道待发行。
+        Index("ix_alert_outbox_channel_due", "channel", "status", "next_attempt_at"),
         Index("ix_alert_outbox_channel_id", "channel_id"),
     )
 

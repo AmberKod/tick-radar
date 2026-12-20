@@ -105,8 +105,11 @@ async def enqueue(
     session, event_id, title, body, payload, *, channel_ids: list[str] | None = None
 ) -> str:
     """写入站内行；若显式传入 channel_ids（非 None），同步写入对应渠道实例并禁止默认全广播。"""
-    raw_payload = dict(payload or {})
-    if channel_ids is not None:
+    # 仅 dict 可浅拷贝；保留空列表等非 dict 原值交给 _snapshot 校验拒绝，None 兼容为空对象。
+    raw_payload = (
+        dict(payload) if isinstance(payload, dict) else ({} if payload is None else payload)
+    )
+    if channel_ids is not None and isinstance(raw_payload, dict):
         raw_payload["explicit_channels"] = True
     event_id, title, body, checked_payload = _snapshot(event_id, title, body, raw_payload)
     await _write_lock(session)
@@ -384,6 +387,8 @@ async def dispatch_pending(
     supplied_now = now
     now = _time(now)
     await _write_lock(session)
+    # channel 相等条件必须保留：配合 ix_alert_outbox_channel_due，
+    # 让 FOR UPDATE SKIP LOCKED 只锁定本渠道行。
     rows = (
         await session.scalars(
             select(NotificationOutbox)
@@ -444,6 +449,8 @@ async def dispatch_channel_one(session, channel, send, now=None) -> str | None:
     supplied_now = now
     now = _time(now)
     await _write_lock(session)
+    # channel 相等条件必须保留：配合 ix_alert_outbox_channel_due，
+    # 让 FOR UPDATE SKIP LOCKED 只锁定本渠道行。
     row = await session.scalar(
         select(NotificationOutbox)
         .where(

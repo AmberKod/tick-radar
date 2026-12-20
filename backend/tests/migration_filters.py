@@ -47,6 +47,9 @@ def later_alert_object(obj, name, kind):
             "ix_t_alert_rule_account_id",
             "uq_alert_log_rule_bucket",
             "ix_alert_outbox_channel_id",
+            # 0024 将 ix_alert_outbox_due 替换为渠道前缀索引。
+            "ix_alert_outbox_due",
+            "ix_alert_outbox_channel_due",
         }
     if kind == "foreign_key_constraint":
         return table == "t_alert_rule" and [column.name for column in obj.columns] == ["account_id"]

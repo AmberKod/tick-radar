@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import NotificationChannelsPage from '../src/modules/notifications/views/NotificationChannelsPage.vue'
 import ChannelSelector from '../src/modules/notifications/components/ChannelSelector.vue'
 import * as channelsApi from '../src/modules/notifications/api/channels'
+import * as notificationsApi from '../src/modules/notifications/api'
 import * as settingsApi from '../src/modules/settings/api'
 
 vi.mock('../src/modules/notifications/api/channels', async importOriginal => {
@@ -16,6 +17,12 @@ vi.mock('../src/modules/notifications/api/channels', async importOriginal => {
     testNotificationChannel: vi.fn(),
   }
 })
+
+vi.mock('../src/modules/notifications/api', () => ({
+  getOutboxProgress: vi.fn(),
+  getDeliveries: vi.fn(),
+  retryOutbox: vi.fn(),
+}))
 
 vi.mock('../src/modules/settings/api', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/modules/settings/api')>()
@@ -101,6 +108,29 @@ describe('独立通知渠道管理页与渠道多选器', () => {
       outbox_id: 'outbox-12345678',
     })
     vi.mocked(settingsApi.getTrendDigests).mockResolvedValue({ items: [] })
+    vi.mocked(notificationsApi.getOutboxProgress).mockResolvedValue({
+      items: [
+        {
+          id: 'outbox-12345678',
+          event_id: 'evt-1',
+          channel: 'FEISHU_APP',
+          channel_id: 'ch-feishu-dm',
+          channel_name: '飞书私聊-本人',
+          title: '通知渠道测试',
+          body: '这是一条单渠道测试消息。',
+          status: 'PENDING',
+          attempts: 0,
+          max_attempts: 5,
+          next_attempt_at: '2026-12-19T00:00:00Z',
+          created_at: '2026-12-19T00:00:00Z',
+          sent_at: null,
+          last_error: null,
+        },
+      ],
+      total: 1,
+      page: 1,
+      page_size: 20,
+    })
   })
 
   it('展示多实例渠道列表并支持新建飞书应用机器人与单渠道测试', async () => {
@@ -135,6 +165,26 @@ describe('独立通知渠道管理页与渠道多选器', () => {
         receive_id: 'ou_me',
       }),
     )
+    wrapper.unmount()
+  })
+
+  it('测试发送后可在「发送进度」页签查看该消息的实时状态', async () => {
+    const wrapper = mount(NotificationChannelsPage, { global: { stubs: routerStub } })
+    await flushPromises()
+
+    const rows = wrapper.findAll('[data-testid="channel-instance-row"]')
+    await rows[0]!.find('[data-testid="channel-test-btn"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('请在「发送进度」页签查看实时送达状态')
+
+    await wrapper.find('[data-testid="tab-send-progress"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="notification-progress-panel"]').exists()).toBe(true)
+    expect(notificationsApi.getOutboxProgress).toHaveBeenCalledWith(1, 20, '', '', expect.anything())
+    const progressRow = wrapper.find('[data-testid="progress-row"]')
+    expect(progressRow.exists()).toBe(true)
+    expect(progressRow.classes()).toContain('nc-progress-focus')
+    expect(progressRow.text()).toContain('待投递')
     wrapper.unmount()
   })
 

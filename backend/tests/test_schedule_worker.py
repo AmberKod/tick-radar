@@ -192,15 +192,15 @@ async def test_schedule_status_is_readonly_independent_and_hides_counts():
         exchange_trends_enabled=False,
     )
     tasks = await task_statuses(redis, settings)
-    # 独立币股 REST/WS、合约持仓/趋势、日终快照等禁用时不读取 Redis，共 10 项诊断。
-    assert len(tasks) == 10
+    # 独立币股 REST/WS、合约持仓/趋势、日终快照等禁用时不读取 Redis，共 11 项诊断。
+    assert len(tasks) == 11
     assert "daily_snapshot" in [task.name for task in tasks]
     schedule = next(task for task in tasks if task.name == "schedule_reminder")
     assert schedule.status == "partial"
     assert "日历不可用" in schedule.detail
     assert schedule.symbol_count is None and "secret" not in schedule.model_dump_json()
-    # 常驻的站内通知、外部渠道投递与定时提醒共读取 Redis；其余任务关闭时不读取。
-    assert redis.get.await_count == 3
+    # 常驻的站内通知、外部渠道投递、定时提醒与定时趋势播报共读取 Redis；其余任务关闭时不读取。
+    assert redis.get.await_count == 4
     cx_task = next(task for task in tasks if task.name == "exchange_quote_collector")
     assert cx_task.status == "disabled"
     account_task = next(
@@ -226,6 +226,7 @@ def test_schedule_migration_roundtrip_and_metadata(tmp_path):
     from alembic.autogenerate import compare_metadata
     from alembic.config import Config
     from alembic.migration import MigrationContext
+    from migration_filters import later_alert_object
     from sqlalchemy import create_engine, inspect
 
     from cross_market.modules.alerts.infrastructure import schedule_models  # noqa: F401
@@ -237,17 +238,24 @@ def test_schedule_migration_roundtrip_and_metadata(tmp_path):
     config.set_main_option("script_location", str(backend / "migrations"))
     config.attributes["connection_url"] = f"sqlite+aiosqlite:///{database}"
     names = {"t_alert_schedule", "t_alert_schedule_run"}
+
+    def include_object(obj, name, kind, reflected, compare_to):
+        # 只比对 0007 的尾盘计划表，并忽略后续迁移才加入的列与其它表的索引。
+        if later_alert_object(obj, name, kind):
+            return False
+        if kind == "table":
+            return name in names
+        return getattr(getattr(obj, "table", None), "name", None) in names
+
     engine = create_engine(f"sqlite:///{database}")
     try:
         for _ in range(2):
             command.upgrade(config, "0007")
             with engine.connect() as connection:
                 assert names <= set(inspect(connection).get_table_names())
-                context = MigrationContext.configure(connection, opts={
-                    "include_object": lambda obj, name, kind, reflected, compare_to: (
-                        kind != "table" or name in names
-                    ),
-                })
+                context = MigrationContext.configure(
+                    connection, opts={"include_object": include_object}
+                )
                 assert compare_metadata(context, Base.metadata) == []
             command.downgrade(config, "0006")
             with engine.connect() as connection:
