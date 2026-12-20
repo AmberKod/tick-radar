@@ -192,15 +192,16 @@ async def test_schedule_status_is_readonly_independent_and_hides_counts():
         exchange_trends_enabled=False,
     )
     tasks = await task_statuses(redis, settings)
-    # 独立币股 REST/WS、合约持仓/趋势、日终快照等禁用时不读取 Redis，共 11 项诊断。
-    assert len(tasks) == 11
+    # 独立币股 REST/WS、合约持仓/趋势、日终快照等禁用时不读取 Redis，共 12 项诊断。
+    assert len(tasks) == 12
     assert "daily_snapshot" in [task.name for task in tasks]
     schedule = next(task for task in tasks if task.name == "schedule_reminder")
     assert schedule.status == "partial"
     assert "日历不可用" in schedule.detail
     assert schedule.symbol_count is None and "secret" not in schedule.model_dump_json()
-    # 常驻的站内通知、外部渠道投递、定时提醒与定时趋势播报共读取 Redis；其余任务关闭时不读取。
-    assert redis.get.await_count == 4
+    # 常驻的站内通知、外部渠道投递、定时提醒、定时趋势播报与标的池监控共读取 Redis；
+    # 其余任务关闭时不读取。
+    assert redis.get.await_count == 5
     cx_task = next(task for task in tasks if task.name == "exchange_quote_collector")
     assert cx_task.status == "disabled"
     account_task = next(

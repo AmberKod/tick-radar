@@ -36,6 +36,7 @@ from cross_market.modules.portfolio.interfaces.snapshots import router as snapsh
 from cross_market.modules.portfolio.interfaces.transfers import router as transfers_router
 from cross_market.modules.portfolio.interfaces.valuation import router as valuation_router
 from cross_market.modules.securities.interfaces.router import router as securities_router
+from cross_market.modules.symbol_pools.interfaces.router import router as symbol_pools_router
 from cross_market.modules.system.interfaces.router import router
 from cross_market.modules.system.interfaces.settings import router as system_settings_router
 from cross_market.modules.watchlist.interfaces.router import router as watchlist_router
@@ -169,5 +170,6 @@ def register_modules(app):
     app.include_router(alerts_router)
     app.include_router(schedules_router)
     app.include_router(notifications_router)
+    app.include_router(symbol_pools_router)
     app.include_router(notification_channels_router)
     app.include_router(analytics_router)

@@ -147,8 +147,12 @@ async def run() -> int:
         )
         minute_indicator_service = MinuteIndicatorService(minute_history_service)
         from cross_market.modules.notifications.infrastructure.channels import ChannelSender
+        from cross_market.modules.symbol_pools.infrastructure.spot_quotes import (
+            CryptoSpotService,
+        )
 
         channel_sender = await resources.enter_async_context(ChannelSender(settings))
+        symbol_pool_spot_service = CryptoSpotService(exchange_client, redis)
         session_factory = async_sessionmaker(engine, expire_on_commit=False)
         runtime.tasks = registered_tasks(
             session_factory=session_factory,
@@ -194,6 +198,7 @@ async def run() -> int:
             settings=settings,
             calendar=calendar,
             channel_sender=channel_sender,
+            symbol_pool_spot_service=symbol_pool_spot_service,
         )
         # signal.signal 同时兼容 Windows 和 Unix 主线程入口。
         for sig in (signal.SIGINT, signal.SIGTERM):

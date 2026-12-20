@@ -405,9 +405,9 @@ async def test_main_closes_all_resources_without_real_database(
     monkeypatch.setattr(main.signal, "signal", lambda *a: None)
 
     async def run(runtime):
-        # 邮件由系统设置页管理，渠道投递任务常驻；
+        # 邮件由系统设置页管理，渠道投递任务常驻；标的池监控随默认开关常驻。
         # 行情观察域关闭时 quote_collector 与 daily_snapshot 均不注册。
-        assert len(runtime.tasks) == (11 if market_enabled else 9)
+        assert len(runtime.tasks) == (12 if market_enabled else 10)
         assert runtime.tasks[-1].func.__name__ == "notification_channel_dispatcher"
         if failure:
             raise RuntimeError("password=secret-value")

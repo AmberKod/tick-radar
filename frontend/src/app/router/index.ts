@@ -10,6 +10,7 @@ export const router = createRouter({
     { path: '/exchange-quotes', component: () => import('../../modules/exchange_quotes').then(module => module.ExchangeQuotesPage), meta: { title: '币股观察' } },
     { path: '/exchange-positions', component: () => import('../../modules/exchange_account').then(module => module.ExchangePositionsPage), meta: { title: '合约持仓', private: true } },
     { path: '/exchange-trends', component: () => import('../../modules/exchange_trends').then(module => module.ExchangeTrendsPage), meta: { title: '合约趋势', private: true } },
+    { path: '/symbol-pools', component: () => import('../../modules/symbol_pools').then(module => module.SymbolPoolsPage), meta: { title: '标的池监控', private: true } },
     { path: '/securities', component: () => import('../../modules/securities').then(module => module.SecuritiesPage), meta: { title: '证券主数据', private: true } },
     { path: '/watchlist', component: () => import('../../modules/watchlist').then(module => module.WatchlistPage), meta: { title: '自选股', private: true } },
     { path: '/portfolio', component: () => import('../../modules/portfolio').then(module => module.PortfolioPage), meta: { title: '资产组合', private: true } },

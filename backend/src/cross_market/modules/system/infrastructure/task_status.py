@@ -80,6 +80,13 @@ TREND_DIGEST_DETAILS = {
     "idle": "暂无到期的定时趋势播报",
 }
 
+SYMBOL_POOL_DETAILS = {
+    "success": "本轮有标的池规则触发并已入队通知",
+    "idle": "暂无启用中的标的池规则或本轮无命中",
+    "partial": "部分标的池规则评估跳过",
+    "error": "标的池监控任务异常，等待下轮重试",
+}
+
 
 def _snapshot_detail(state: str, code: object) -> str:
     """把快照任务的稳定原因码翻译为用户可行动的状态，不透出异常内容。"""
@@ -224,6 +231,16 @@ async def task_statuses(redis, settings) -> list[TaskStatus]:
                 EXCHANGE_TRENDS_DETAILS,
             ),
         )
+    if hasattr(settings, "symbol_pool_enabled"):
+        specs.insert(
+            len(specs) - 1,
+            (
+                "symbol_pool_monitor",
+                bool(getattr(settings, "symbol_pool_enabled", False)),
+                getattr(settings, "symbol_pool_scan_interval_seconds", 15),
+                SYMBOL_POOL_DETAILS,
+            ),
+        )
     if hasattr(settings, "trend_digest_enabled"):
         specs.insert(
             len(specs) - 1,
@@ -254,6 +271,7 @@ async def task_statuses(redis, settings) -> list[TaskStatus]:
         "daily_snapshot": "日终自动快照已关闭",
         "schedule_reminder": "定时提醒任务已关闭",
         "notification_channel_dispatcher": "未配置外部通知渠道",
+        "symbol_pool_monitor": "标的池实时监控已关闭",
     }
     tasks = []
     for name, enabled, interval, details in specs:

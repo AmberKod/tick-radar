@@ -17,6 +17,7 @@ import {
   Server,
   Wallet,
   TrendingUp,
+  Radar,
 } from 'lucide-vue-next'
 
 export type NavGroupKey = 'workbench' | 'market' | 'asset' | 'system'
@@ -76,6 +77,12 @@ export const workspaceModules: WorkspaceModule[] = [
     group: 'market', enabled: true,
     description: 'Bitget 全量 USDT 永续合约趋势观察：我的持仓、我的候选、1h/24h/7d 涨跌趋势排行榜与热力图。',
     scope: ['我的持仓', '我的候选', '趋势排行榜', '涨跌热力图'],
+  },
+  {
+    key: 'symbol_pools', path: '/symbol-pools', label: '标的池监控', english: 'Symbol Pools', icon: Radar,
+    group: 'market', enabled: true,
+    description: '混合管理合约、加密现货与股票标的池，按价格/涨跌/资金费率阈值实时触发飞书卡片与 K 线图通知。',
+    scope: ['混合标的池', '阈值规则', '触发历史'],
   },
   {
     key: 'watchlist', path: '/watchlist', label: '自选股', english: 'Watchlist', icon: Star,

@@ -19,6 +19,7 @@ from cross_market.apps.worker.finnhub_ws_collector import finnhub_ws_collector
 from cross_market.apps.worker.quote_collector import quote_collector
 from cross_market.apps.worker.schedule_tasks import schedule_reminder
 from cross_market.apps.worker.snapshot_task import daily_snapshot
+from cross_market.apps.worker.symbol_pool_task import symbol_pool_monitor
 from cross_market.apps.worker.trend_digest_task import trend_digest_dispatcher
 
 
@@ -39,6 +40,7 @@ def registered_tasks(
     settings=None,
     calendar=None,
     channel_sender=None,
+    symbol_pool_spot_service=None,
 ) -> tuple:
     if session_factory is None:
         return ()
@@ -165,6 +167,23 @@ def registered_tasks(
                 exchange_trends_binance_service=exchange_trends_binance_service,
                 quote_service=quote_service,
                 exchange_candle_service=exchange_candle_service,
+            )
+        )
+    # 标的池实时阈值监控：混合标的池（合约/现货/股票）满足条件即写入选定渠道。
+    if getattr(settings, "symbol_pool_enabled", False) and (
+        exchange_trends_service is not None
+        or quote_service is not None
+        or symbol_pool_spot_service is not None
+    ):
+        tasks.append(
+            partial(
+                symbol_pool_monitor,
+                session_factory=session_factory,
+                exchange_trends_service=exchange_trends_service,
+                exchange_trends_binance_service=exchange_trends_binance_service,
+                quote_service=quote_service,
+                spot_service=symbol_pool_spot_service,
+                candle_service=exchange_candle_service,
             )
         )
     # Sender 常驻后轮询系统设置；所有外部渠道都可由管理页面随时启停。

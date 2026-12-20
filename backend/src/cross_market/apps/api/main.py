@@ -163,6 +163,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.exchange_trends_binance_service = ExchangeTrendsService(
                     exchange_client, redis, settings, venue="BINANCE"
                 )
+                from cross_market.modules.symbol_pools.infrastructure.spot_quotes import (
+                    CryptoSpotService,
+                )
+
+                app.state.crypto_spot_service = CryptoSpotService(exchange_client, redis)
                 try:
                     yield
                 finally:

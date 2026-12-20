@@ -208,6 +208,7 @@ def test_market_disabled_keeps_notification_task():
     assert [task.func.__name__ for task in tasks] == [
         "notification_dispatcher",
         "trend_digest_dispatcher",
+        "symbol_pool_monitor",
     ]
 
 

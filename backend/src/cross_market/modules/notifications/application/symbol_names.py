@@ -9,9 +9,11 @@ system_settings（key=notifications.symbol_names）追加或覆盖，无需改�
 from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import select
 
-from cross_market.modules.system.infrastructure.models import SystemSetting
+from cross_market.modules.system.application.settings_store import (
+    get_setting_value,
+    save_setting_value,
+)
 
 SYMBOL_NAMES_SETTING_KEY = "notifications.symbol_names"
 QUOTE_SUFFIXES = ("USDT", "USDC", "BUSD", "USD")
@@ -203,21 +205,15 @@ def _clean_overrides(raw: object) -> dict[str, str]:
     return cleaned
 
 
-async def _load_row(session) -> SystemSetting | None:
-    return await session.scalar(
-        select(SystemSetting).where(SystemSetting.key == SYMBOL_NAMES_SETTING_KEY)
-    )
-
-
 async def load_symbol_names(session) -> dict[str, str]:
     """返回内置默认 + 数据库覆盖后的映射；读取失败时回退到内置默认。"""
     names = dict(DEFAULT_SYMBOL_NAMES)
     try:
-        row = await _load_row(session)
+        value = await get_setting_value(session, SYMBOL_NAMES_SETTING_KEY)
     except Exception:  # noqa: BLE001 - 映射读取失败不应阻断播报
         return names
-    if row is not None:
-        names.update(_clean_overrides(row.value))
+    if value is not None:
+        names.update(_clean_overrides(value))
     return names
 
 
@@ -252,12 +248,7 @@ async def get_symbol_names(session) -> SymbolNamesResponse:
 async def update_symbol_names(session, items: dict[str, str]) -> SymbolNamesResponse:
     """用给定映射替换数据库中的覆盖项（内置默认仍然生效）。"""
     payload = {"items": dict(items)}
-    row = await _load_row(session)
-    if row is None:
-        session.add(SystemSetting(key=SYMBOL_NAMES_SETTING_KEY, value=payload))
-    else:
-        row.value = payload
-    await session.flush()
+    await save_setting_value(session, SYMBOL_NAMES_SETTING_KEY, payload)
     return await get_symbol_names(session)
 
 

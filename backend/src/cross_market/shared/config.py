@@ -174,6 +174,9 @@ class Settings(BaseSettings):
     exchange_trends_bootstrap_concurrency: int = Field(default=6, ge=1, le=16)
     # 持仓与候选定时趋势播报调度开关（具体规则在系统设置页维护，默认无启用规则时不发消息）。
     trend_digest_enabled: bool = True
+    # 标的池实时阈值监控（池与规则存数据库，默认无启用规则时不发消息）。
+    symbol_pool_enabled: bool = True
+    symbol_pool_scan_interval_seconds: int = Field(default=15, ge=5, le=300)
 
     # 按交易所本地日期配置临时全日闭市；不用于单证券停牌。
     calendar_closed_dates: dict[str, str] = Field(default_factory=dict, max_length=100)
