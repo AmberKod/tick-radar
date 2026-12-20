@@ -289,10 +289,13 @@ class ChannelSender:
                 continue
             spec = specs[marker]
             try:
+                raw_pct = spec.get("change_pct")
+                change_pct = float(raw_pct) if isinstance(raw_pct, (int, float)) else None
                 png = render_candlestick_png(
                     str(spec.get("symbol") or ""),
                     str(spec.get("interval") or ""),
                     list(spec.get("bars") or []),
+                    change_pct=change_pct,
                 )
                 elem["img_key"] = await self._upload_feishu_image(config, png)
             except Exception:  # noqa: BLE001 - 单张 K 线失败不影响整张卡片

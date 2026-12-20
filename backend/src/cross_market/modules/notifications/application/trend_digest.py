@@ -458,6 +458,9 @@ async def _load_kline_charts(
                 "key": key,
                 "symbol": entry["symbol"],
                 "interval": interval_label,
+                "change_pct": (
+                    float(entry["win_pct"]) if entry["win_pct"] is not None else None
+                ),
                 "bars": chart_bars,
             }
         )

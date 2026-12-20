@@ -25,6 +25,7 @@ UP_VOL = "#FFC9C9"
 DOWN_VOL = "#B7EBC6"
 MA5_COLOR = "#FF7D00"
 MA10_COLOR = "#722ED1"
+FLAT = "#86909C"
 
 
 @lru_cache(maxsize=16)
@@ -51,17 +52,29 @@ def _fmt_price(value: float) -> str:
     return f"{value:.4f}"
 
 
+def change_style(pct: float) -> tuple[str, str, int]:
+    """涨跌幅文案、颜色与方向（1 涨 / -1 跌 / 0 平），四舍五入到 0.01%。"""
+    value = round(float(pct), 2)
+    if value > 0:
+        return f"{value:+.2f}%", UP, 1
+    if value < 0:
+        return f"{value:+.2f}%", DOWN, -1
+    return "0.00%", FLAT, 0
+
+
 def render_candlestick_png(
     symbol: str,
     interval_label: str,
     bars: list[dict],
     *,
+    change_pct: float | None = None,
     width: int = DEFAULT_WIDTH,
     height: int = DEFAULT_HEIGHT,
 ) -> bytes:
     """把时间正序的 OHLCV bars 渲染成 PNG 字节。
 
     bars 每项: {"t": 时间标签, "o": 开, "h": 高, "l": 低, "c": 收, "v": 成交量}。
+    change_pct 为标题栏展示的涨跌幅（由调用方按表格同口径传入）；缺省时取最后两根收盘价差。
     """
     if not bars:
         raise ValueError("bars 不能为空")
@@ -102,10 +115,12 @@ def render_candlestick_png(
     # 标题：左侧 合约 + 周期，右侧 最新价 + 涨跌三角与百分比
     draw.text((left, 8 * SCALE), f"{symbol}  {interval_label}", fill=TEXT, font=f_title)
     last_close = closes[-1]
-    prev_close = closes[-2] if len(closes) > 1 else closes[0]
-    pct = (last_close - prev_close) / prev_close * 100 if prev_close else 0.0
-    color = UP if pct >= 0 else DOWN
-    pct_text = f"{pct:+.2f}%"
+    if change_pct is None:
+        prev_close = closes[-2] if len(closes) > 1 else closes[0]
+        pct = (last_close - prev_close) / prev_close * 100 if prev_close else 0.0
+    else:
+        pct = float(change_pct)
+    pct_text, color, direction = change_style(pct)
     price_text = _fmt_price(last_close)
     right_x = w - 12 * SCALE
     pct_w = draw.textlength(pct_text, font=f_title)
@@ -114,7 +129,7 @@ def render_candlestick_png(
     price_x = right_x - pct_w - 14 * SCALE - price_w
     draw.text((price_x, 8 * SCALE), price_text, fill=TEXT, font=f_title)
     tri_x = right_x - pct_w - 11 * SCALE
-    if pct >= 0:
+    if direction > 0:
         draw.polygon(
             [
                 (tri_x, 27 * SCALE),
@@ -123,7 +138,7 @@ def render_candlestick_png(
             ],
             fill=color,
         )
-    else:
+    elif direction < 0:
         draw.polygon(
             [
                 (tri_x, 17 * SCALE),

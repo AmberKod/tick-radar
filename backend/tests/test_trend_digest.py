@@ -36,6 +36,7 @@ from cross_market.modules.notifications.application.trend_digest import (
 )
 from cross_market.modules.notifications.infrastructure import channels
 from cross_market.modules.notifications.infrastructure.kline_image import (
+    change_style,
     render_candlestick_png,
 )
 from cross_market.modules.notifications.infrastructure.models import (
@@ -489,6 +490,15 @@ def test_render_candlestick_png_returns_valid_png():
     assert img.size == (600, 380)
     with pytest.raises(ValueError):
         render_candlestick_png("BTCUSDT", "1H", [])
+    # 显式传入涨跌幅时覆盖由 bars 推导的口径
+    override = render_candlestick_png("BTCUSDT", "1H", bars, change_pct=-3.5)
+    assert override[:8] == b"\x89PNG\r\n\x1a\n"
+    flat = render_candlestick_png("BTCUSDT", "1H", bars, change_pct=0.0)
+    assert flat[:8] == b"\x89PNG\r\n\x1a\n"
+    assert change_style(2.404) == ("+2.40%", "#F53F3F", 1)
+    assert change_style(-1.1) == ("-1.10%", "#00B42A", -1)
+    assert change_style(0.0) == ("0.00%", "#86909C", 0)
+    assert change_style(0.001) == ("0.00%", "#86909C", 0)
 
 
 async def test_trend_digest_attaches_kline_chart_payload(factory):
@@ -536,6 +546,9 @@ async def test_trend_digest_attaches_kline_chart_payload(factory):
     ]
     first = preview._kline_charts[0]
     assert first["interval"] == "1H"
+    # 图头涨跌幅与表格同口径（取持仓快照的 1 小时涨跌幅）
+    assert first["change_pct"] == 2.4
+    assert preview._kline_charts[1]["change_pct"] == -1.1
     assert first["bars"][0] == {
         "t": "12-19 08:00",
         "o": 100.0,
