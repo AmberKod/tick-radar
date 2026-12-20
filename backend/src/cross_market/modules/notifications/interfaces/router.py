@@ -20,6 +20,12 @@ from cross_market.modules.notifications.application.schemas import (
     NotificationTestRequest,
     OutboxStatus,
 )
+from cross_market.modules.notifications.application.symbol_names import (
+    SymbolNamesPayload,
+    SymbolNamesResponse,
+    get_symbol_names,
+    update_symbol_names,
+)
 from cross_market.modules.notifications.application.trend_digest import (
     DigestServices,
     TrendDigestPreviewResponse,
@@ -129,6 +135,16 @@ def _digest_services(request: Request) -> DigestServices:
         candle_service=getattr(state, "exchange_candle_service", None),
         redis=getattr(state, "redis", None),
     )
+
+
+@router.get("/symbol-names", response_model=SymbolNamesResponse)
+async def symbol_names(session: Session):
+    return await get_symbol_names(session)
+
+
+@router.put("/symbol-names", response_model=SymbolNamesResponse)
+async def save_symbol_names(body: SymbolNamesPayload, session: Session):
+    return await update_symbol_names(session, body.items)
 
 
 @router.get("/trend-digests", response_model=TrendDigestListResponse)

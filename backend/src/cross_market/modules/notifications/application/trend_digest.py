@@ -22,6 +22,11 @@ from cross_market.modules.notifications.application.service import (
     enqueue_for_channel_ids,
     enqueue_for_channels,
 )
+from cross_market.modules.notifications.application.symbol_names import (
+    display_symbol,
+    load_symbol_names,
+    short_symbol,
+)
 from cross_market.modules.portfolio.application.summary import list_all_positions
 from cross_market.modules.system.application.trend_digest_settings import (
     TrendDigestRule,
@@ -344,14 +349,16 @@ def _movers_md(rows: list[dict]) -> str | None:
     lines: list[str] = []
     if positive:
         tags = " ".join(
-            f"<text_tag color='red'>▲ {r['symbol']} {_fmt_pct(r['win_pct'])}</text_tag>"
+            f"<text_tag color='red'>▲ {r.get('name') or r['symbol']} "
+            f"{_fmt_pct(r['win_pct'])}</text_tag>"
             for r in positive[:3]
         )
         lines.append(f"**涨幅 TOP** {tags}")
     if negative:
         worst = sorted(negative, key=lambda r: r["win_pct"])[:3]
         tags = " ".join(
-            f"<text_tag color='green'>▼ {r['symbol']} {_fmt_pct(r['win_pct'])}</text_tag>"
+            f"<text_tag color='green'>▼ {r.get('name') or r['symbol']} "
+            f"{_fmt_pct(r['win_pct'])}</text_tag>"
             for r in worst
         )
         lines.append(f"**跌幅 TOP** {tags}")
@@ -453,10 +460,12 @@ async def _load_kline_charts(
             )
         budget[0] -= 1
         key = f"{venue}:{entry['symbol']}"
+        chart_title = entry.get("display") or entry["symbol"]
         specs.append(
             {
                 "key": key,
                 "symbol": entry["symbol"],
+                "title": chart_title,
                 "interval": interval_label,
                 "change_pct": (
                     float(entry["win_pct"]) if entry["win_pct"] is not None else None
@@ -470,7 +479,7 @@ async def _load_kline_charts(
                 "img_key": f"{KLINE_IMG_PREFIX}{key}",
                 "alt": {
                     "tag": "plain_text",
-                    "content": f"{entry['symbol']} {interval_label}",
+                    "content": f"{chart_title} {interval_label}",
                 },
                 "scale_type": "fit_horizontal",
                 "corner_radius": "6px",
@@ -503,6 +512,7 @@ async def build_trend_digest(
     next_equity: dict[str, str] = {}
 
     scopes = set(rule.scopes)
+    symbol_names = await load_symbol_names(session)
     text_sections: list[str] = []
     short_lines: list[str] = []
     card_elements: list[dict | list[dict]] = []
@@ -620,6 +630,8 @@ async def build_trend_digest(
                 if entry is None:
                     entry = {
                         "symbol": sym,
+                        "name": short_symbol(sym, symbol_names),
+                        "display": display_symbol(sym, symbol_names),
                         "price_str": price_str,
                         "win_pct": win_pct,
                         "c1h": c1h,
@@ -764,13 +776,14 @@ async def build_trend_digest(
                     change_md = _window_change_md(
                         win_pct, window_label, rule.interval_minutes, c1h
                     )
+                    display = entry["display"]
                     plain_lines.append(
-                        f"{rank}. {sym} [{side_desc}] 现价 {_fmt_price(price_str)} | "
+                        f"{rank}. {display} [{side_desc}] 现价 {_fmt_price(price_str)} | "
                         f"{change_plain} | "
                         f"24h {_fmt_pct(c24h)} | 盈亏 {_fmt_signed(upl_val, 'U')}{delta_str}"
                     )
                     md_lines.append(
-                        f"**{rank}. {sym}** `{side_desc}` · `{_fmt_price(price_str)}` · "
+                        f"**{rank}. {display}** `{side_desc}` · `{_fmt_price(price_str)}` · "
                         f"{change_md} · "
                         f"24h {_feishu_pct(c24h)} · 盈亏 {_feishu_signed(upl_val, 'U')}{delta_str}"
                     )
@@ -779,7 +792,7 @@ async def build_trend_digest(
                         for side, lev in sides
                     ]
                     table_row = {
-                        "symbol": f"**{sym}**",
+                        "symbol": f"**{display}**",
                         "side": side_tags,
                         "price": _fmt_price(price_str),
                         "window": _pct_option(win_pct),
@@ -797,7 +810,7 @@ async def build_trend_digest(
                     f"{label}持仓 {len(rows)}个合约/{position_total}笔 "
                     f"浮盈亏{_fmt_signed(upl_summary, 'U')}："
                     + "，".join(
-                        f"{entry['symbol']}({_fmt_pct(entry['win_pct'])})"
+                        f"{entry['name']}({_fmt_pct(entry['win_pct'])})"
                         for entry in shown[:3]
                     )
                 )
@@ -873,13 +886,24 @@ async def build_trend_digest(
                     c24h = _dec(getattr(contract, "change_24h_pct", None)) if contract else None
                     c7d = _dec(getattr(contract, "change_7d_pct", None)) if contract else None
                     track_change(win_pct)
-                    cand_rows.append((sym, price_str, win_pct, c1h, c24h, c7d))
+                    cand_rows.append(
+                        (
+                            sym,
+                            display_symbol(sym, symbol_names),
+                            short_symbol(sym, symbol_names),
+                            price_str,
+                            win_pct,
+                            c1h,
+                            c24h,
+                            c7d,
+                        )
+                    )
                 total_items += len(cand_rows)
                 total_candidates += len(cand_rows)
                 cand_rows.sort(
                     key=lambda item: (
-                        item[2] is not None,
-                        item[2] if item[2] is not None else Decimal(0),
+                        item[4] is not None,
+                        item[4] if item[4] is not None else Decimal(0),
                     ),
                     reverse=True,
                 )
@@ -912,7 +936,16 @@ async def build_trend_digest(
                 )
                 md_lines = []
                 table_rows = []
-                for rank, (sym, price_str, win_pct, c1h, c24h, c7d) in enumerate(shown, 1):
+                for rank, (
+                    _sym,
+                    display,
+                    _short,
+                    price_str,
+                    win_pct,
+                    c1h,
+                    c24h,
+                    c7d,
+                ) in enumerate(shown, 1):
                     change_plain = _window_change_plain(
                         win_pct, window_label, rule.interval_minutes, c1h
                     )
@@ -920,17 +953,17 @@ async def build_trend_digest(
                         win_pct, window_label, rule.interval_minutes, c1h
                     )
                     plain_lines.append(
-                        f"{rank}. {sym} 现价 {_fmt_price(price_str)} | "
+                        f"{rank}. {display} 现价 {_fmt_price(price_str)} | "
                         f"{change_plain} | "
                         f"24h {_fmt_pct(c24h)} | 7d {_fmt_pct(c7d)}"
                     )
                     md_lines.append(
-                        f"**{rank}. {sym}** · `{_fmt_price(price_str)}` · "
+                        f"**{rank}. {display}** · `{_fmt_price(price_str)}` · "
                         f"{change_md} · "
                         f"24h {_feishu_pct(c24h)} · 7d {_feishu_pct(c7d)}"
                     )
                     table_row = {
-                        "symbol": f"**{sym}**",
+                        "symbol": f"**{display}**",
                         "price": _fmt_price(price_str),
                         "window": _pct_option(win_pct),
                         "day24": _feishu_pct(c24h),
@@ -942,7 +975,9 @@ async def build_trend_digest(
                 text_sections.append("\n".join(plain_lines))
                 short_lines.append(
                     f"{label}候选 {len(cand_rows)}只："
-                    + "，".join(f"{sym}({_fmt_pct(win_pct)})" for sym, _, win_pct, *_ in shown[:3])
+                    + "，".join(
+                        f"{item[2]}({_fmt_pct(item[4])})" for item in shown[:3]
+                    )
                 )
                 card_elements.append({"tag": "markdown", "content": summary_md})
                 consumed = _append_tables(

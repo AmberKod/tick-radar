@@ -26,6 +26,14 @@ from cross_market.modules.exchange_trends.domain.trends import (
 )
 from cross_market.modules.exchange_trends.infrastructure.models import ExchangeTrendCandidate
 from cross_market.modules.notifications.application import service as notif_service
+from cross_market.modules.notifications.application.symbol_names import (
+    DEFAULT_SYMBOL_NAMES,
+    display_symbol,
+    load_symbol_names,
+    normalize_symbol_code,
+    short_symbol,
+    update_symbol_names,
+)
 from cross_market.modules.notifications.application.trend_digest import (
     DigestServices,
     _append_tables,
@@ -271,8 +279,11 @@ async def test_trend_digest_builds_contracts_candidates_stocks_and_dispatches_to
         tables = [elem for elem in card["body"]["elements"] if elem.get("tag") == "table"]
         # 合约持仓 + 合约候选 + 股票自选各一张原生表格
         assert len(tables) == 3
-        assert [row["symbol"] for row in tables[0]["rows"]] == ["**BTCUSDT**", "**ETHUSDT**"]
-        assert tables[1]["rows"][0]["symbol"] == "**SOLUSDT**"
+        assert [row["symbol"] for row in tables[0]["rows"]] == [
+            "**比特币 BTCUSDT**",
+            "**以太坊 ETHUSDT**",
+        ]
+        assert tables[1]["rows"][0]["symbol"] == "**Solana SOLUSDT**"
         assert tables[2]["rows"][0]["symbol"] == "**CN:600519**"
         saved = (await list_trend_digests(session)).items[0]
         assert saved.last_slot == current_slot(5, now)
@@ -321,8 +332,8 @@ async def test_trend_digest_positions_sorted_by_signed_change_and_card_fields(fa
     # 按 1 小时涨跌幅从高到低：BTC +2.40% 在 ETH -1.10% 之前，带序号且 1 小时周期不重复 1h 列。
     ranked = [line for line in preview.full_text.splitlines() if line[:1].isdigit()]
     assert [line.split(". ", 1)[1].split(" ", 1)[0] for line in ranked] == [
-        "BTCUSDT",
-        "ETHUSDT",
+        "比特币",
+        "以太坊",
     ]
     card = preview.feishu_card
     assert card["schema"] == "2.0"
@@ -342,7 +353,7 @@ async def test_trend_digest_positions_sorted_by_signed_change_and_card_fields(fa
         "pnl",
     ]
     rows = table["rows"]
-    assert [row["symbol"] for row in rows] == ["**BTCUSDT**", "**ETHUSDT**"]
+    assert [row["symbol"] for row in rows] == ["**比特币 BTCUSDT**", "**以太坊 ETHUSDT**"]
     assert rows[0]["side"] == [{"text": "多20x", "color": "blue"}]
     assert rows[1]["side"] == [{"text": "空10x", "color": "orange"}]
     assert rows[0]["window"] == [{"text": "▲ +2.40%", "color": "red"}]
@@ -358,8 +369,8 @@ async def test_trend_digest_positions_sorted_by_signed_change_and_card_fields(fa
     assert "多 1 · 空 1" in card_text
     assert "▲ 1 · ▼ 1" in card_text
     # 异动 TOP 彩色标签（带 ▲/▼）
-    assert "<text_tag color='red'>▲ BTCUSDT +2.40%</text_tag>" in card_text
-    assert "<text_tag color='green'>▼ ETHUSDT -1.10%</text_tag>" in card_text
+    assert "<text_tag color='red'>▲ 比特币 +2.40%</text_tag>" in card_text
+    assert "<text_tag color='green'>▼ 以太坊 -1.10%</text_tag>" in card_text
 
 
 def test_append_tables_respects_card_table_budget():
@@ -459,7 +470,7 @@ async def test_trend_digest_merges_hedge_positions_by_symbol(factory):
     # 3 笔持仓（2 个合约）只生成 1 张表，不再按 10 行拆分
     assert len(tables) == 1
     rows = tables[0]["rows"]
-    assert [row["symbol"] for row in rows] == ["**ANTUSDT**", "**BTCUSDT**"]
+    assert [row["symbol"] for row in rows] == ["**Anthropic ANTUSDT**", "**比特币 BTCUSDT**"]
     ant = rows[0]
     assert ant["side"] == [
         {"text": "多20x", "color": "blue"},
@@ -495,6 +506,11 @@ def test_render_candlestick_png_returns_valid_png():
     assert override[:8] == b"\x89PNG\r\n\x1a\n"
     flat = render_candlestick_png("BTCUSDT", "1H", bars, change_pct=0.0)
     assert flat[:8] == b"\x89PNG\r\n\x1a\n"
+    titled = render_candlestick_png(
+        "ZHIPUUSDT", "1H", bars, title="智谱 ZHIPUUSDT", change_pct=0.11
+    )
+    assert titled[:8] == b"\x89PNG\r\n\x1a\n"
+    assert Image.open(io.BytesIO(titled)).size == (600, 380)
     assert change_style(2.404) == ("+2.40%", "#F53F3F", 1)
     assert change_style(-1.1) == ("-1.10%", "#00B42A", -1)
     assert change_style(0.0) == ("0.00%", "#86909C", 0)
@@ -546,6 +562,8 @@ async def test_trend_digest_attaches_kline_chart_payload(factory):
     ]
     first = preview._kline_charts[0]
     assert first["interval"] == "1H"
+    assert first["title"] == "比特币 BTCUSDT"
+    assert preview._kline_charts[1]["title"] == "以太坊 ETHUSDT"
     # 图头涨跌幅与表格同口径（取持仓快照的 1 小时涨跌幅）
     assert first["change_pct"] == 2.4
     assert preview._kline_charts[1]["change_pct"] == -1.1
@@ -641,3 +659,94 @@ async def test_trend_digest_http_crud_and_preview(factory):
             f"/api/v1/notifications/trend-digests/{rule_id}", headers=TOKEN
         )
         assert deleted.status_code == 204
+
+
+def test_symbol_name_helpers_fall_back_to_code():
+    assert normalize_symbol_code("ZHIPUUSDT") == "ZHIPU"
+    assert normalize_symbol_code("TENCENTHKDUSDT") == "TENCENTHKD"
+    assert normalize_symbol_code("BTCUSDC") == "BTC"
+    assert display_symbol("ZHIPUUSDT", DEFAULT_SYMBOL_NAMES) == "智谱 ZHIPUUSDT"
+    assert display_symbol("UNKNOWNUSDT", DEFAULT_SYMBOL_NAMES) == "UNKNOWNUSDT"
+    assert short_symbol("NFLXUSDT", DEFAULT_SYMBOL_NAMES) == "奈飞"
+    assert short_symbol("UNKNOWNUSDT", DEFAULT_SYMBOL_NAMES) == "UNKNOWNUSDT"
+
+
+async def test_trend_digest_uses_symbol_name_overrides_and_falls_back(factory):
+    redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    positions = [
+        SimpleNamespace(
+            symbol="BTCUSDT",
+            hold_side="long",
+            leverage="10",
+            mark_price="46000",
+            unrealized_pl="2.00",
+        ),
+        SimpleNamespace(
+            symbol="ZZZZUSDT",
+            hold_side="short",
+            leverage="5",
+            mark_price="10",
+            unrealized_pl="-1.00",
+        ),
+    ]
+    contracts = [
+        SimpleNamespace(
+            symbol="BTCUSDT",
+            last_price="46502.6",
+            change_5m_pct="0.10",
+            change_1h_pct="2.40",
+            change_24h_pct="-1.55",
+            change_7d_pct="0.00",
+        ),
+        SimpleNamespace(
+            symbol="ZZZZUSDT",
+            last_price="9.9",
+            change_5m_pct="-0.10",
+            change_1h_pct="-1.10",
+            change_24h_pct="0.50",
+            change_7d_pct="0.00",
+        ),
+    ]
+    services = DigestServices(
+        exchange_account_bitget=SimpleNamespace(
+            get_positions=AsyncMock(
+                return_value=SimpleNamespace(
+                    account=SimpleNamespace(account_equity="583.26", unrealized_pl="1.00"),
+                    positions=positions,
+                )
+            )
+        ),
+        exchange_trends_bitget=SimpleNamespace(
+            get_trends=AsyncMock(return_value=SimpleNamespace(contracts=contracts))
+        ),
+        redis=redis,
+    )
+    now = datetime(2026, 12, 19, 4, 7, tzinfo=UTC)
+    async with factory() as session:
+        async with session.begin():
+            rule = await create_trend_digest(
+                session,
+                TrendDigestRuleInput(
+                    name="每小时持仓",
+                    enabled=True,
+                    interval_minutes=60,
+                    channels=["FEISHU"],
+                    scopes=["BITGET_POSITIONS"],
+                    top_n=10,
+                ),
+            )
+        async with session.begin():
+            await update_symbol_names(session, {"BTC": "大饼"})
+        async with factory() as session:
+            names = await load_symbol_names(session)
+        assert names["BTC"] == "大饼"
+        assert names["NFLX"] == "奈飞"
+        async with session.begin():
+            preview = await build_trend_digest(session, rule, services, now=now)
+
+    card_text = json.dumps(preview.feishu_card, ensure_ascii=False)
+    assert "**大饼 BTCUSDT**" in card_text
+    # 未命中映射的合约只显示代码，不报错
+    assert "**ZZZZUSDT**" in card_text
+    assert "▲ 大饼 +2.40%" in card_text
+    assert "▼ ZZZZUSDT -1.10%" in card_text

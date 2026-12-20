@@ -8,8 +8,12 @@ from __future__ import annotations
 
 import io
 from functools import lru_cache
+from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
+
+# 内置中文字体（Noto Sans SC 子集），用于在标题栏渲染中文标的名称。
+FONT_PATH = Path(__file__).resolve().parent / "fonts" / "NotoSansSC-Regular.otf"
 
 SCALE = 2
 DEFAULT_WIDTH = 600
@@ -30,7 +34,13 @@ FLAT = "#86909C"
 
 @lru_cache(maxsize=16)
 def _font(size: int) -> ImageFont.FreeTypeFont:
-    return ImageFont.load_default(size=size * SCALE)
+    pixel_size = size * SCALE
+    if FONT_PATH.exists():
+        try:
+            return ImageFont.truetype(str(FONT_PATH), pixel_size)
+        except OSError:
+            pass
+    return ImageFont.load_default(size=pixel_size)
 
 
 def _moving_average(values: list[float], period: int) -> list[float | None]:
@@ -67,6 +77,7 @@ def render_candlestick_png(
     interval_label: str,
     bars: list[dict],
     *,
+    title: str | None = None,
     change_pct: float | None = None,
     width: int = DEFAULT_WIDTH,
     height: int = DEFAULT_HEIGHT,
@@ -74,6 +85,7 @@ def render_candlestick_png(
     """把时间正序的 OHLCV bars 渲染成 PNG 字节。
 
     bars 每项: {"t": 时间标签, "o": 开, "h": 高, "l": 低, "c": 收, "v": 成交量}。
+    title 为标题栏左侧展示的标的名称（如「智谱 ZHIPUUSDT」），缺省用 symbol。
     change_pct 为标题栏展示的涨跌幅（由调用方按表格同口径传入）；缺省时取最后两根收盘价差。
     """
     if not bars:
@@ -112,8 +124,7 @@ def render_candlestick_png(
     def py(price: float) -> float:
         return top + (p_max - price) / p_range * plot_h
 
-    # 标题：左侧 合约 + 周期，右侧 最新价 + 涨跌三角与百分比
-    draw.text((left, 8 * SCALE), f"{symbol}  {interval_label}", fill=TEXT, font=f_title)
+    # 标题：左侧 标的名称 + 周期，右侧 最新价 + 涨跌三角与百分比
     last_close = closes[-1]
     if change_pct is None:
         prev_close = closes[-2] if len(closes) > 1 else closes[0]
@@ -128,6 +139,18 @@ def render_candlestick_png(
     draw.text((right_x - pct_w, 8 * SCALE), pct_text, fill=color, font=f_title)
     price_x = right_x - pct_w - 14 * SCALE - price_w
     draw.text((price_x, 8 * SCALE), price_text, fill=TEXT, font=f_title)
+    title_text = f"{title or symbol}  {interval_label}"
+    title_font = f_title
+    title_max_w = max(60 * SCALE, price_x - left - 12 * SCALE)
+    for size in (17, 16, 15, 14, 13, 12, 11):
+        candidate = _font(size)
+        if draw.textlength(title_text, font=candidate) <= title_max_w:
+            title_font = candidate
+            break
+        title_font = candidate
+    while len(title_text) > 4 and draw.textlength(title_text, font=title_font) > title_max_w:
+        title_text = title_text[:-2].rstrip() + ".."
+    draw.text((left, 8 * SCALE), title_text, fill=TEXT, font=title_font)
     tri_x = right_x - pct_w - 11 * SCALE
     if direction > 0:
         draw.polygon(

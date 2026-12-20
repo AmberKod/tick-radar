@@ -295,6 +295,7 @@ class ChannelSender:
                     str(spec.get("symbol") or ""),
                     str(spec.get("interval") or ""),
                     list(spec.get("bars") or []),
+                    title=str(spec.get("title") or "") or None,
                     change_pct=change_pct,
                 )
                 elem["img_key"] = await self._upload_feishu_image(config, png)
