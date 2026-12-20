@@ -286,10 +286,13 @@ async def build_pool_event_notification(
     digest._append_tables(card_elements, table_columns, table_rows, [1])
 
     kline_charts: list[dict] = []
-    spec, element = await _kline_spec(event_id, first_quote, rule, candle_service)
-    if spec is not None and element is not None:
-        kline_charts.append(spec)
-        card_elements.append(element)
+    # 同一条通知里可能同时命中股票与合约：优先为命中的交易所合约出 K 线图（最多 2 张）。
+    chart_quotes = [q for q, _ in triggered if q.kind == "EXCHANGE_CONTRACT"][:2]
+    for chart_quote in chart_quotes:
+        spec, element = await _kline_spec(event_id, chart_quote, rule, candle_service)
+        if spec is not None and element is not None:
+            kline_charts.append(spec)
+            card_elements.append(element)
 
     card_elements.append(
         {

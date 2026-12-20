@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import SymbolPoolsPage from '../src/modules/symbol_pools/views/SymbolPoolsPage.vue'
 import * as poolApi from '../src/modules/symbol_pools/api'
 import * as channelApi from '../src/modules/notifications/api/channels'
+import * as trendsApi from '../src/modules/exchange_trends/api'
 import type {
   PoolDTO,
   PoolEventDTO,
@@ -20,6 +21,10 @@ vi.mock('../src/modules/notifications/api/channels', () => ({
     BARK: 'Bark 推送',
   },
   listNotificationChannels: vi.fn(),
+}))
+
+vi.mock('../src/modules/exchange_trends/api', () => ({
+  getExchangeTrends: vi.fn(),
 }))
 
 vi.mock('../src/modules/symbol_pools/api', () => ({
@@ -149,6 +154,14 @@ describe('标的池监控页面', () => {
         } as never,
       ],
     })
+    vi.mocked(trendsApi.getExchangeTrends).mockResolvedValue({
+      venue: 'BITGET',
+      contracts: [
+        { symbol: 'BTCUSDT' },
+        { symbol: 'AAPLUSDT' },
+        { symbol: 'MUUSDT' },
+      ],
+    } as never)
     vi.mocked(poolApi.listPools).mockResolvedValue({ items: [poolFixture] })
     vi.mocked(poolApi.listPoolMembers).mockResolvedValue({
       pool_id: 'pool-1',
@@ -206,6 +219,9 @@ describe('标的池监控页面', () => {
     await flushPromises()
     expect(poolApi.createPool).toHaveBeenCalledWith({ name: '新池', description: '美股 RWA' })
 
+    expect(wrapper.find('[data-testid="member-contract-hint"]').text()).toContain(
+      '已加载 3 个 Bitget 合约',
+    )
     await wrapper.find('[data-testid="member-symbol-input"]').setValue('ethusdt')
     await wrapper.find('.pools-member-form').trigger('submit')
     await flushPromises()

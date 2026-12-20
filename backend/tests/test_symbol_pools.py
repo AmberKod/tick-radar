@@ -579,6 +579,66 @@ async def test_build_pool_event_notification_card_and_kline():
     )
     assert spot["kline_charts"] == []
 
+    # 股票与合约同时命中：同一张卡片既列出股票也列出合约，并为合约生成 K 线
+    stock_quote = _quote(
+        item_key="SECURITY:US:MU",
+        kind="SECURITY",
+        venue=None,
+        symbol="US:MU",
+        display_name="美光科技 US:MU",
+        change_5m=None,
+        change_1h=None,
+        change_24h=Decimal("-6.22"),
+    )
+    contract_quote = _quote(
+        item_key="EXCHANGE_CONTRACT:BITGET:MUUSDT",
+        kind="EXCHANGE_CONTRACT",
+        venue="BITGET",
+        symbol="MUUSDT",
+        display_name="美光科技 MUUSDT",
+        change_24h=Decimal("-2.10"),
+    )
+    mixed_candles = _FakeCandleService()
+    mixed = await build_pool_event_notification(
+        event_id="evt-5",
+        rule=rule,
+        pool=_pool(),
+        triggered=[(stock_quote, matched), (contract_quote, matched)],
+        now=now,
+        candle_service=mixed_candles,
+    )
+    assert mixed["title"].startswith("【TickRadar 标的池触发】1小时异动（美光科技 US:MU 等 2 个）")
+    mixed_text = json.dumps(mixed["card"], ensure_ascii=False)
+    assert "美光科技 US:MU" in mixed_text and "美光科技 MUUSDT" in mixed_text
+    assert [c["key"] for c in mixed["kline_charts"]] == [
+        "POOL:evt-5:BITGET:MUUSDT"
+    ]
+    assert mixed["kline_charts"][0]["title"] == "美光科技 MUUSDT"
+    assert mixed_candles.calls == [("CX:BITGET:PERP:MUUSDT", "1h", 48, False)]
+
+    # 两个合约同时命中：最多生成 2 张 K 线
+    second_contract = _quote(
+        item_key="EXCHANGE_CONTRACT:BITGET:AAPLUSDT",
+        kind="EXCHANGE_CONTRACT",
+        venue="BITGET",
+        symbol="AAPLUSDT",
+        display_name="苹果 AAPLUSDT",
+        change_24h=Decimal("-3.50"),
+    )
+    both_candles = _FakeCandleService()
+    both = await build_pool_event_notification(
+        event_id="evt-6",
+        rule=rule,
+        pool=_pool(),
+        triggered=[(contract_quote, matched), (second_contract, matched)],
+        now=now,
+        candle_service=both_candles,
+    )
+    assert [c["key"] for c in both["kline_charts"]] == [
+        "POOL:evt-6:BITGET:MUUSDT",
+        "POOL:evt-6:BITGET:AAPLUSDT",
+    ]
+
 
 # ---------- 触发、冷却、静默与渠道 ----------
 

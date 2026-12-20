@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 标的池实时监控页：混合标的池（合约/现货/股票）、实时阈值规则、即时检查与触发历史。 */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NAlert, NButton, NIcon } from 'naive-ui'
 import { BellRing, Eye, Plus, Radar, RefreshCw, Trash2, X } from 'lucide-vue-next'
 import { errorMessage } from '../../../shared/api/client'
@@ -10,6 +10,7 @@ import {
   listNotificationChannels,
   type NotificationChannelItem,
 } from '../../notifications/api/channels'
+import { getExchangeTrends } from '../../exchange_trends/api'
 import * as api from '../api'
 import {
   CONDITION_LABELS,
@@ -97,14 +98,41 @@ const quietEndInput = ref('')
 
 const preview = ref<PoolPreviewResponse | null>(null)
 const expandedEventId = ref('')
+const contractSymbols = ref<Record<PoolVenue, string[]>>({ BITGET: [], BINANCE: [] })
+const contractLoading = ref(false)
 
 let revision = 0
 let controller: AbortController | undefined
+const contractLoaded: Partial<Record<PoolVenue, boolean>> = {}
 
 const selectedPool = computed(
   () => pools.value.find(item => item.id === selectedPoolId.value) ?? null,
 )
 const memberKindIsSecurity = computed(() => memberForm.value.kind === 'SECURITY')
+const memberKindIsContract = computed(() => memberForm.value.kind === 'EXCHANGE_CONTRACT')
+const memberContractOptions = computed(() => contractSymbols.value[memberForm.value.venue] ?? [])
+
+async function ensureContractOptions(venue: PoolVenue) {
+  if (contractLoaded[venue] || contractLoading.value) return
+  contractLoading.value = true
+  try {
+    const res = await getExchangeTrends(venue)
+    contractSymbols.value[venue] = res.contracts.map(item => item.symbol)
+    contractLoaded[venue] = true
+  } catch {
+    // 合约列表加载失败只影响输入联想，不阻断手工输入代码
+  } finally {
+    contractLoading.value = false
+  }
+}
+
+watch(
+  () => [memberForm.value.kind, memberForm.value.venue] as const,
+  ([kind, venue]) => {
+    if (kind === 'EXCHANGE_CONTRACT') void ensureContractOptions(venue)
+  },
+  { immediate: true },
+)
 
 function clearMessages() {
   error.value = ''
@@ -671,9 +699,18 @@ onBeforeUnmount(() => {
               <input
                 v-model.trim="memberForm.symbol"
                 maxlength="40"
-                :placeholder="memberKindIsSecurity ? '如 CN:600519 / HK:00700 / US:AAPL' : '如 BTCUSDT / ETHUSDT'"
+                :list="memberKindIsContract ? 'pool-contract-options' : undefined"
+                :placeholder="memberKindIsSecurity ? '如 CN:600519 / HK:00700 / US:AAPL' : memberKindIsContract ? '输入代码筛选，如 AAPLUSDT / MUUSDT' : '如 BTCUSDT / ETHUSDT'"
                 data-testid="member-symbol-input"
               >
+              <small v-if="memberKindIsContract" class="pools-sub" data-testid="member-contract-hint">
+                <template v-if="memberContractOptions.length">已加载 {{ memberContractOptions.length }} 个 {{ VENUE_LABELS[memberForm.venue] }} 合约，可直接输入代码筛选</template>
+                <template v-else-if="contractLoading">正在加载 {{ VENUE_LABELS[memberForm.venue] }} 合约列表…</template>
+                <template v-else>可直接输入合约代码，或切换到「交易所合约」后从列表筛选</template>
+              </small>
+              <datalist v-if="memberKindIsContract" id="pool-contract-options">
+                <option v-for="symbol in memberContractOptions" :key="symbol" :value="symbol" />
+              </datalist>
             </label>
             <NButton type="primary" size="small" :loading="addingMember" attr-type="submit" data-testid="member-add-btn">
               <template #icon><NIcon :component="Plus" /></template>
