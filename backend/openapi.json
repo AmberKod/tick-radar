@@ -12403,6 +12403,431 @@
         }
       }
     },
+    "/api/v1/notification-channels": {
+      "get": {
+        "tags": [
+          "notification-channels"
+        ],
+        "summary": "Get Channels List",
+        "operationId": "get_channels_list_api_v1_notification_channels_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationChannelListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "notification-channels"
+        ],
+        "summary": "Post Channel",
+        "operationId": "post_channel_api_v1_notification_channels_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationChannelInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationChannelItem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/notification-channels/{channel_id}": {
+      "put": {
+        "tags": [
+          "notification-channels"
+        ],
+        "summary": "Put Channel",
+        "operationId": "put_channel_api_v1_notification_channels__channel_id__put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "channel_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Channel Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationChannelInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationChannelItem"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "notification-channels"
+        ],
+        "summary": "Remove Channel",
+        "operationId": "remove_channel_api_v1_notification_channels__channel_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "channel_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Channel Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/notification-channels/{channel_id}/test": {
+      "post": {
+        "tags": [
+          "notification-channels"
+        ],
+        "summary": "Post Test Channel",
+        "operationId": "post_test_channel_api_v1_notification_channels__channel_id__test_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "channel_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Channel Id"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationChannelTestResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/analytics/overview": {
       "get": {
         "tags": [
@@ -14674,6 +15099,22 @@
             ],
             "title": "Rule Config"
           },
+          "channel_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array",
+                "maxItems": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Ids"
+          },
           "enabled": {
             "type": "boolean",
             "title": "Enabled",
@@ -14799,6 +15240,20 @@
               }
             ],
             "title": "Rule Config"
+          },
+          "channel_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Ids"
           },
           "enabled": {
             "type": "boolean",
@@ -14953,6 +15408,22 @@
               }
             ],
             "title": "Rule Config"
+          },
+          "channel_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array",
+                "maxItems": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Ids"
           },
           "enabled": {
             "type": "boolean",
@@ -22186,6 +22657,400 @@
         ],
         "title": "NotificationChannel"
       },
+      "NotificationChannelInput": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "channel_type": {
+            "type": "string",
+            "enum": [
+              "FEISHU",
+              "FEISHU_APP",
+              "EMAIL",
+              "TELEGRAM",
+              "BARK"
+            ],
+            "title": "Channel Type"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "is_default": {
+            "type": "boolean",
+            "title": "Is Default",
+            "default": true
+          },
+          "webhook_url": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Webhook Url",
+            "default": ""
+          },
+          "secret": {
+            "type": "string",
+            "format": "password",
+            "title": "Secret",
+            "default": "",
+            "writeOnly": true
+          },
+          "clear_secret": {
+            "type": "boolean",
+            "title": "Clear Secret",
+            "default": false
+          },
+          "feishu_domain": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Feishu Domain",
+            "default": "https://open.feishu.cn"
+          },
+          "app_id": {
+            "type": "string",
+            "maxLength": 128,
+            "title": "App Id",
+            "default": ""
+          },
+          "app_secret": {
+            "type": "string",
+            "format": "password",
+            "title": "App Secret",
+            "default": "",
+            "writeOnly": true
+          },
+          "receive_id_type": {
+            "type": "string",
+            "maxLength": 16,
+            "title": "Receive Id Type",
+            "default": "open_id"
+          },
+          "receive_id": {
+            "type": "string",
+            "maxLength": 128,
+            "title": "Receive Id",
+            "default": ""
+          },
+          "host": {
+            "type": "string",
+            "maxLength": 255,
+            "title": "Host",
+            "default": ""
+          },
+          "port": {
+            "type": "integer",
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "default": 587
+          },
+          "security": {
+            "type": "string",
+            "enum": [
+              "starttls",
+              "ssl"
+            ],
+            "title": "Security",
+            "default": "starttls"
+          },
+          "username": {
+            "type": "string",
+            "maxLength": 255,
+            "title": "Username",
+            "default": ""
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "title": "Password",
+            "default": "",
+            "writeOnly": true
+          },
+          "clear_password": {
+            "type": "boolean",
+            "title": "Clear Password",
+            "default": false
+          },
+          "from_address": {
+            "type": "string",
+            "maxLength": 255,
+            "title": "From Address",
+            "default": ""
+          },
+          "to_addresses": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "To Addresses",
+            "default": ""
+          },
+          "server_url": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Server Url",
+            "default": "https://api.day.app"
+          },
+          "device_key": {
+            "type": "string",
+            "format": "password",
+            "title": "Device Key",
+            "default": "",
+            "writeOnly": true
+          },
+          "clear_device_key": {
+            "type": "boolean",
+            "title": "Clear Device Key",
+            "default": false
+          },
+          "bot_token": {
+            "type": "string",
+            "format": "password",
+            "title": "Bot Token",
+            "default": "",
+            "writeOnly": true
+          },
+          "chat_id": {
+            "type": "string",
+            "maxLength": 128,
+            "title": "Chat Id",
+            "default": ""
+          },
+          "proxy_url": {
+            "type": "string",
+            "format": "password",
+            "title": "Proxy Url",
+            "default": "",
+            "writeOnly": true
+          },
+          "clear_proxy": {
+            "type": "boolean",
+            "title": "Clear Proxy",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "channel_type"
+        ],
+        "title": "NotificationChannelInput"
+      },
+      "NotificationChannelItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "channel_type": {
+            "type": "string",
+            "enum": [
+              "FEISHU",
+              "FEISHU_APP",
+              "EMAIL",
+              "TELEGRAM",
+              "BARK"
+            ],
+            "title": "Channel Type"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "is_default": {
+            "type": "boolean",
+            "title": "Is Default"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary",
+            "default": ""
+          },
+          "webhook_url_configured": {
+            "type": "boolean",
+            "title": "Webhook Url Configured",
+            "default": false
+          },
+          "secret_configured": {
+            "type": "boolean",
+            "title": "Secret Configured",
+            "default": false
+          },
+          "feishu_domain": {
+            "type": "string",
+            "title": "Feishu Domain",
+            "default": "https://open.feishu.cn"
+          },
+          "app_id": {
+            "type": "string",
+            "title": "App Id",
+            "default": ""
+          },
+          "app_secret_configured": {
+            "type": "boolean",
+            "title": "App Secret Configured",
+            "default": false
+          },
+          "receive_id_type": {
+            "type": "string",
+            "title": "Receive Id Type",
+            "default": "open_id"
+          },
+          "receive_id": {
+            "type": "string",
+            "title": "Receive Id",
+            "default": ""
+          },
+          "host": {
+            "type": "string",
+            "title": "Host",
+            "default": ""
+          },
+          "port": {
+            "type": "integer",
+            "title": "Port",
+            "default": 587
+          },
+          "security": {
+            "type": "string",
+            "enum": [
+              "starttls",
+              "ssl"
+            ],
+            "title": "Security",
+            "default": "starttls"
+          },
+          "username": {
+            "type": "string",
+            "title": "Username",
+            "default": ""
+          },
+          "password_configured": {
+            "type": "boolean",
+            "title": "Password Configured",
+            "default": false
+          },
+          "from_address": {
+            "type": "string",
+            "title": "From Address",
+            "default": ""
+          },
+          "to_addresses": {
+            "type": "string",
+            "title": "To Addresses",
+            "default": ""
+          },
+          "server_url": {
+            "type": "string",
+            "title": "Server Url",
+            "default": "https://api.day.app"
+          },
+          "device_key_configured": {
+            "type": "boolean",
+            "title": "Device Key Configured",
+            "default": false
+          },
+          "chat_id": {
+            "type": "string",
+            "title": "Chat Id",
+            "default": ""
+          },
+          "bot_token_configured": {
+            "type": "boolean",
+            "title": "Bot Token Configured",
+            "default": false
+          },
+          "proxy_configured": {
+            "type": "boolean",
+            "title": "Proxy Configured",
+            "default": false
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "channel_type",
+          "enabled",
+          "is_default",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "NotificationChannelItem"
+      },
+      "NotificationChannelListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotificationChannelItem"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "NotificationChannelListResponse"
+      },
+      "NotificationChannelTestResponse": {
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "title": "Channel Id"
+          },
+          "channel_name": {
+            "type": "string",
+            "title": "Channel Name"
+          },
+          "channel_type": {
+            "type": "string",
+            "enum": [
+              "FEISHU",
+              "FEISHU_APP",
+              "EMAIL",
+              "TELEGRAM",
+              "BARK"
+            ],
+            "title": "Channel Type"
+          },
+          "event_id": {
+            "type": "string",
+            "title": "Event Id"
+          },
+          "outbox_id": {
+            "type": "string",
+            "title": "Outbox Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "channel_id",
+          "channel_name",
+          "channel_type",
+          "event_id",
+          "outbox_id"
+        ],
+        "title": "NotificationChannelTestResponse"
+      },
       "NotificationChannels": {
         "properties": {
           "items": {
@@ -22385,6 +23250,28 @@
               "EMAIL"
             ],
             "title": "Channel"
+          },
+          "channel_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Id"
+          },
+          "channel_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Name"
           },
           "title": {
             "type": "string",
@@ -28060,6 +28947,22 @@
             "title": "Grace Seconds",
             "default": 120
           },
+          "channel_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array",
+                "maxItems": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Ids"
+          },
           "enabled": {
             "type": "boolean",
             "title": "Enabled",
@@ -28167,6 +29070,22 @@
             "minimum": 30.0,
             "title": "Grace Seconds",
             "default": 120
+          },
+          "channel_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array",
+                "maxItems": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Ids"
           },
           "enabled": {
             "type": "boolean",
@@ -28435,6 +29354,22 @@
             "minimum": 30.0,
             "title": "Grace Seconds",
             "default": 120
+          },
+          "channel_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array",
+                "maxItems": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Ids"
           },
           "enabled": {
             "type": "boolean",
@@ -30463,8 +31398,20 @@
             },
             "type": "array",
             "maxItems": 6,
-            "minItems": 1,
             "title": "Channels"
+          },
+          "channel_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Channel Ids"
+          },
+          "include_in_app": {
+            "type": "boolean",
+            "title": "Include In App",
+            "default": false
           },
           "scopes": {
             "items": {
@@ -30559,7 +31506,6 @@
         "type": "object",
         "required": [
           "name",
-          "channels",
           "scopes",
           "id"
         ],
@@ -30603,8 +31549,20 @@
             },
             "type": "array",
             "maxItems": 6,
-            "minItems": 1,
             "title": "Channels"
+          },
+          "channel_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Channel Ids"
+          },
+          "include_in_app": {
+            "type": "boolean",
+            "title": "Include In App",
+            "default": false
           },
           "scopes": {
             "items": {
@@ -30662,7 +31620,6 @@
         "type": "object",
         "required": [
           "name",
-          "channels",
           "scopes"
         ],
         "title": "TrendDigestRuleInput"
@@ -30683,6 +31640,14 @@
             },
             "type": "array",
             "title": "Channels"
+          },
+          "channel_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Channel Ids",
+            "default": []
           },
           "outbox_ids": {
             "items": {

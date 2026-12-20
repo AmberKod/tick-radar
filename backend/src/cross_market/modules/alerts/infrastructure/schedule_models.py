@@ -18,6 +18,8 @@ class AlertSchedule(Base):
     times: Mapped[list] = mapped_column(JSON)
     message: Mapped[str] = mapped_column(String(1000))
     grace_seconds: Mapped[int] = mapped_column(Integer)
+    # 绑定的通知渠道实例 ID 列表；NULL 沿用默认渠道，空列表表示仅站内通知。
+    channel_ids: Mapped[list | None] = mapped_column(JSON(none_as_null=True), default=None)
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
     version: Mapped[int] = mapped_column(Integer, default=1)

@@ -118,6 +118,7 @@ async def dispatch_once(runtime, *, session_factory):
                 session,
                 limit=50,
                 channels=getattr(runtime, "notification_channels", ()),
+                channel_targets=getattr(runtime, "notification_default_targets", ()),
             )
             await require_owner(runtime)
     sent, failed, pending = result["sent"], result["failed"], result["pending"]
@@ -218,19 +219,24 @@ async def alert_engine(
 
 
 async def refresh_channel_configs(runtime, *, session_factory, sender):
-    from cross_market.modules.system.application.channel_settings import load_runtime_configs
+    from cross_market.modules.notifications.application.channels_registry import (
+        load_runtime_channel_registry,
+    )
 
     async with session_factory() as session:
-        configs = await load_runtime_configs(
-            session,
-            getattr(
-                runtime.settings,
-                "system_settings_key_file",
-                "/var/lib/tick-radar-keys/system-settings.key",
-            ),
-        )
-    sender.configs = configs
-    runtime.notification_channels = tuple(configs)
+        async with session.begin():
+            by_type, by_id, default_targets = await load_runtime_channel_registry(
+                session,
+                getattr(
+                    runtime.settings,
+                    "system_settings_key_file",
+                    "/var/lib/tick-radar-keys/system-settings.key",
+                ),
+            )
+    sender.configs = by_type
+    sender.channel_configs = by_id
+    runtime.notification_channels = tuple(by_type)
+    runtime.notification_default_targets = tuple(default_targets)
 
 
 async def notification_dispatcher(runtime, *, session_factory, sender=None):

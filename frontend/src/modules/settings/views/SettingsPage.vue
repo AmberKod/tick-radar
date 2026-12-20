@@ -4,63 +4,44 @@ import { RouterLink } from 'vue-router'
 import { NAlert, NButton, NIcon } from 'naive-ui'
 import { RefreshCw, Send, ShieldCheck, BellRing, Cpu, ArrowUpRight, Radio, Wallet } from 'lucide-vue-next'
 import { getChannels, testNotification } from '../../notifications/api'
+import {
+  channelTypeLabels,
+  listNotificationChannels,
+  type NotificationChannelItem,
+} from '../../notifications/api/channels'
 import { getCapabilities, getSourcesHealth } from '../../market/api'
 import type { CapabilitiesResponse, SourceHealthItem } from '../../market/types'
 import CapabilityMatrix from '../components/CapabilityMatrix.vue'
-import TrendDigestPanel from '../components/TrendDigestPanel.vue'
 import { channelLabels } from '../../notifications/composables/useNotifications'
 import type { NotificationChannels } from '../../notifications/types'
 import { useSystemStore } from '../../system/stores/system'
 import { useAuthStore } from '../../auth'
 import { errorMessage } from '../../../shared/api/client'
 import { beijingTime } from '../../portfolio/composables/format'
-import { disableEmailSettings, getEmailSettings, saveEmailSettings } from '../api'
-import type { EmailSettings } from '../api'
 import {
   disableBinanceAccountSettings,
   disableBitgetAccountSettings,
-  disableChannelSettings,
   getBinanceAccountSettings,
   getBitgetAccountSettings,
-  getChannelSettings,
   saveBitgetAccountSettings,
   saveBinanceAccountSettings,
-  saveChannelSettings,
 } from '../api'
 import type {
   BinanceAccountSettings,
   BitgetAccountSettings,
-  ChannelSettings,
-  NotificationChannelName,
 } from '../api'
 
 const system = useSystemStore()
 const auth = useAuthStore()
 
 const channels = ref<NotificationChannels | null>(null)
-const emailSettings = ref<EmailSettings | null>(null)
-const emailForm = ref({ host: '', port: 587, security: 'starttls' as 'starttls' | 'ssl', username: '', password: '', clear_password: false, from_address: '', to_addresses: '' })
-const savingEmail = ref(false)
-const channelSettings = ref<ChannelSettings[]>([])
-const savingChannel = ref<NotificationChannelName | ''>('')
+const channelInstances = ref<NotificationChannelItem[]>([])
 const bitgetSettings = ref<BitgetAccountSettings | null>(null)
 const bitgetForm = ref({ api_key: '', api_secret: '', passphrase: '' })
 const savingBitget = ref(false)
 const binanceSettings = ref<BinanceAccountSettings | null>(null)
 const binanceForm = ref({ api_key: '', api_secret: '' })
 const savingBinance = ref(false)
-const channelForms = ref({
-  FEISHU: { webhook_url: '', secret: '', clear_secret: false },
-  FEISHU_APP: {
-    feishu_domain: 'https://open.feishu.cn',
-    app_id: '',
-    app_secret: '',
-    receive_id_type: 'open_id',
-    receive_id: '',
-  },
-  BARK: { server_url: 'https://api.day.app', device_key: '', clear_device_key: false },
-  TELEGRAM: { bot_token: '', chat_id: '', proxy_url: '', clear_proxy: false },
-})
 const sources = ref<SourceHealthItem[]>([])
 const capabilities = ref<CapabilitiesResponse | null>(null)
 const loading = ref(false)
@@ -92,9 +73,12 @@ const statusPill = (status: string) => {
   return { cls: 'warn', text: status }
 }
 
-const configuredExternalCount = computed(() =>
-  (channels.value?.items || []).filter(item => item.channel !== 'IN_APP' && item.configured).length,
-)
+const configuredExternalCount = computed(() => {
+  if (channelInstances.value.length) {
+    return channelInstances.value.filter(item => item.enabled).length
+  }
+  return (channels.value?.items || []).filter(item => item.channel !== 'IN_APP' && item.configured).length
+})
 
 function sourcePill(item: SourceHealthItem) {
   if (!item.enabled) return { cls: 'neutral', text: '未启用' }
@@ -112,12 +96,11 @@ async function refresh() {
   error.value = ''
   try {
     const opts = { signal: request.signal }
-    const [chRes, srcRes, capRes, emailRes, channelConfigRes, bitgetRes, binanceRes] = await Promise.allSettled([
+    const [chRes, instancesRes, srcRes, capRes, bitgetRes, binanceRes] = await Promise.allSettled([
       getChannels(opts),
+      listNotificationChannels(opts),
       getSourcesHealth(opts),
       getCapabilities(opts),
-      getEmailSettings(opts),
-      getChannelSettings(opts),
       getBitgetAccountSettings(opts),
       getBinanceAccountSettings(opts),
       system.refresh(),
@@ -126,43 +109,7 @@ async function refresh() {
     const failedParts: string[] = []
     if (chRes.status === 'fulfilled') channels.value = chRes.value
     else failedParts.push(`通知渠道状态（${errorMessage(chRes.reason)}）`)
-    if (emailRes.status === 'fulfilled') {
-      const email = emailRes.value
-      emailSettings.value = email
-      emailForm.value = {
-        host: email.host,
-        port: email.port,
-        security: email.security,
-        username: email.username,
-        password: '',
-        clear_password: false,
-        from_address: email.from_address,
-        to_addresses: email.to_addresses,
-      }
-    } else {
-      failedParts.push(`邮件配置（${errorMessage(emailRes.reason)}）`)
-    }
-    if (channelConfigRes.status === 'fulfilled') {
-      const channelConfig = channelConfigRes.value
-      channelSettings.value = channelConfig.items
-      const feishuApp = channelConfig.items.find(item => item.channel === 'FEISHU_APP')
-      const bark = channelConfig.items.find(item => item.channel === 'BARK')
-      const telegram = channelConfig.items.find(item => item.channel === 'TELEGRAM')
-      channelForms.value = {
-        FEISHU: { webhook_url: '', secret: '', clear_secret: false },
-        FEISHU_APP: {
-          feishu_domain: feishuApp?.feishu_domain || 'https://open.feishu.cn',
-          app_id: feishuApp?.app_id || '',
-          app_secret: '',
-          receive_id_type: feishuApp?.receive_id_type || 'open_id',
-          receive_id: feishuApp?.receive_id || '',
-        },
-        BARK: { server_url: bark?.server_url || 'https://api.day.app', device_key: '', clear_device_key: false },
-        TELEGRAM: { bot_token: '', chat_id: telegram?.chat_id || '', proxy_url: '', clear_proxy: false },
-      }
-    } else {
-      failedParts.push(`外部渠道配置（${errorMessage(channelConfigRes.reason)}）`)
-    }
+    if (instancesRes.status === 'fulfilled') channelInstances.value = instancesRes.value.items
     if (bitgetRes.status === 'fulfilled') {
       bitgetSettings.value = bitgetRes.value
       bitgetForm.value = { api_key: '', api_secret: '', passphrase: '' }
@@ -208,53 +155,6 @@ async function sendTest() {
     error.value = `发送测试通知失败：${errorMessage(cause)}`
   } finally {
     testing.value = false
-  }
-}
-
-const channelSetting = (name: NotificationChannelName) =>
-  channelSettings.value.find(item => item.channel === name)
-
-const channelConfigured = (name: NotificationChannelName) =>
-  channelSetting(name)?.configured ?? false
-
-const channelSecretConfigured = (name: NotificationChannelName) => {
-  const item = channelSettings.value.find(entry => entry.channel === name)
-  if (!item) return false
-  if (name === 'FEISHU') return item.secret_configured
-  if (name === 'FEISHU_APP') return Boolean(item.app_secret_configured)
-  if (name === 'BARK') return item.device_key_configured
-  return item.bot_token_configured
-}
-
-async function saveChannel(name: NotificationChannelName) {
-  if (savingChannel.value) return
-  savingChannel.value = name
-  notice.value = ''
-  error.value = ''
-  try {
-    await saveChannelSettings(name, channelForms.value[name])
-    notice.value = `${channelLabels[name] || name} 渠道配置已保存，后台 Worker 会自动加载。`
-    await refresh()
-  } catch (cause) {
-    error.value = `保存${channelLabels[name] || name}配置失败：${errorMessage(cause)}`
-  } finally {
-    savingChannel.value = ''
-  }
-}
-
-async function disableChannel(name: NotificationChannelName) {
-  if (savingChannel.value) return
-  savingChannel.value = name
-  notice.value = ''
-  error.value = ''
-  try {
-    await disableChannelSettings(name)
-    notice.value = `${channelLabels[name] || name} 渠道已停用。`
-    await refresh()
-  } catch (cause) {
-    error.value = `停用${channelLabels[name] || name}渠道失败：${errorMessage(cause)}`
-  } finally {
-    savingChannel.value = ''
   }
 }
 
@@ -322,38 +222,6 @@ async function disableBinance() {
   }
 }
 
-async function saveEmail() {
-  if (savingEmail.value) return
-  savingEmail.value = true
-  notice.value = ''
-  error.value = ''
-  try {
-    await saveEmailSettings(emailForm.value)
-    notice.value = '邮件渠道配置已保存，后台 Worker 会自动加载。'
-    await refresh()
-  } catch (cause) {
-    error.value = `保存邮件配置失败：${errorMessage(cause)}`
-  } finally {
-    savingEmail.value = false
-  }
-}
-
-async function disableEmail() {
-  if (savingEmail.value) return
-  savingEmail.value = true
-  notice.value = ''
-  error.value = ''
-  try {
-    await disableEmailSettings()
-    notice.value = '邮件通知已停用。'
-    await refresh()
-  } catch (cause) {
-    error.value = `停用邮件通知失败：${errorMessage(cause)}`
-  } finally {
-    savingEmail.value = false
-  }
-}
-
 onMounted(() => { void refresh() })
 onBeforeUnmount(() => { ++revision; controller?.abort() })
 </script>
@@ -378,52 +246,42 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
 
     <div class="set-grid">
       <!-- 外部通知渠道配置与测试 -->
-      <section class="panel business-panel set-card">
+      <section class="panel business-panel set-card" data-testid="settings-channel-configs">
         <header class="set-card-head">
           <div class="set-title-row">
             <NIcon :component="BellRing" size="18" class="set-icon" />
             <div>
-              <h2>通知渠道状态</h2>
-              <p class="set-sub">SMTP 邮件在本页配置；飞书 / Bark / Telegram 在下方「外部通知渠道配置」管理，前端不回显密钥</p>
+              <h2>通知渠道与定时播报</h2>
+              <p class="set-sub">已升级为独立「通知渠道」管理页：支持同类型多实例（多个飞书群/应用机器人/邮箱/Telegram/Bark）与按规则多选绑定</p>
             </div>
           </div>
-          <NButton size="small" type="primary" :loading="testing" data-testid="settings-test-notify" @click="sendTest">
-            <template #icon><NIcon :component="Send" /></template>
-            发送测试通知
-          </NButton>
+          <div class="set-actions">
+            <RouterLink to="/notification-channels" class="tr-btn" data-testid="settings-manage-channels">
+              管理通知渠道 <NIcon :component="ArrowUpRight" size="14" />
+            </RouterLink>
+            <NButton size="small" type="primary" :loading="testing" data-testid="settings-test-notify" @click="sendTest">
+              <template #icon><NIcon :component="Send" /></template>
+              发送测试通知
+            </NButton>
+          </div>
         </header>
 
-        <form class="email-config" autocomplete="off" @submit.prevent="saveEmail">
-          <div class="email-heading">
+        <div v-if="channelInstances.length" class="channel-list">
+          <div v-for="item in channelInstances" :key="item.id" class="channel-row">
             <div>
-              <strong>邮件通知（SMTP）</strong>
-              <small>此处保存，密码加密存储且不会回显；Worker 会自动加载新配置。</small>
+              <strong>{{ item.name }}</strong>
+              <small>{{ channelTypeLabels[item.channel_type] }} · {{ item.summary }}</small>
             </div>
-            <span class="tr-pill" :class="emailSettings?.configured ? 'down' : 'neutral'">
-              {{ emailSettings?.configured ? '已启用' : '未配置' }}
+            <span class="tr-pill" :class="item.enabled ? 'down' : 'neutral'">
+              {{ item.enabled ? '已启用' : '已停用' }}
             </span>
           </div>
-          <div class="email-grid">
-            <label>SMTP 主机<input v-model.trim="emailForm.host" required maxlength="253" placeholder="smtp.example.com"></label>
-            <label>端口<input v-model.number="emailForm.port" type="number" min="1" max="65535" required></label>
-            <label>安全连接<select v-model="emailForm.security"><option value="starttls">STARTTLS</option><option value="ssl">SSL</option></select></label>
-            <label>SMTP 用户名<input v-model.trim="emailForm.username" name="smtp-account" maxlength="256" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-            <label>SMTP 密码<input v-model="emailForm.password" name="smtp-auth-code" type="password" maxlength="512" autocomplete="new-password" :placeholder="emailSettings?.password_configured ? '留空则保留已保存密码' : '需要认证时填写'"></label>
-            <label>发件人<input v-model.trim="emailForm.from_address" type="email" required maxlength="320" placeholder="alerts@example.com"></label>
-            <label class="email-wide">收件人<input v-model.trim="emailForm.to_addresses" required maxlength="2000" placeholder="name@example.com, team@example.com"><small>多个地址用英文逗号分隔</small></label>
-          </div>
-          <label class="email-clear"><input v-model="emailForm.clear_password" type="checkbox">清除已保存的 SMTP 密码</label>
-          <div class="email-actions">
-            <NButton type="primary" size="small" :loading="savingEmail" data-testid="settings-save-email" attr-type="submit">保存邮件配置</NButton>
-            <NButton v-if="emailSettings?.configured" size="small" :loading="savingEmail" @click="disableEmail">停用邮件渠道</NButton>
-          </div>
-        </form>
-
-        <div v-if="channels?.items.length" class="channel-list">
+        </div>
+        <div v-else-if="channels?.items.length" class="channel-list">
           <div v-for="item in channels.items" :key="item.channel" class="channel-row">
             <div>
               <strong>{{ channelLabels[item.channel] || item.channel }}</strong>
-              <small>{{ item.channel === 'IN_APP' ? '默认内置站内收件箱' : item.channel === 'EMAIL' ? '通过本页 SMTP 配置发送邮件' : '在下方「外部通知渠道配置」中设置 Webhook / Token' }}</small>
+              <small>{{ item.channel === 'IN_APP' ? '默认内置站内收件箱' : '前往「通知渠道」页新增与配置多实例渠道' }}</small>
             </div>
             <span class="tr-pill" :class="item.configured ? 'down' : 'neutral'">
               {{ item.configured ? '已配置' : '未配置' }}
@@ -434,7 +292,7 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
 
         <div class="set-tip">
           <template v-if="configuredExternalCount === 0">
-            尚未配置外部通知渠道时，可在下方「外部通知渠道配置」中填写飞书 Webhook、Bark 设备密钥或 Telegram Bot 凭据；邮件 SMTP 参数可直接在本页配置。
+            尚未配置外部通知渠道，请点击右上角「管理通知渠道」新建飞书群/应用机器人、邮箱、Telegram 或 Bark。
           </template>
           <template v-else>
             已启用 {{ configuredExternalCount }} 个外部通知渠道，点击上方「发送测试通知」即可验证真实送达。
@@ -442,146 +300,7 @@ onBeforeUnmount(() => { ++revision; controller?.abort() })
         </div>
       </section>
 
-      <!-- 外部通知渠道配置（飞书 / Bark / Telegram） -->
-      <section class="panel business-panel set-card" data-testid="settings-channel-configs">
-        <header class="set-card-head">
-          <div class="set-title-row">
-            <NIcon :component="BellRing" size="18" class="set-icon" />
-            <div>
-              <h2>外部通知渠道配置</h2>
-              <p class="set-sub">飞书 / Bark / Telegram 均在此配置与启停；凭据加密存储且不回显，Worker 自动加载</p>
-            </div>
-          </div>
-        </header>
-
-        <div class="channel-config-grid">
-          <form class="email-config" autocomplete="off" @submit.prevent="saveChannel('FEISHU')">
-            <div class="email-heading">
-              <div>
-                <strong>飞书自定义机器人（群 Webhook）</strong>
-                <small>群内添加自定义机器人生成的 HTTPS Webhook；启用签名校验时填写密钥</small>
-              </div>
-              <span class="tr-pill" :class="channelConfigured('FEISHU') ? 'down' : 'neutral'">
-                {{ channelConfigured('FEISHU') ? '已启用' : '未配置' }}
-              </span>
-            </div>
-            <div class="email-grid">
-              <label class="email-wide">Webhook 地址
-                <input v-model.trim="channelForms.FEISHU.webhook_url" :required="!channelConfigured('FEISHU')" maxlength="2000" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/...">
-                <small v-if="channelConfigured('FEISHU')">已保存，留空则保持不变</small>
-              </label>
-              <label class="email-wide">签名密钥
-                <input v-model="channelForms.FEISHU.secret" type="password" autocomplete="new-password" maxlength="512" :placeholder="channelSecretConfigured('FEISHU') ? '留空则保留已保存密钥' : '未启用签名校验可留空'">
-              </label>
-            </div>
-            <label class="email-clear"><input v-model="channelForms.FEISHU.clear_secret" type="checkbox">清除已保存的签名密钥</label>
-            <div class="email-actions">
-              <NButton type="primary" size="small" :loading="savingChannel === 'FEISHU'" attr-type="submit">保存群机器人配置</NButton>
-              <NButton v-if="channelConfigured('FEISHU')" size="small" :loading="savingChannel === 'FEISHU'" @click="disableChannel('FEISHU')">停用群机器人</NButton>
-            </div>
-          </form>
-
-          <form class="email-config" autocomplete="off" data-testid="settings-feishu-app-form" @submit.prevent="saveChannel('FEISHU_APP')">
-            <div class="email-heading">
-              <div>
-                <strong>飞书应用机器人（自建应用）</strong>
-                <small>OpenAPI IM v1 推送，支持私聊个人（open_id）或指定群聊（chat_id）及交互卡片</small>
-              </div>
-              <span class="tr-pill" :class="channelConfigured('FEISHU_APP') ? 'down' : 'neutral'">
-                {{ channelConfigured('FEISHU_APP') ? '已启用' : '未配置' }}
-              </span>
-            </div>
-            <div class="email-grid">
-              <label>平台域名
-                <select v-model="channelForms.FEISHU_APP.feishu_domain">
-                  <option value="https://open.feishu.cn">飞书国内（open.feishu.cn）</option>
-                  <option value="https://open.larksuite.com">Lark 国际（open.larksuite.com）</option>
-                </select>
-              </label>
-              <label>App ID
-                <input v-model.trim="channelForms.FEISHU_APP.app_id" required maxlength="128" placeholder="cli_a1b2c3...">
-              </label>
-              <label class="email-wide">App Secret
-                <input v-model="channelForms.FEISHU_APP.app_secret" type="password" autocomplete="new-password" maxlength="256" :required="!channelConfigured('FEISHU_APP')" :placeholder="channelSecretConfigured('FEISHU_APP') ? '留空则保留已保存 Secret' : '填写自建应用 App Secret'">
-              </label>
-              <label>接收者 ID 类型
-                <select v-model="channelForms.FEISHU_APP.receive_id_type">
-                  <option value="open_id">open_id（私聊个人）</option>
-                  <option value="chat_id">chat_id（指定群聊）</option>
-                  <option value="user_id">user_id</option>
-                  <option value="email">email</option>
-                  <option value="union_id">union_id</option>
-                </select>
-              </label>
-              <label>接收者 ID
-                <input v-model.trim="channelForms.FEISHU_APP.receive_id" required maxlength="128" placeholder="ou_... 或 oc_...">
-              </label>
-            </div>
-            <small>需在飞书开放平台开启应用「机器人」能力，并开通 <code>im:message:send_as_bot</code> 权限后发布版本。</small>
-            <div class="email-actions">
-              <NButton type="primary" size="small" :loading="savingChannel === 'FEISHU_APP'" attr-type="submit" data-testid="settings-save-feishu-app">保存应用机器人配置</NButton>
-              <NButton v-if="channelConfigured('FEISHU_APP')" size="small" :loading="savingChannel === 'FEISHU_APP'" @click="disableChannel('FEISHU_APP')">停用应用机器人</NButton>
-            </div>
-          </form>
-
-          <form class="email-config" autocomplete="off" @submit.prevent="saveChannel('BARK')">
-            <div class="email-heading">
-              <div>
-                <strong>Bark 推送</strong>
-                <small>设备密钥放在请求体中；自建服务端可修改地址</small>
-              </div>
-              <span class="tr-pill" :class="channelConfigured('BARK') ? 'down' : 'neutral'">
-                {{ channelConfigured('BARK') ? '已启用' : '未配置' }}
-              </span>
-            </div>
-            <div class="email-grid">
-              <label class="email-wide">服务地址
-                <input v-model.trim="channelForms.BARK.server_url" type="url" required maxlength="2000" placeholder="https://api.day.app">
-              </label>
-              <label class="email-wide">设备密钥
-                <input v-model="channelForms.BARK.device_key" type="password" autocomplete="new-password" maxlength="512" :required="!channelConfigured('BARK')" :placeholder="channelSecretConfigured('BARK') ? '留空则保留已保存密钥' : '填写 Bark 设备密钥'">
-              </label>
-            </div>
-            <label class="email-clear"><input v-model="channelForms.BARK.clear_device_key" type="checkbox">清除已保存的设备密钥</label>
-            <div class="email-actions">
-              <NButton type="primary" size="small" :loading="savingChannel === 'BARK'" attr-type="submit">保存 Bark 配置</NButton>
-              <NButton v-if="channelConfigured('BARK')" size="small" :loading="savingChannel === 'BARK'" @click="disableChannel('BARK')">停用 Bark 渠道</NButton>
-            </div>
-          </form>
-
-          <form class="email-config" autocomplete="off" @submit.prevent="saveChannel('TELEGRAM')">
-            <div class="email-heading">
-              <div>
-                <strong>Telegram Bot</strong>
-                <small>Bot Token 与 Chat ID 必须同时配置；可选独立代理</small>
-              </div>
-              <span class="tr-pill" :class="channelConfigured('TELEGRAM') ? 'down' : 'neutral'">
-                {{ channelConfigured('TELEGRAM') ? '已启用' : '未配置' }}
-              </span>
-            </div>
-            <div class="email-grid">
-              <label class="email-wide">Bot Token
-                <input v-model="channelForms.TELEGRAM.bot_token" type="password" autocomplete="new-password" maxlength="256" :required="!channelConfigured('TELEGRAM')" :placeholder="channelSecretConfigured('TELEGRAM') ? '留空则保留已保存 Token' : '123456789:AA...'">
-              </label>
-              <label>Chat ID
-                <input v-model.trim="channelForms.TELEGRAM.chat_id" required maxlength="128" placeholder="-1001234567890 或 @channel">
-              </label>
-              <label>HTTP(S) 代理
-                <input v-model.trim="channelForms.TELEGRAM.proxy_url" maxlength="2000" :placeholder="channelSetting('TELEGRAM')?.proxy_configured ? '已保存，留空则保留' : '可留空直连'">
-              </label>
-            </div>
-            <label class="email-clear"><input v-model="channelForms.TELEGRAM.clear_proxy" type="checkbox">清除已保存的代理地址</label>
-            <div class="email-actions">
-              <NButton type="primary" size="small" :loading="savingChannel === 'TELEGRAM'" attr-type="submit">保存 Telegram 配置</NButton>
-              <NButton v-if="channelConfigured('TELEGRAM')" size="small" :loading="savingChannel === 'TELEGRAM'" @click="disableChannel('TELEGRAM')">停用 Telegram 渠道</NButton>
-            </div>
-          </form>
-        </div>
-      </section>
-
       <!-- Bitget 合约账户只读凭据 -->
-      <TrendDigestPanel id="trend-digests" />
-
       <section class="panel business-panel set-card" data-testid="settings-bitget-account">
         <header class="set-card-head">
           <div class="set-title-row">

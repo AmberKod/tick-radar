@@ -17,6 +17,7 @@ export const router = createRouter({
     { path: '/analytics', component: () => import('../../modules/analytics').then(module => module.AnalyticsPage), meta: { title: '分析研究', private: true } },
     { path: '/analytics/tail-session', component: () => import('../../modules/analytics/tail/TailSessionPage.vue'), meta: { title: '尾盘工作流', private: true } },
     { path: '/alerts', component: () => import('../../modules/alerts').then(module => module.AlertsPage), meta: { title: '预警与通知', private: true } },
+    { path: '/notification-channels', component: () => import('../../modules/notifications').then(module => module.NotificationChannelsPage), meta: { title: '通知渠道', private: true } },
     { path: '/settings', component: () => import('../../modules/settings').then(module => module.SettingsPage), meta: { title: '系统设置', private: true } },
     { path: '/system', component: () => import('../../modules/system/views/SystemOverview.vue'), meta: { title: '系统概览' } },
     { path: '/:pathMatch(.*)*', redirect: '/dashboard' },

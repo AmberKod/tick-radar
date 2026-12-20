@@ -897,7 +897,7 @@ onBeforeUnmount(() => {
         <h1>合约趋势</h1>
       </div>
       <div class="toolbar trends-head-actions">
-        <RouterLink to="/settings#trend-digests" class="tr-btn ghost" data-testid="trends-digest-link">定时推送</RouterLink>
+        <RouterLink to="/notification-channels#trend-digests" class="tr-btn ghost" data-testid="trends-digest-link">定时推送</RouterLink>
         <div class="venue-switch" role="tablist" aria-label="交易所" data-testid="trends-venue-switch">
           <button
             v-for="item in (['BITGET', 'BINANCE'] as ExchangeTrendVenue[])"

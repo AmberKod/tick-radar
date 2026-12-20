@@ -191,6 +191,7 @@ export function newRuleDraft(): AlertRuleCreate {
     quiet_start: null,
     quiet_end: null,
     rule_config: null,
+    channel_ids: null,
     enabled: false,
   }
 }
@@ -210,6 +211,7 @@ export function ruleDraft(rule: AlertRule): AlertRuleCreate {
     quiet_start: rule.quiet_start ?? null,
     quiet_end: rule.quiet_end ?? null,
     rule_config: rule.rule_config ?? null,
+    channel_ids: rule.channel_ids ? [...rule.channel_ids] : null,
     enabled: rule.enabled,
   }
 }
@@ -236,6 +238,7 @@ export function rulePayload(draft: AlertRuleCreate): AlertRuleCreate {
     quiet_start: quietStart,
     quiet_end: quietEnd,
     rule_config: smart ? draft.rule_config ?? null : null,
+    ...(draft.channel_ids !== null && draft.channel_ids !== undefined ? { channel_ids: [...draft.channel_ids] } : {}),
   }
   if (!body.name || body.name.length > 80) throw new Error('规则名称须为 1–80 个字符')
   if (!body.security_id) throw new Error('请先选择证券')

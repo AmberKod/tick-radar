@@ -26,6 +26,7 @@ DEFAULT_FEISHU_DOMAIN = "https://open.feishu.cn"
 FEISHU_RECEIVE_ID_TYPES = frozenset({"open_id", "chat_id", "user_id", "email", "union_id"})
 DEFAULT_BARK_SERVER = "https://api.day.app"
 logger = logging.getLogger(__name__)
+LEGACY_MIGRATED_KEY = "notifications.channels_migrated_v1"
 
 KEYS: dict[str, str] = {
     "FEISHU": "notifications.feishu",
@@ -321,6 +322,22 @@ async def save_channel_settings(
         row.value = value
     await session.flush()
     return _response(channel, value)
+
+
+async def legacy_channels_migrated(session) -> bool:
+    return (
+        await session.scalar(
+            select(SystemSetting.key).where(SystemSetting.key == LEGACY_MIGRATED_KEY)
+        )
+        is not None
+    )
+
+
+async def mark_legacy_channels_migrated(session) -> None:
+    if await legacy_channels_migrated(session):
+        return
+    session.add(SystemSetting(key=LEGACY_MIGRATED_KEY, value={"done": True}))
+    await session.flush()
 
 
 async def load_runtime_configs(session, key_file: str) -> dict[str, dict]:

@@ -14,12 +14,23 @@ from cross_market.modules.alerts.infrastructure.schedule_models import (
     AlertScheduleRun,
 )
 from cross_market.modules.market_calendar.application.schemas import MarketCalendarStatus
+from cross_market.modules.notifications.application.channels_registry import validate_channel_ids
 from cross_market.modules.notifications.application.service import enqueue
 
 
 async def list_schedules(session):
     return ScheduleList(
         items=[ScheduleResponse.model_validate(row) for row in await repo.list_schedules(session)]
+    )
+
+
+async def count_schedules_using_channel(session, channel_id: str) -> int:
+    """统计未归档尾盘提醒计划中显式绑定了该通知渠道的数量。"""
+    rows = await repo.list_schedules(session)
+    return sum(
+        1
+        for row in rows
+        if isinstance(row.channel_ids, list) and channel_id in row.channel_ids
     )
 
 
@@ -30,7 +41,8 @@ async def get_schedule(session, schedule_id):
 async def create_schedule(session, body):
     await repo.lock_writes(session)
     await repo.ensure_capacity(session)
-    row = AlertSchedule(**body.model_dump())
+    channel_ids = await validate_channel_ids(session, body.channel_ids)
+    row = AlertSchedule(**{**body.model_dump(), "channel_ids": channel_ids})
     session.add(row)
     await session.flush()
     return ScheduleResponse.model_validate(row)
@@ -39,12 +51,14 @@ async def create_schedule(session, body):
 async def update_schedule(session, schedule_id, body):
     await repo.lock_writes(session)
     row = await repo.get(session, schedule_id, lock=True)
+    channel_ids = await validate_channel_ids(session, body.channel_ids)
     await repo.change(
         session,
         row,
         body.version,
         {
             **body.model_dump(exclude={"version"}),
+            "channel_ids": channel_ids,
             "updated_at": datetime.now(UTC),
         },
     )
@@ -218,6 +232,7 @@ async def evaluate_schedules(session, calendar, now):
                         "expires_at": slot.expires_at.isoformat(),
                         "calendar_basis": preview.calendar.basis,
                     },
+                    channel_ids=row.channel_ids,
                 )
                 result["enqueued"] += 1
             else:

@@ -2,6 +2,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import TrendDigestPanel from '../src/modules/settings/components/TrendDigestPanel.vue'
 import * as settingsApi from '../src/modules/settings/api'
+import * as channelApi from '../src/modules/notifications/api/channels'
+
+vi.mock('../src/modules/notifications/api/channels', () => ({
+  channelTypeLabels: {
+    FEISHU: '飞书群机器人',
+    FEISHU_APP: '飞书应用机器人',
+    EMAIL: '邮件（SMTP）',
+    TELEGRAM: 'Telegram Bot',
+    BARK: 'Bark 推送',
+  },
+  listNotificationChannels: vi.fn(),
+}))
 
 vi.mock('../src/modules/settings/api', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/modules/settings/api')>()
@@ -22,6 +34,8 @@ const ruleFixture: settingsApi.TrendDigestRule = {
   enabled: true,
   interval_minutes: 5,
   channels: ['FEISHU', 'EMAIL'],
+  channel_ids: ['ch-1'],
+  include_in_app: false,
   scopes: ['BITGET_POSITIONS', 'BINANCE_POSITIONS'],
   min_change_pct: '1.5',
   top_n: 12,
@@ -35,6 +49,18 @@ const ruleFixture: settingsApi.TrendDigestRule = {
 describe('定时趋势播报面板', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(channelApi.listNotificationChannels).mockResolvedValue({
+      items: [
+        {
+          id: 'ch-1',
+          name: '合约急报群',
+          channel_type: 'FEISHU',
+          enabled: true,
+          is_default: true,
+          summary: '群 Webhook',
+        } as never,
+      ],
+    })
     vi.mocked(settingsApi.getTrendDigests).mockResolvedValue({ items: [ruleFixture] })
     vi.mocked(settingsApi.createTrendDigest).mockResolvedValue(ruleFixture)
     vi.mocked(settingsApi.previewTrendDigest).mockResolvedValue({
@@ -73,7 +99,7 @@ describe('定时趋势播报面板', () => {
     await wrapper.find('[data-testid="digest-send-now-btn"]').trigger('click')
     await flushPromises()
     expect(settingsApi.sendTrendDigestNow).toHaveBeenCalledWith('rule-1')
-    expect(wrapper.text()).toContain('FEISHU / EMAIL')
+    expect(wrapper.text()).toContain('合约急报群')
     wrapper.unmount()
   })
 
@@ -81,6 +107,7 @@ describe('定时趋势播报面板', () => {
     vi.mocked(settingsApi.getTrendDigests).mockResolvedValue({ items: [] })
     const wrapper = mount(TrendDigestPanel)
     await flushPromises()
+    await wrapper.find('[data-testid="digest-open-create-btn"]').trigger('click')
     await wrapper.find('[data-testid="digest-name-input"]').setValue('5分钟全市场监控')
     await wrapper.find('[data-testid="digest-interval-select"]').setValue('5')
     await wrapper.find('[data-testid="digest-threshold-input"]').setValue('2')

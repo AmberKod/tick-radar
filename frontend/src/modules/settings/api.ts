@@ -132,6 +132,8 @@ export interface TrendDigestRuleInput {
   enabled: boolean
   interval_minutes: DigestInterval
   channels: DigestChannel[]
+  channel_ids?: string[]
+  include_in_app?: boolean
   scopes: DigestScope[]
   min_change_pct: string
   top_n: number
@@ -167,6 +169,7 @@ export interface TrendDigestSendNowResponse {
   rule_id: string
   event_id: string
   channels: string[]
+  channel_ids?: string[]
   outbox_ids: string[]
   title: string
   item_count: number

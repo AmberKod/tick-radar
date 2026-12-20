@@ -153,6 +153,8 @@ class AlertRuleCreate(BaseModel):
     quiet_start: str | None = None
     quiet_end: str | None = None
     rule_config: dict | None = None
+    # 可选通知渠道实例 ID 列表：None 沿用默认渠道，[] 仅站内通知，非空列表精准投递。
+    channel_ids: list[EntityId] | None = Field(default=None, max_length=20)
     enabled: bool = Field(default=False, strict=True)
 
     @field_validator("name", mode="before")
@@ -251,6 +253,7 @@ class AlertRuleResponse(UTCResponse):
     quiet_start: str | None = None
     quiet_end: str | None = None
     rule_config: dict | None = None
+    channel_ids: list[str] | None = None
     enabled: bool
     version: int
     created_at: AwareDatetime

@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { SecuritySearch, type SecurityDTO } from '../../securities'
 import type { ExchangeSecurity } from '../../exchange_quotes/registry'
 import ExchangeSecuritySearch from './ExchangeSecuritySearch.vue'
+import ChannelSelector from '../../notifications/components/ChannelSelector.vue'
 import type { AlertAccount, AlertRule, AlertRuleCreate } from '../types'
 import {
   buildRuleConfig,
@@ -204,6 +205,9 @@ async function save() {
             <button type="button" @click="applyQuietPreset(null, null)">清空静默窗</button>
           </div>
         </div>
+
+        <!-- 通知渠道路由（多选实例 / 跟随默认 / 仅站内） -->
+        <ChannelSelector v-model="draft.channel_ids" mode="rule" :disabled="busy" />
 
         <label class="alert-check"><input v-model="draft.enabled" type="checkbox" aria-label="启用规则" :disabled="draft.mode === 'REALTIME'">启用规则（须明确勾选）</label>
         <p>上穿/下穿首次采样只建立基线；涨跌幅、持仓盈亏与技术指标/复合规则满足即触发，信号转否后自动复位。静默窗内仅更新基线不发通知。</p>

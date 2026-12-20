@@ -20,6 +20,7 @@ from cross_market.modules.alerts.application.smart_indicators import (
 from cross_market.modules.alerts.domain.engine import State, clear_baseline
 from cross_market.modules.alerts.infrastructure import repository as repo
 from cross_market.modules.alerts.infrastructure.models import AlertRule, AlertRuleState
+from cross_market.modules.notifications.application.channels_registry import validate_channel_ids
 from cross_market.modules.portfolio.application.accounts import get_account
 from cross_market.modules.securities.application.service import get_securities, get_security
 from cross_market.shared.exceptions import AppError
@@ -103,6 +104,16 @@ async def list_rules(session):
     return {"items": [await serialize_rule(session, row) for row in await repo.rules(session)]}
 
 
+async def count_rules_using_channel(session, channel_id: str) -> int:
+    """统计未归档预警规则中显式绑定了该通知渠道的数量，用于删除前引用保护。"""
+    rows = await repo.rules(session)
+    return sum(
+        1
+        for row in rows
+        if isinstance(row.channel_ids, list) and channel_id in row.channel_ids
+    )
+
+
 async def create_rule(session, body):
     verify_mode(body)
     await repo.lock_writes(session)
@@ -112,7 +123,8 @@ async def create_rule(session, body):
         raise AppError(422, "SECURITY_INACTIVE", "证券已停用，不能创建观察规则")
     verify_asset_class(body, security)
     await verify_account(session, body, security)
-    row = AlertRule(**body.model_dump())
+    channel_ids = await validate_channel_ids(session, body.channel_ids)
+    row = AlertRule(**{**body.model_dump(), "channel_ids": channel_ids})
     session.add(row)
     await session.flush()
     state = State(phase="ARMED" if row.enabled else "DISABLED")
@@ -138,9 +150,13 @@ async def update_rule(session, rule_id, body):
         raise AppError(422, "SECURITY_INACTIVE", "证券已停用，不能启用观察规则")
     verify_asset_class(body, security)
     await verify_account(session, body, security)
+    channel_ids = await validate_channel_ids(session, body.channel_ids)
     now = datetime.now(UTC)
     await repo.versioned_change(
-        session, row, body.version, {**body.model_dump(exclude={"version"}), "updated_at": now}
+        session,
+        row,
+        body.version,
+        {**body.model_dump(exclude={"version"}), "channel_ids": channel_ids, "updated_at": now},
     )
     state = clear_baseline(repo.state_value(stored), phase="ARMED" if row.enabled else "DISABLED")
     repo.save_state(stored, replace(state, evaluation_status="PENDING", checked_at=None))

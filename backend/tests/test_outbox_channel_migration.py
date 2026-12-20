@@ -39,16 +39,39 @@ def unique_indexes(connection, table="t_alert_outbox"):
 
 
 def insert_outbox(connection, event_id, channel, status="PENDING"):
-    connection.execute(
-        text(
-            "INSERT INTO t_alert_outbox "
-            "(id, event_id, channel, title, body, payload, status, attempts, max_attempts, "
-            "next_attempt_at, created_at) VALUES "
-            "(:id, :event_id, :channel, '标题', '正文', '{}', :status, 0, 5, "
-            "'2026-11-24 00:00:00', '2026-11-24 00:00:00')"
-        ),
-        {"id": f"{event_id}-{channel}", "event_id": event_id, "channel": channel, "status": status},
-    )
+    cols = {col["name"] for col in sa.inspect(connection).get_columns("t_alert_outbox")}
+    if "target_key" in cols:
+        connection.execute(
+            text(
+                "INSERT INTO t_alert_outbox "
+                "(id, event_id, channel, target_key, title, body, payload, status, attempts, "
+                "max_attempts, next_attempt_at, created_at) VALUES "
+                "(:id, :event_id, :channel, :channel, '标题', '正文', '{}', :status, 0, 5, "
+                "'2026-11-24 00:00:00', '2026-11-24 00:00:00')"
+            ),
+            {
+                "id": f"{event_id}-{channel}",
+                "event_id": event_id,
+                "channel": channel,
+                "status": status,
+            },
+        )
+    else:
+        connection.execute(
+            text(
+                "INSERT INTO t_alert_outbox "
+                "(id, event_id, channel, title, body, payload, status, attempts, max_attempts, "
+                "next_attempt_at, created_at) VALUES "
+                "(:id, :event_id, :channel, '标题', '正文', '{}', :status, 0, 5, "
+                "'2026-11-24 00:00:00', '2026-11-24 00:00:00')"
+            ),
+            {
+                "id": f"{event_id}-{channel}",
+                "event_id": event_id,
+                "channel": channel,
+                "status": status,
+            },
+        )
 
 
 def test_upgrade_keeps_legacy_rows_and_allows_multi_channel(tmp_path):
@@ -138,7 +161,7 @@ def test_empty_database_upgrade_and_downgrade_roundtrip(tmp_path):
     command.upgrade(config, "head")
     engine = engine_for(path)
     with engine.begin() as connection:
-        assert ("event_id", "channel") in unique_indexes(connection)
+        assert ("event_id", "target_key") in unique_indexes(connection)
         assert connection.scalar(text("SELECT count(*) FROM t_alert_outbox")) == 0
     command.downgrade(config, "0013")
     with engine.begin() as connection:

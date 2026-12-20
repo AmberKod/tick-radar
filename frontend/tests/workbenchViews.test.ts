@@ -40,6 +40,17 @@ vi.mock('../src/modules/notifications/api', () => ({
   testNotification: vi.fn(),
 }))
 
+vi.mock('../src/modules/notifications/api/channels', () => ({
+  channelTypeLabels: {
+    FEISHU: '飞书群机器人',
+    FEISHU_APP: '飞书应用机器人',
+    EMAIL: '邮件（SMTP）',
+    TELEGRAM: 'Telegram Bot',
+    BARK: 'Bark 推送',
+  },
+  listNotificationChannels: vi.fn().mockResolvedValue({ items: [] }),
+}))
+
 vi.mock('../src/modules/settings/api', () => ({
   getEmailSettings: vi.fn(),
   saveEmailSettings: vi.fn(),
@@ -414,9 +425,8 @@ describe('P0 工作台主视图与正式页面', () => {
     expect(wrapper.text()).toContain('组合日终观察快照')
     expect(wrapper.text()).toContain('尚未创建组合账户')
     expect(wrapper.text()).toContain('已启用 1 个外部通知渠道')
-    expect(wrapper.text()).toContain('外部通知渠道配置')
-    expect(wrapper.text()).toContain('飞书自定义机器人')
-    expect(wrapper.find('[data-testid="settings-feishu-app-form"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('通知渠道与定时播报')
+    expect(wrapper.find('[data-testid="settings-manage-channels"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="settings-channel-configs"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="settings-bitget-account"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('Bitget 合约账户（只读）')

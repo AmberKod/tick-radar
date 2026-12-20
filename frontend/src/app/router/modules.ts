@@ -9,6 +9,7 @@ import {
   BriefcaseBusiness,
   Activity,
   Bell,
+  BellRing,
   PieChart,
   ScanSearch,
   ClipboardCheck,
@@ -111,6 +112,12 @@ export const workspaceModules: WorkspaceModule[] = [
     group: 'asset', enabled: true,
     description: '配置价格/涨跌幅/持仓盈亏观察规则、A股尾盘提醒与站内通知。',
     scope: ['观察预警', '尾盘提醒', '站内通知'],
+  },
+  {
+    key: 'notification_channels', path: '/notification-channels', label: '通知渠道', english: 'Notification Channels', icon: BellRing,
+    group: 'asset', enabled: true,
+    description: '统一管理多实例飞书群/应用机器人、邮箱、Telegram 与 Bark 及定时趋势播报。',
+    scope: ['多实例渠道', '单渠道测试', '定时趋势播报'],
   },
   {
     key: 'securities', path: '/securities', label: '证券主数据', english: 'Securities', icon: ScanSearch,

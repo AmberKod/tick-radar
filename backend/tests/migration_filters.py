@@ -14,6 +14,7 @@ def later_alert_object(obj, name, kind):
         "t_strategy_observation",
         "t_portfolio_backtest_observation",
         "t_exchange_trend_candidate",
+        "t_notification_channel",
     }
     if kind == "table" and name in later_tables:
         return True
@@ -27,6 +28,11 @@ def later_alert_object(obj, name, kind):
             ("t_alert_rule", "rule_config"),
             ("t_alert_rule", "max_triggers_per_day"),
             ("t_alert_rule", "once"),
+            ("t_alert_rule", "channel_ids"),
+            ("t_alert_schedule", "channel_ids"),
+            ("t_alert_outbox", "channel_id"),
+            ("t_alert_outbox", "channel_name"),
+            ("t_alert_outbox", "target_key"),
             ("t_alert_log", "position"),
             ("t_alert_log", "trigger_bucket"),
             ("t_security", "asset_class"),
@@ -37,10 +43,18 @@ def later_alert_object(obj, name, kind):
             return True
         return False
     if kind == "index":
-        return name in {"ix_t_alert_rule_account_id", "uq_alert_log_rule_bucket"}
+        return name in {
+            "ix_t_alert_rule_account_id",
+            "uq_alert_log_rule_bucket",
+            "ix_alert_outbox_channel_id",
+        }
     if kind == "foreign_key_constraint":
         return table == "t_alert_rule" and [column.name for column in obj.columns] == ["account_id"]
     if kind == "unique_constraint" and table == "t_alert_outbox":
-        # 0014 之前是 event_id 单列唯一，之后是 (event_id, channel)。
-        return [column.name for column in obj.columns] in (["event_id"], ["event_id", "channel"])
+        # 0014 前单列唯一，0014 为 (event_id, channel)，0023 为 (event_id, target_key)。
+        return [column.name for column in obj.columns] in (
+            ["event_id"],
+            ["event_id", "channel"],
+            ["event_id", "target_key"],
+        )
     return False

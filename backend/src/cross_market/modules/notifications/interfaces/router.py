@@ -3,6 +3,10 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Query, Request, Response
 
 from cross_market.modules.notifications.application import service
+from cross_market.modules.notifications.application.channels_registry import (
+    load_runtime_channel_registry,
+    validate_channel_ids,
+)
 from cross_market.modules.notifications.application.schemas import (
     Channel,
     NotificationChannels,
@@ -23,7 +27,6 @@ from cross_market.modules.notifications.application.trend_digest import (
     build_trend_digest,
     send_trend_digest_now,
 )
-from cross_market.modules.system.application.channel_settings import load_runtime_configs
 from cross_market.modules.system.application.trend_digest_settings import (
     TrendDigestListResponse,
     TrendDigestRule,
@@ -71,7 +74,7 @@ async def read_all(session: Session):
 
 @router.get("/channels", response_model=NotificationChannels)
 async def channels(request: Request, session: Session):
-    configs = await load_runtime_configs(
+    configs, _, _ = await load_runtime_channel_registry(
         session, getattr(request.app.state.settings, "system_settings_key_file", "")
     )
     items = [{"channel": service.IN_APP, "configured": True}]
@@ -134,11 +137,15 @@ async def list_digests(session: Session):
 
 @router.post("/trend-digests", response_model=TrendDigestRule, status_code=201)
 async def create_digest(body: TrendDigestRuleInput, session: Session):
+    if body.channel_ids:
+        await validate_channel_ids(session, body.channel_ids)
     return await create_trend_digest(session, body)
 
 
 @router.put("/trend-digests/{rule_id}", response_model=TrendDigestRule)
 async def update_digest(rule_id: EntityId, body: TrendDigestRuleInput, session: Session):
+    if body.channel_ids:
+        await validate_channel_ids(session, body.channel_ids)
     return await update_trend_digest(session, rule_id, body)
 
 

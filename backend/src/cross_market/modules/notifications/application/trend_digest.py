@@ -18,7 +18,10 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel
 
 from cross_market.modules.exchange_trends.application.candidates import list_candidates
-from cross_market.modules.notifications.application.service import enqueue_for_channels
+from cross_market.modules.notifications.application.service import (
+    enqueue_for_channel_ids,
+    enqueue_for_channels,
+)
 from cross_market.modules.portfolio.application.summary import list_all_positions
 from cross_market.modules.system.application.trend_digest_settings import (
     TrendDigestRule,
@@ -53,6 +56,7 @@ class TrendDigestSendNowResponse(BaseModel):
     rule_id: str
     event_id: str
     channels: list[str]
+    channel_ids: list[str] = []
     outbox_ids: list[str]
     title: str
     item_count: int
@@ -662,13 +666,25 @@ async def send_trend_digest_now(
         "full_text": preview.full_text,
         "feishu_card": preview.feishu_card,
     }
-    outbox_ids = await enqueue_for_channels(
-        session, event_id, preview.title, preview.short_body, payload, rule.channels
-    )
+    if rule.channel_ids or rule.include_in_app:
+        outbox_ids = await enqueue_for_channel_ids(
+            session,
+            event_id,
+            preview.title,
+            preview.short_body,
+            payload,
+            channel_ids=rule.channel_ids,
+            include_in_app=rule.include_in_app,
+        )
+    else:
+        outbox_ids = await enqueue_for_channels(
+            session, event_id, preview.title, preview.short_body, payload, rule.channels
+        )
     return TrendDigestSendNowResponse(
         rule_id=rule.id,
         event_id=event_id,
         channels=list(rule.channels),
+        channel_ids=list(rule.channel_ids),
         outbox_ids=outbox_ids,
         title=preview.title,
         item_count=preview.item_count,
@@ -718,9 +734,20 @@ async def run_due_trend_digests(
             "full_text": preview.full_text,
             "feishu_card": preview.feishu_card,
         }
-        await enqueue_for_channels(
-            session, event_id, preview.title, preview.short_body, payload, rule.channels
-        )
+        if rule.channel_ids or rule.include_in_app:
+            await enqueue_for_channel_ids(
+                session,
+                event_id,
+                preview.title,
+                preview.short_body,
+                payload,
+                channel_ids=rule.channel_ids,
+                include_in_app=rule.include_in_app,
+            )
+        else:
+            await enqueue_for_channels(
+                session, event_id, preview.title, preview.short_body, payload, rule.channels
+            )
         await mark_trend_digest_run(
             session, rule.id, slot=slot, status="SENT", sent_at=now.isoformat()
         )

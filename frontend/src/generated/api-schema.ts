@@ -1921,6 +1921,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/notification-channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Channels List */
+        get: operations["get_channels_list_api_v1_notification_channels_get"];
+        put?: never;
+        /** Post Channel */
+        post: operations["post_channel_api_v1_notification_channels_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notification-channels/{channel_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Channel */
+        put: operations["put_channel_api_v1_notification_channels__channel_id__put"];
+        post?: never;
+        /** Remove Channel */
+        delete: operations["remove_channel_api_v1_notification_channels__channel_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notification-channels/{channel_id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Test Channel */
+        post: operations["post_test_channel_api_v1_notification_channels__channel_id__test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analytics/overview": {
         parameters: {
             query?: never;
@@ -2385,6 +2438,8 @@ export interface components {
             rule_config?: {
                 [key: string]: unknown;
             } | null;
+            /** Channel Ids */
+            channel_ids?: string[] | null;
             /**
              * Enabled
              * @default false
@@ -2439,6 +2494,8 @@ export interface components {
             rule_config?: {
                 [key: string]: unknown;
             } | null;
+            /** Channel Ids */
+            channel_ids?: string[] | null;
             /** Enabled */
             enabled: boolean;
             /** Version */
@@ -2510,6 +2567,8 @@ export interface components {
             rule_config?: {
                 [key: string]: unknown;
             } | null;
+            /** Channel Ids */
+            channel_ids?: string[] | null;
             /**
              * Enabled
              * @default false
@@ -5453,6 +5512,296 @@ export interface components {
             /** Configured */
             configured: boolean;
         };
+        /** NotificationChannelInput */
+        NotificationChannelInput: {
+            /** Name */
+            name: string;
+            /**
+             * Channel Type
+             * @enum {string}
+             */
+            channel_type: "FEISHU" | "FEISHU_APP" | "EMAIL" | "TELEGRAM" | "BARK";
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * Is Default
+             * @default true
+             */
+            is_default: boolean;
+            /**
+             * Webhook Url
+             * @default
+             */
+            webhook_url: string;
+            /**
+             * Secret
+             * Format: password
+             * @default
+             */
+            secret: string;
+            /**
+             * Clear Secret
+             * @default false
+             */
+            clear_secret: boolean;
+            /**
+             * Feishu Domain
+             * @default https://open.feishu.cn
+             */
+            feishu_domain: string;
+            /**
+             * App Id
+             * @default
+             */
+            app_id: string;
+            /**
+             * App Secret
+             * Format: password
+             * @default
+             */
+            app_secret: string;
+            /**
+             * Receive Id Type
+             * @default open_id
+             */
+            receive_id_type: string;
+            /**
+             * Receive Id
+             * @default
+             */
+            receive_id: string;
+            /**
+             * Host
+             * @default
+             */
+            host: string;
+            /**
+             * Port
+             * @default 587
+             */
+            port: number;
+            /**
+             * Security
+             * @default starttls
+             * @enum {string}
+             */
+            security: "starttls" | "ssl";
+            /**
+             * Username
+             * @default
+             */
+            username: string;
+            /**
+             * Password
+             * Format: password
+             * @default
+             */
+            password: string;
+            /**
+             * Clear Password
+             * @default false
+             */
+            clear_password: boolean;
+            /**
+             * From Address
+             * @default
+             */
+            from_address: string;
+            /**
+             * To Addresses
+             * @default
+             */
+            to_addresses: string;
+            /**
+             * Server Url
+             * @default https://api.day.app
+             */
+            server_url: string;
+            /**
+             * Device Key
+             * Format: password
+             * @default
+             */
+            device_key: string;
+            /**
+             * Clear Device Key
+             * @default false
+             */
+            clear_device_key: boolean;
+            /**
+             * Bot Token
+             * Format: password
+             * @default
+             */
+            bot_token: string;
+            /**
+             * Chat Id
+             * @default
+             */
+            chat_id: string;
+            /**
+             * Proxy Url
+             * Format: password
+             * @default
+             */
+            proxy_url: string;
+            /**
+             * Clear Proxy
+             * @default false
+             */
+            clear_proxy: boolean;
+        };
+        /** NotificationChannelItem */
+        NotificationChannelItem: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Channel Type
+             * @enum {string}
+             */
+            channel_type: "FEISHU" | "FEISHU_APP" | "EMAIL" | "TELEGRAM" | "BARK";
+            /** Enabled */
+            enabled: boolean;
+            /** Is Default */
+            is_default: boolean;
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            /**
+             * Webhook Url Configured
+             * @default false
+             */
+            webhook_url_configured: boolean;
+            /**
+             * Secret Configured
+             * @default false
+             */
+            secret_configured: boolean;
+            /**
+             * Feishu Domain
+             * @default https://open.feishu.cn
+             */
+            feishu_domain: string;
+            /**
+             * App Id
+             * @default
+             */
+            app_id: string;
+            /**
+             * App Secret Configured
+             * @default false
+             */
+            app_secret_configured: boolean;
+            /**
+             * Receive Id Type
+             * @default open_id
+             */
+            receive_id_type: string;
+            /**
+             * Receive Id
+             * @default
+             */
+            receive_id: string;
+            /**
+             * Host
+             * @default
+             */
+            host: string;
+            /**
+             * Port
+             * @default 587
+             */
+            port: number;
+            /**
+             * Security
+             * @default starttls
+             * @enum {string}
+             */
+            security: "starttls" | "ssl";
+            /**
+             * Username
+             * @default
+             */
+            username: string;
+            /**
+             * Password Configured
+             * @default false
+             */
+            password_configured: boolean;
+            /**
+             * From Address
+             * @default
+             */
+            from_address: string;
+            /**
+             * To Addresses
+             * @default
+             */
+            to_addresses: string;
+            /**
+             * Server Url
+             * @default https://api.day.app
+             */
+            server_url: string;
+            /**
+             * Device Key Configured
+             * @default false
+             */
+            device_key_configured: boolean;
+            /**
+             * Chat Id
+             * @default
+             */
+            chat_id: string;
+            /**
+             * Bot Token Configured
+             * @default false
+             */
+            bot_token_configured: boolean;
+            /**
+             * Proxy Configured
+             * @default false
+             */
+            proxy_configured: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** NotificationChannelListResponse */
+        NotificationChannelListResponse: {
+            /** Items */
+            items: components["schemas"]["NotificationChannelItem"][];
+        };
+        /** NotificationChannelTestResponse */
+        NotificationChannelTestResponse: {
+            /** Channel Id */
+            channel_id: string;
+            /** Channel Name */
+            channel_name: string;
+            /**
+             * Channel Type
+             * @enum {string}
+             */
+            channel_type: "FEISHU" | "FEISHU_APP" | "EMAIL" | "TELEGRAM" | "BARK";
+            /** Event Id */
+            event_id: string;
+            /** Outbox Id */
+            outbox_id: string;
+        };
         /**
          * NotificationChannels
          * @description 各渠道是否已配置凭据；不返回地址或凭据。
@@ -5535,6 +5884,10 @@ export interface components {
              * @enum {string}
              */
             channel: "IN_APP" | "FEISHU" | "FEISHU_APP" | "BARK" | "TELEGRAM" | "EMAIL";
+            /** Channel Id */
+            channel_id?: string | null;
+            /** Channel Name */
+            channel_name?: string | null;
             /** Title */
             title: string;
             /** Body */
@@ -7884,6 +8237,8 @@ export interface components {
              * @default 120
              */
             grace_seconds: number;
+            /** Channel Ids */
+            channel_ids?: string[] | null;
             /**
              * Enabled
              * @default false
@@ -7932,6 +8287,8 @@ export interface components {
              * @default 120
              */
             grace_seconds: number;
+            /** Channel Ids */
+            channel_ids?: string[] | null;
             /**
              * Enabled
              * @default false
@@ -8057,6 +8414,8 @@ export interface components {
              * @default 120
              */
             grace_seconds: number;
+            /** Channel Ids */
+            channel_ids?: string[] | null;
             /**
              * Enabled
              * @default false
@@ -8876,7 +9235,14 @@ export interface components {
              */
             interval_minutes: 5 | 15 | 30 | 60;
             /** Channels */
-            channels: ("FEISHU" | "FEISHU_APP" | "EMAIL" | "TELEGRAM" | "BARK" | "IN_APP")[];
+            channels?: ("FEISHU" | "FEISHU_APP" | "EMAIL" | "TELEGRAM" | "BARK" | "IN_APP")[];
+            /** Channel Ids */
+            channel_ids?: string[];
+            /**
+             * Include In App
+             * @default false
+             */
+            include_in_app: boolean;
             /** Scopes */
             scopes: ("BITGET_POSITIONS" | "BITGET_CANDIDATES" | "BINANCE_POSITIONS" | "BINANCE_CANDIDATES" | "STOCK_POSITIONS" | "STOCK_WATCHLIST")[];
             /**
@@ -8918,7 +9284,14 @@ export interface components {
              */
             interval_minutes: 5 | 15 | 30 | 60;
             /** Channels */
-            channels: ("FEISHU" | "FEISHU_APP" | "EMAIL" | "TELEGRAM" | "BARK" | "IN_APP")[];
+            channels?: ("FEISHU" | "FEISHU_APP" | "EMAIL" | "TELEGRAM" | "BARK" | "IN_APP")[];
+            /** Channel Ids */
+            channel_ids?: string[];
+            /**
+             * Include In App
+             * @default false
+             */
+            include_in_app: boolean;
             /** Scopes */
             scopes: ("BITGET_POSITIONS" | "BITGET_CANDIDATES" | "BINANCE_POSITIONS" | "BINANCE_CANDIDATES" | "STOCK_POSITIONS" | "STOCK_WATCHLIST")[];
             /**
@@ -8944,6 +9317,11 @@ export interface components {
             event_id: string;
             /** Channels */
             channels: string[];
+            /**
+             * Channel Ids
+             * @default []
+             */
+            channel_ids: string[];
             /** Outbox Ids */
             outbox_ids: string[];
             /** Title */
@@ -18419,6 +18797,343 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrendDigestSendNowResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_channels_list_api_v1_notification_channels_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationChannelListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    post_channel_api_v1_notification_channels_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationChannelInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationChannelItem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    put_channel_api_v1_notification_channels__channel_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationChannelInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationChannelItem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    remove_channel_api_v1_notification_channels__channel_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    post_test_channel_api_v1_notification_channels__channel_id__test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationChannelTestResponse"];
                 };
             };
             /** @description Unauthorized */

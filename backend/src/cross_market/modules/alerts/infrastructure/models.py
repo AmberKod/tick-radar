@@ -43,6 +43,8 @@ class AlertRule(Base):
     quiet_end: Mapped[str | None] = mapped_column(String(5), default=None)
     # 供 INDICATOR_SIGNAL / COMPOSITE 使用的结构化规则配置；基础规则保持 NULL。
     rule_config: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), default=None)
+    # 绑定的通知渠道实例 ID 列表；NULL 沿用默认渠道，空列表表示仅站内通知。
+    channel_ids: Mapped[list | None] = mapped_column(JSON(none_as_null=True), default=None)
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
     version: Mapped[int] = mapped_column(Integer, default=1)

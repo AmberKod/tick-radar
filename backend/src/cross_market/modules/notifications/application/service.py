@@ -53,33 +53,200 @@ def _snapshot(event_id, title, body, payload):
     return event_id, title, body, payload
 
 
-async def enqueue(session, event_id, title, body, payload) -> str:
-    event_id, title, body, payload = _snapshot(event_id, title, body, payload)
+def _target_key(channel: str, channel_id: str | None = None) -> str:
+    return f"{channel}:{channel_id}" if channel_id else channel
+
+
+async def _insert_outbox_row(
+    session,
+    *,
+    event_id: str,
+    channel: str,
+    title: str,
+    body: str,
+    payload: dict,
+    channel_id: str | None = None,
+    channel_name: str | None = None,
+    next_attempt_at=None,
+) -> NotificationOutbox:
+    tkey = _target_key(channel, channel_id)
+    statement = select(NotificationOutbox).where(
+        NotificationOutbox.event_id == event_id, NotificationOutbox.target_key == tkey
+    )
+    existing = await session.scalar(statement)
+    if existing is not None:
+        return existing
+    kwargs = dict(
+        event_id=event_id,
+        channel=channel,
+        channel_id=channel_id,
+        channel_name=channel_name,
+        target_key=tkey,
+        title=title,
+        body=body,
+        payload=payload,
+    )
+    if next_attempt_at is not None:
+        kwargs["next_attempt_at"] = next_attempt_at
+    row = NotificationOutbox(**kwargs)
+    try:
+        async with session.begin_nested():
+            session.add(row)
+            await session.flush()
+        return row
+    except IntegrityError:
+        existing = await session.scalar(statement.with_for_update())
+        if existing is None:
+            raise
+        return existing
+
+
+async def enqueue(
+    session, event_id, title, body, payload, *, channel_ids: list[str] | None = None
+) -> str:
+    """写入站内行；若显式传入 channel_ids（非 None），同步写入对应渠道实例并禁止默认全广播。"""
+    raw_payload = dict(payload or {})
+    if channel_ids is not None:
+        raw_payload["explicit_channels"] = True
+    event_id, title, body, checked_payload = _snapshot(event_id, title, body, raw_payload)
     await _write_lock(session)
     statement = select(NotificationOutbox).where(
-        NotificationOutbox.event_id == event_id, NotificationOutbox.channel == IN_APP
+        NotificationOutbox.event_id == event_id, NotificationOutbox.target_key == IN_APP
     )
     existing = await session.scalar(statement)
     if existing is None:
-        row = NotificationOutbox(event_id=event_id, title=title, body=body, payload=payload)
+        row = NotificationOutbox(
+            event_id=event_id,
+            channel=IN_APP,
+            target_key=IN_APP,
+            title=title,
+            body=body,
+            payload=checked_payload,
+        )
         try:
             async with session.begin_nested():
                 session.add(row)
                 await session.flush()
-            return row.id
+            in_app_id = row.id
         except IntegrityError:
             existing = await session.scalar(statement.with_for_update())
             if existing is None:
                 raise
-    if (existing.title, existing.body, existing.payload) != (title, body, payload):
-        raise AppError(409, "NOTIFICATION_EVENT_CONFLICT", "该事件已存在不同的通知内容")
-    return existing.id
+            if (existing.title, existing.body, existing.payload) != (
+                title,
+                body,
+                checked_payload,
+            ):
+                raise AppError(
+                    409, "NOTIFICATION_EVENT_CONFLICT", "该事件已存在不同的通知内容"
+                ) from None
+            in_app_id = existing.id
+    else:
+        if (existing.title, existing.body, existing.payload) != (title, body, checked_payload):
+            raise AppError(409, "NOTIFICATION_EVENT_CONFLICT", "该事件已存在不同的通知内容")
+        in_app_id = existing.id
+
+    if channel_ids:
+        from cross_market.modules.notifications.application.channels_registry import (
+            resolve_enabled_targets,
+        )
+
+        targets = await resolve_enabled_targets(session, channel_ids)
+        for ctype, cid, cname in targets:
+            await _insert_outbox_row(
+                session,
+                event_id=event_id,
+                channel=ctype,
+                channel_id=cid,
+                channel_name=cname,
+                title=title,
+                body=body,
+                payload=checked_payload,
+            )
+    return in_app_id
+
+
+async def enqueue_single_channel(
+    session,
+    event_id: str,
+    title: str,
+    body: str,
+    payload: dict,
+    *,
+    channel: str,
+    channel_id: str,
+    channel_name: str,
+) -> str:
+    """向单一命名渠道实例投递（如单渠道测试按钮）。"""
+    if channel not in EXTERNAL_CHANNELS:
+        raise AppError(422, "NOTIFICATION_CHANNELS_INVALID", "无效的外部通知渠道类型")
+    tagged = {**(payload or {}), "explicit_channels": True}
+    event_id, title, body, tagged = _snapshot(event_id, title, body, tagged)
+    await _write_lock(session)
+    row = await _insert_outbox_row(
+        session,
+        event_id=event_id,
+        channel=channel,
+        channel_id=channel_id,
+        channel_name=channel_name,
+        title=title,
+        body=body,
+        payload=tagged,
+    )
+    return row.id
+
+
+async def enqueue_for_channel_ids(
+    session,
+    event_id: str,
+    title: str,
+    body: str,
+    payload: dict,
+    *,
+    channel_ids: list[str],
+    include_in_app: bool = False,
+) -> list[str]:
+    """按选定的通知渠道实例 ID 列表直接写入发件箱（支持同类型多实例并发投递）。"""
+    from cross_market.modules.notifications.application.channels_registry import (
+        resolve_enabled_targets,
+    )
+
+    targets = await resolve_enabled_targets(session, channel_ids)
+    if not targets and not include_in_app:
+        raise AppError(422, "NOTIFICATION_CHANNELS_INVALID", "所选通知渠道未启用或不存在")
+    tagged = {**(payload or {}), "explicit_channels": True}
+    event_id, title, body, tagged = _snapshot(event_id, title, body, tagged)
+    await _write_lock(session)
+    ids: list[str] = []
+    if include_in_app:
+        row = await _insert_outbox_row(
+            session,
+            event_id=event_id,
+            channel=IN_APP,
+            title=title,
+            body=body,
+            payload=tagged,
+        )
+        ids.append(row.id)
+    for ctype, cid, cname in targets:
+        row = await _insert_outbox_row(
+            session,
+            event_id=event_id,
+            channel=ctype,
+            channel_id=cid,
+            channel_name=cname,
+            title=title,
+            body=body,
+            payload=tagged,
+        )
+        ids.append(row.id)
+    return ids
 
 
 async def enqueue_for_channels(
     session, event_id, title, body, payload, channels
 ) -> list[str]:
-    """按显式指定渠道直接写入发件箱，不触发站内行的全渠道自动派生（定时趋势播报专用）。"""
+    """按显式指定渠道类型直接写入发件箱（兼容旧按类型配置）。"""
     ordered = list(dict.fromkeys(channels))
     if not ordered or any(channel not in ALL_CHANNELS for channel in ordered):
         raise AppError(422, "NOTIFICATION_CHANNELS_INVALID", "至少选择一个有效的通知渠道")
@@ -88,29 +255,15 @@ async def enqueue_for_channels(
     await _write_lock(session)
     outbox_ids: list[str] = []
     for channel in ordered:
-        statement = select(NotificationOutbox).where(
-            NotificationOutbox.event_id == event_id, NotificationOutbox.channel == channel
+        row = await _insert_outbox_row(
+            session,
+            event_id=event_id,
+            channel=channel,
+            title=title,
+            body=body,
+            payload=tagged_payload,
         )
-        existing = await session.scalar(statement)
-        if existing is None:
-            row = NotificationOutbox(
-                event_id=event_id,
-                channel=channel,
-                title=title,
-                body=body,
-                payload=tagged_payload,
-            )
-            try:
-                async with session.begin_nested():
-                    session.add(row)
-                    await session.flush()
-                outbox_ids.append(row.id)
-                continue
-            except IntegrityError:
-                existing = await session.scalar(statement.with_for_update())
-                if existing is None:
-                    raise
-        outbox_ids.append(existing.id)
+        outbox_ids.append(row.id)
     return outbox_ids
 
 
@@ -180,32 +333,46 @@ async def _record(session, row, now, error):
     await session.flush()
 
 
-async def _fan_out(session, row, channels):
-    """为已配置的外部渠道派生发件箱行；唯一约束保证同一事件每渠道至多一行。"""
+async def _fan_out(session, row, channels, *, channel_targets=()):
+    """为默认外部渠道派生发件箱行；优先按多实例 channel_targets 派生，兼容按类型 channels。"""
+    if channel_targets:
+        for ctype, cid, cname in channel_targets:
+            if ctype not in EXTERNAL_CHANNELS:
+                raise ValueError("未知的外部通知渠道")
+            await _insert_outbox_row(
+                session,
+                event_id=row.event_id,
+                channel=ctype,
+                channel_id=cid,
+                channel_name=cname,
+                title=row.title,
+                body=row.body,
+                payload=row.payload,
+                next_attempt_at=row.next_attempt_at,
+            )
+        return
     for channel in channels:
         if channel not in EXTERNAL_CHANNELS:
             raise ValueError("未知的外部通知渠道")
-        exists = await session.scalar(
-            select(NotificationOutbox.id).where(
-                NotificationOutbox.event_id == row.event_id, NotificationOutbox.channel == channel
-            )
+        await _insert_outbox_row(
+            session,
+            event_id=row.event_id,
+            channel=channel,
+            title=row.title,
+            body=row.body,
+            payload=row.payload,
+            next_attempt_at=row.next_attempt_at,
         )
-        if exists is None:
-            session.add(
-                NotificationOutbox(
-                    event_id=row.event_id,
-                    channel=channel,
-                    title=row.title,
-                    body=row.body,
-                    payload=row.payload,
-                    next_attempt_at=row.next_attempt_at,
-                )
-            )
-    await session.flush()
 
 
 async def dispatch_pending(
-    session, now=None, limit=50, *, adapter: Adapter | None = None, channels=()
+    session,
+    now=None,
+    limit=50,
+    *,
+    adapter: Adapter | None = None,
+    channels=(),
+    channel_targets=(),
 ) -> dict:
     """站内写入在调用者事务中执行；Worker提交前再次核对所有权。
 
@@ -239,8 +406,12 @@ async def dispatch_pending(
         if expiry_error:
             await _expire(session, row, now, expiry_error)
             continue
-        if row.attempts == 0 and channels and not row.payload.get("explicit_channels"):
-            await _fan_out(session, row, channels)
+        if (
+            row.attempts == 0
+            and (channel_targets or channels)
+            and not row.payload.get("explicit_channels")
+        ):
+            await _fan_out(session, row, channels, channel_targets=channel_targets)
         error = None
         try:
             async with session.begin_nested():
@@ -294,7 +465,10 @@ async def dispatch_channel_one(session, channel, send, now=None) -> str | None:
         return "expired"
     error = None
     try:
-        await send(channel, row.title, row.body, row.payload)
+        if row.channel_id:
+            await send(channel, row.title, row.body, row.payload, channel_id=row.channel_id)
+        else:
+            await send(channel, row.title, row.body, row.payload)
     except Exception as exc:
         # 渠道适配器只给出固定格式的代码；其他异常只保留类型名。
         error = str(getattr(exc, "code", "") or type(exc).__name__)[:160]

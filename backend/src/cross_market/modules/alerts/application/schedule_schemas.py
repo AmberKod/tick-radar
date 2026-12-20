@@ -7,6 +7,7 @@ from pydantic import AwareDatetime, ConfigDict, Field, field_validator
 
 from cross_market.modules.alerts.application.schemas import UTCResponse, Version
 from cross_market.modules.market_calendar.application.schemas import MarketCalendarStatus
+from cross_market.shared.identifiers import EntityId
 
 CNExchange = Literal["SSE", "SZSE", "BSE"]
 
@@ -18,6 +19,7 @@ class ScheduleCreate(UTCResponse):
     times: list[str] = Field(min_length=1, max_length=8, strict=True)
     message: str = Field(strict=True, min_length=1, max_length=1000)
     grace_seconds: int = Field(default=120, strict=True, ge=30, le=600)
+    channel_ids: list[EntityId] | None = Field(default=None, max_length=20)
     enabled: bool = Field(default=False, strict=True)
 
     @field_validator("name", "message", mode="before")

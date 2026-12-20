@@ -43,6 +43,8 @@ class NotificationOutbox(BaseModel):
     id: str
     event_id: str
     channel: Channel
+    channel_id: str | None = None
+    channel_name: str | None = None
     title: str
     body: str
     status: OutboxStatus

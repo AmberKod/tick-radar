@@ -441,6 +441,7 @@ async def evaluate_rules(
                                 "value": result.value,
                                 "observation_only": True,
                             },
+                            channel_ids=row.channel_ids,
                         )
                 except IntegrityError:
                     session.expunge(event)

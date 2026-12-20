@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import ChannelSelector from '../../notifications/components/ChannelSelector.vue'
 import type { Schedule, ScheduleCreate } from '../types/schedules'
 import { newScheduleDraft, scheduleDraft, schedulePayload, scheduleTimes } from '../composables/scheduleDraft'
 const props = defineProps<{ schedule: Schedule | null; busy: boolean; submit: (body: ScheduleCreate) => Promise<boolean> }>()
@@ -22,6 +23,7 @@ async function save() { error.value = ''; try { await props.submit(schedulePaylo
         <p data-testid="schedule-canonical-times">规范时间（升序）：{{ canonical }}</p>
         <label>提醒内容<textarea v-model="draft.message" aria-label="尾盘提醒内容" maxlength="1000" rows="4" required /></label>
         <label>宽限秒数<input v-model.number="draft.grace_seconds" aria-label="尾盘提醒宽限秒数" type="number" min="30" max="600" step="1" required></label>
+        <ChannelSelector v-model="draft.channel_ids" mode="rule" :disabled="busy" />
         <label class="alert-check"><input v-model="draft.enabled" type="checkbox" aria-label="启用尾盘提醒">启用尾盘提醒（须明确勾选，默认停用）</label>
         <p>新启用或编辑后，当天已经过去的时间点不追补。保存后请核对版本和启用状态。</p>
         <p v-if="error" role="alert">{{ error }}</p>

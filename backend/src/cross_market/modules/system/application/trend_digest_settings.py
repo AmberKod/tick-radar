@@ -43,7 +43,10 @@ class TrendDigestRuleInput(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     enabled: bool = False
     interval_minutes: DigestInterval = 60
-    channels: list[DigestChannel] = Field(min_length=1, max_length=6)
+    # 新版优先按通知渠道实例 ID 列表（channel_ids）绑定；保留 channels 字段兼容旧规则。
+    channels: list[DigestChannel] = Field(default_factory=list, max_length=6)
+    channel_ids: list[str] = Field(default_factory=list, max_length=20)
+    include_in_app: bool = False
     scopes: list[DigestScope] = Field(min_length=1, max_length=6)
     min_change_pct: str = "0"
     top_n: int = Field(default=12, ge=3, le=30)
@@ -58,7 +61,7 @@ class TrendDigestRuleInput(BaseModel):
             raise ValueError("播报规则名称不能为空")
         return cleaned
 
-    @field_validator("channels", "scopes")
+    @field_validator("channels", "channel_ids", "scopes")
     @classmethod
     def dedupe_list(cls, value: list) -> list:
         return list(dict.fromkeys(value))
@@ -88,6 +91,8 @@ class TrendDigestRuleInput(BaseModel):
                 raise ValueError("静默时段开始与结束时间不能相同")
         self.quiet_start = start
         self.quiet_end = end
+        if not self.channel_ids and not self.channels and not self.include_in_app:
+            raise ValueError("请至少选择一个推送渠道")
         return self
 
 
@@ -139,6 +144,10 @@ async def list_trend_digests(session) -> TrendDigestListResponse:
     return TrendDigestListResponse(items=_parse_rules(row))
 
 
+async def count_digests_using_channel(session, channel_id: str) -> int:
+    """统计定时趋势播报规则中显式绑定了该通知渠道实例的数量。"""
+    row = await _load_row(session)
+    return sum(1 for item in _parse_rules(row) if channel_id in item.channel_ids)
 async def get_trend_digest(session, rule_id: str) -> TrendDigestRule:
     row = await _load_row(session)
     for item in _parse_rules(row):

@@ -23,6 +23,9 @@ from cross_market.modules.indicators.interfaces.router import router as indicato
 from cross_market.modules.market_calendar.interfaces.router import router as calendar_router
 from cross_market.modules.market_data.interfaces.events import router as market_events_router
 from cross_market.modules.market_data.interfaces.router import router as market_router
+from cross_market.modules.notifications.interfaces.channels_router import (
+    router as notification_channels_router,
+)
 from cross_market.modules.notifications.interfaces.router import router as notifications_router
 from cross_market.modules.portfolio.interfaces.as_of import router as as_of_router
 from cross_market.modules.portfolio.interfaces.close_preview import router as close_preview_router
@@ -166,4 +169,5 @@ def register_modules(app):
     app.include_router(alerts_router)
     app.include_router(schedules_router)
     app.include_router(notifications_router)
+    app.include_router(notification_channels_router)
     app.include_router(analytics_router)
