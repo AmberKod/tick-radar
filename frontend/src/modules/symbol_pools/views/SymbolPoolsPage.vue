@@ -76,6 +76,7 @@ const loading = ref(false)
 const detailLoading = ref(false)
 const saving = ref(false)
 const busyId = ref('')
+const busyAction = ref<'' | 'toggle' | 'preview' | 'remove'>('')
 const error = ref('')
 const notice = ref('')
 
@@ -99,7 +100,7 @@ const quietEndInput = ref('')
 const preview = ref<PoolPreviewResponse | null>(null)
 const expandedEventId = ref('')
 const contractSymbols = ref<Record<PoolVenue, string[]>>({ BITGET: [], BINANCE: [] })
-const contractLoading = ref(false)
+const contractLoading = ref<Record<PoolVenue, boolean>>({ BITGET: false, BINANCE: false })
 
 let revision = 0
 let controller: AbortController | undefined
@@ -113,8 +114,8 @@ const memberKindIsContract = computed(() => memberForm.value.kind === 'EXCHANGE_
 const memberContractOptions = computed(() => contractSymbols.value[memberForm.value.venue] ?? [])
 
 async function ensureContractOptions(venue: PoolVenue) {
-  if (contractLoaded[venue] || contractLoading.value) return
-  contractLoading.value = true
+  if (contractLoaded[venue] || contractLoading.value[venue]) return
+  contractLoading.value[venue] = true
   try {
     const res = await getExchangeTrends(venue)
     contractSymbols.value[venue] = res.contracts.map(item => item.symbol)
@@ -122,7 +123,7 @@ async function ensureContractOptions(venue: PoolVenue) {
   } catch {
     // 合约列表加载失败只影响输入联想，不阻断手工输入代码
   } finally {
-    contractLoading.value = false
+    contractLoading.value[venue] = false
   }
 }
 
@@ -351,6 +352,7 @@ async function submitPool() {
 
 async function removePool(pool: PoolDTO) {
   if (busyId.value) return
+  if (!window.confirm(`删除标的池「${pool.name}」会同时删除其成员、规则与触发历史，且不可恢复。确定删除吗？`)) return
   busyId.value = pool.id
   clearMessages()
   try {
@@ -397,6 +399,7 @@ async function addMember() {
 
 async function removeMember(member: PoolMemberDTO) {
   if (busyId.value || !selectedPoolId.value) return
+  if (!window.confirm(`确定从标的池中移除 ${member.display_name} 吗？`)) return
   busyId.value = member.id
   clearMessages()
   try {
@@ -561,6 +564,7 @@ function ruleToPayload(rule: PoolRuleDTO): PoolRuleInput {
 async function toggleRule(rule: PoolRuleDTO) {
   if (busyId.value) return
   busyId.value = rule.id
+  busyAction.value = 'toggle'
   clearMessages()
   try {
     await api.updatePoolRule(rule.id, ruleToPayload(rule))
@@ -570,12 +574,15 @@ async function toggleRule(rule: PoolRuleDTO) {
     error.value = errorMessage(cause)
   } finally {
     busyId.value = ''
+    busyAction.value = ''
   }
 }
 
 async function removeRule(rule: PoolRuleDTO) {
   if (busyId.value) return
+  if (!window.confirm(`确定删除监控规则「${rule.name}」吗？该规则的状态与冷却记录会一并清除。`)) return
   busyId.value = rule.id
+  busyAction.value = 'remove'
   clearMessages()
   try {
     await api.deletePoolRule(rule.id)
@@ -587,19 +594,24 @@ async function removeRule(rule: PoolRuleDTO) {
     error.value = errorMessage(cause)
   } finally {
     busyId.value = ''
+    busyAction.value = ''
   }
 }
 
 async function runPreview(rule: PoolRuleDTO) {
   if (busyId.value) return
+  const poolId = selectedPoolId.value
   busyId.value = rule.id
+  busyAction.value = 'preview'
   clearMessages()
   try {
-    preview.value = await api.previewPoolRule(rule.id)
+    const result = await api.previewPoolRule(rule.id)
+    if (selectedPoolId.value === poolId) preview.value = result
   } catch (cause) {
     error.value = errorMessage(cause)
   } finally {
     busyId.value = ''
+    busyAction.value = ''
   }
 }
 
@@ -725,8 +737,8 @@ onBeforeUnmount(() => {
             </NButton>
             <small v-if="memberKindIsContract" class="pools-sub pools-member-hint" data-testid="member-contract-hint">
               <template v-if="memberContractOptions.length">已加载 {{ memberContractOptions.length }} 个 {{ VENUE_LABELS[memberForm.venue] }} 合约，可直接输入代码筛选</template>
-              <template v-else-if="contractLoading">正在加载 {{ VENUE_LABELS[memberForm.venue] }} 合约列表…</template>
-              <template v-else>可直接输入合约代码，或切换到「交易所合约」后从列表筛选</template>
+              <template v-else-if="contractLoading[memberForm.venue]">正在加载 {{ VENUE_LABELS[memberForm.venue] }} 合约列表…</template>
+              <template v-else>可直接输入合约代码（合约列表暂不可用，可稍后刷新重试）</template>
             </small>
             <datalist v-if="memberKindIsContract" id="pool-contract-options">
               <option v-for="symbol in memberContractOptions" :key="symbol" :value="symbol" />
@@ -825,15 +837,15 @@ onBeforeUnmount(() => {
                   </td>
                   <td class="pools-rule-actions">
                     <div class="pools-row-actions">
-                      <NButton size="tiny" :loading="busyId === rule.id" @click="toggleRule(rule)">
+                      <NButton size="tiny" :loading="busyId === rule.id && busyAction === 'toggle'" @click="toggleRule(rule)">
                         {{ rule.enabled ? '停用' : '启用' }}
                       </NButton>
-                      <NButton size="tiny" :loading="busyId === rule.id" data-testid="rule-preview-btn" @click="runPreview(rule)">
+                      <NButton size="tiny" :loading="busyId === rule.id && busyAction === 'preview'" data-testid="rule-preview-btn" @click="runPreview(rule)">
                         <template #icon><NIcon :component="Eye" /></template>
                         检查
                       </NButton>
                       <NButton size="tiny" @click="openEditRule(rule)">编辑</NButton>
-                      <NButton size="tiny" :loading="busyId === rule.id" @click="removeRule(rule)">
+                      <NButton size="tiny" :loading="busyId === rule.id && busyAction === 'remove'" data-testid="rule-delete-btn" title="删除规则" aria-label="删除规则" @click="removeRule(rule)">
                         <template #icon><NIcon :component="Trash2" /></template>
                       </NButton>
                     </div>

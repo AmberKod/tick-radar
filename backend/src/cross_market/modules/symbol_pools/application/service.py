@@ -261,6 +261,17 @@ async def remove_member(session, pool_id: str, member_id: str) -> None:
     )
     if row is None:
         raise AppError(404, "SYMBOL_POOL_MEMBER_NOT_FOUND", "标的池成员不存在")
+    # 移除成员时清掉该池规则下对应的冷却状态，避免重新加入后在冷却期内被静默跳过
+    rule_ids = list(
+        await session.scalars(select(SymbolPoolRule.id).where(SymbolPoolRule.pool_id == pool_id))
+    )
+    if rule_ids:
+        await session.execute(
+            delete(SymbolPoolState).where(
+                SymbolPoolState.rule_id.in_(rule_ids),
+                SymbolPoolState.item_key == row.item_key,
+            )
+        )
     await session.delete(row)
     await session.flush()
 
@@ -339,6 +350,12 @@ async def update_rule(session, rule_id: str, body: PoolRuleInput) -> PoolRuleDTO
     )
     if row is None:
         raise AppError(404, "SYMBOL_POOL_RULE_NOT_FOUND", "标的池规则不存在")
+    if body.pool_id != row.pool_id:
+        raise AppError(
+            422,
+            "SYMBOL_POOL_RULE_POOL_MISMATCH",
+            "不支持将规则移动到其它标的池，请在目标标的池中新建规则",
+        )
     await _get_pool(session, body.pool_id)
     for key, value in _rule_fields(body).items():
         setattr(row, key, value)

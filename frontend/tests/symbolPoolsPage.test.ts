@@ -293,7 +293,7 @@ describe('标的池监控页面', () => {
     wrapper.unmount()
   })
 
-  it('支持启停与删除规则', async () => {
+  it('支持启停与删除规则，删除前需二次确认', async () => {
     const wrapper = mount(SymbolPoolsPage)
     await flushPromises()
     const buttons = wrapper.findAll('[data-testid="rule-row"] button')
@@ -305,6 +305,44 @@ describe('标的池监控页面', () => {
       'rule-1',
       expect.objectContaining({ enabled: false, pool_id: 'pool-1', name: '1小时异动' }),
     )
+
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    await wrapper.find('[data-testid="rule-delete-btn"]').trigger('click')
+    await flushPromises()
+    expect(poolApi.deletePoolRule).not.toHaveBeenCalled()
+
+    confirmSpy.mockReturnValue(true)
+    await wrapper.find('[data-testid="rule-delete-btn"]').trigger('click')
+    await flushPromises()
+    expect(poolApi.deletePoolRule).toHaveBeenCalledWith('rule-1')
+    confirmSpy.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('切换交易所时会独立加载对应合约列表', async () => {
+    let resolveBitget: (value: unknown) => void = () => {}
+    vi.mocked(trendsApi.getExchangeTrends).mockImplementation((venue) => {
+      if (venue === 'BITGET') {
+        return new Promise(resolve => {
+          resolveBitget = resolve
+        }) as never
+      }
+      return Promise.resolve({
+        venue: 'BINANCE',
+        contracts: [{ symbol: 'BTCUSDT' }, { symbol: 'ETHUSDT' }],
+      }) as never
+    })
+    const wrapper = mount(SymbolPoolsPage)
+    await flushPromises()
+    // Bitget 合约列表仍在加载时切换到币安，币安列表仍应正常加载
+    await wrapper.find('[data-testid="member-venue-select"]').setValue('BINANCE')
+    await flushPromises()
+    expect(trendsApi.getExchangeTrends).toHaveBeenCalledWith('BINANCE')
+    expect(wrapper.find('[data-testid="member-contract-hint"]').text()).toContain(
+      '已加载 2 个 币安 合约',
+    )
+    resolveBitget({ venue: 'BITGET', contracts: [] })
+    await flushPromises()
     wrapper.unmount()
   })
 })

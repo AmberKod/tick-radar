@@ -360,6 +360,73 @@ async def test_pool_and_member_crud_and_validation(factory, monkeypatch):
             assert missing_pool.value.code == "SYMBOL_POOL_NOT_FOUND"
 
 
+async def test_remove_member_clears_cooldown_state(factory):
+    async with factory() as session:
+        async with session.begin():
+            pool = await service.create_pool(session, PoolCreate(name="冷却状态池"))
+            member, _ = await service.add_member(
+                session,
+                pool.id,
+                PoolMemberCreate(kind="CRYPTO_SPOT", venue="BITGET", symbol="BTCUSDT"),
+            )
+            rule = await service.create_rule(
+                session,
+                PoolRuleInput(
+                    pool_id=pool.id,
+                    name="价格异动",
+                    enabled=True,
+                    conditions=[{"type": "PRICE_ABOVE", "threshold": "1"}],
+                    include_in_app=True,
+                ),
+            )
+            session.add(
+                SymbolPoolState(
+                    rule_id=rule.id,
+                    item_key=member.item_key,
+                    trigger_count=1,
+                )
+            )
+            await session.flush()
+            await service.remove_member(session, pool.id, member.id)
+            state = await session.scalar(
+                select(SymbolPoolState).where(
+                    SymbolPoolState.rule_id == rule.id,
+                    SymbolPoolState.item_key == member.item_key,
+                )
+            )
+            assert state is None
+            # 其它规则的冷却状态不受影响
+            other_rule = await service.create_rule(
+                session,
+                PoolRuleInput(
+                    pool_id=pool.id,
+                    name="另一条规则",
+                    enabled=True,
+                    conditions=[{"type": "PRICE_BELOW", "threshold": "1"}],
+                    include_in_app=True,
+                ),
+            )
+            session.add(
+                SymbolPoolState(
+                    rule_id=other_rule.id,
+                    item_key=member.item_key,
+                    trigger_count=1,
+                )
+            )
+            await session.flush()
+            re_added, _ = await service.add_member(
+                session,
+                pool.id,
+                PoolMemberCreate(kind="CRYPTO_SPOT", venue="BITGET", symbol="BTCUSDT"),
+            )
+            await service.remove_member(session, pool.id, re_added.id)
+            assert (
+                await session.scalar(
+                    select(SymbolPoolState).where(SymbolPoolState.rule_id == other_rule.id)
+                )
+            ) is None
+
+
 async def test_pool_limit_and_rule_crud(factory, monkeypatch):
     async with factory() as session:
         async with session.begin():
@@ -408,6 +475,22 @@ async def test_pool_limit_and_rule_crud(factory, monkeypatch):
             )
             assert updated.name == "价格突破v2" and updated.enabled is True
             assert updated.conditions[0].type == "PRICE_BELOW"
+
+            other_pool = SymbolPool(name="B")
+            session.add(other_pool)
+            await session.flush()
+            with pytest.raises(AppError) as mismatch:
+                await service.update_rule(
+                    session,
+                    created.id,
+                    PoolRuleInput(
+                        pool_id=other_pool.id,
+                        name="移动到其它池",
+                        conditions=[{"type": "PRICE_BELOW", "threshold": "50"}],
+                        include_in_app=True,
+                    ),
+                )
+            assert mismatch.value.code == "SYMBOL_POOL_RULE_POOL_MISMATCH"
 
             session.add(
                 SymbolPoolState(
