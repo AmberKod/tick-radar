@@ -639,6 +639,69 @@ async def test_build_pool_event_notification_card_and_kline():
         "POOL:evt-6:BITGET:AAPLUSDT",
     ]
 
+    # 仅股票触发时，附带同基础代码的关联合约行情，并为该合约生成 K 线
+    related_candles = _FakeCandleService()
+    related = await build_pool_event_notification(
+        event_id="evt-7",
+        rule=rule,
+        pool=_pool(),
+        triggered=[(stock_quote, matched)],
+        related=[contract_quote],
+        now=now,
+        candle_service=related_candles,
+    )
+    related_text = json.dumps(related["card"], ensure_ascii=False)
+    assert "关联标的（未触发）" in related_text
+    assert "美光科技 MUUSDT" in related_text
+    assert "794.81" not in related_text  # 使用 fixture 价格 100000
+    assert "交易所合约" in related_text
+    assert "关联合约/标的行情" in related["body"]
+    assert "美光科技 MUUSDT 现价 100000" in related["body"]
+    assert [c["key"] for c in related["kline_charts"]] == [
+        "POOL:evt-7:BITGET:MUUSDT"
+    ]
+    assert related_candles.calls == [("CX:BITGET:PERP:MUUSDT", "1h", 48, False)]
+
+
+def test_select_related_quotes_matches_base_symbol_and_limits():
+    from cross_market.modules.symbol_pools.application.monitor import select_related_quotes
+
+    members = [
+        SimpleNamespace(item_key="SECURITY:US:MU"),
+        SimpleNamespace(item_key="EXCHANGE_CONTRACT:BITGET:MUUSDT"),
+        SimpleNamespace(item_key="EXCHANGE_CONTRACT:BINANCE:MUUSDT"),
+        SimpleNamespace(item_key="EXCHANGE_CONTRACT:BITGET:AAPLUSDT"),
+    ]
+    stock = _quote(
+        item_key="SECURITY:US:MU",
+        kind="SECURITY",
+        venue=None,
+        symbol="US:MU",
+        display_name="美光科技 US:MU",
+    )
+    bitget = _quote(
+        item_key="EXCHANGE_CONTRACT:BITGET:MUUSDT",
+        symbol="MUUSDT",
+        display_name="美光科技 MUUSDT",
+    )
+    binance = _quote(
+        item_key="EXCHANGE_CONTRACT:BINANCE:MUUSDT",
+        venue="BINANCE",
+        symbol="MUUSDT",
+        display_name="美光科技 MUUSDT",
+    )
+    aapl = _quote(
+        item_key="EXCHANGE_CONTRACT:BITGET:AAPLUSDT",
+        symbol="AAPLUSDT",
+        display_name="苹果 AAPLUSDT",
+    )
+    quotes = {q.item_key: q for q in (stock, bitget, binance, aapl)}
+    related = select_related_quotes(members, quotes, [stock])
+    assert [q.item_key for q in related] == [
+        "EXCHANGE_CONTRACT:BITGET:MUUSDT",
+        "EXCHANGE_CONTRACT:BINANCE:MUUSDT",
+    ]
+
 
 # ---------- 触发、冷却、静默与渠道 ----------
 
@@ -733,6 +796,98 @@ async def test_evaluate_pool_rules_triggers_enqueues_and_respects_cooldown(facto
                 ignore_cooldown=True,
             )
     assert forced["triggered"] == 1 and forced["events"] == 1
+
+
+async def test_evaluate_pool_rules_attaches_related_contract_quotes(factory):
+    async with factory() as session:
+        async with session.begin():
+            channel = await _seed_channel(session)
+            session.add(SymbolPool(id="pool-1", name="美股与合约池"))
+            session.add(
+                SymbolPoolMember(
+                    id="member-stock",
+                    pool_id="pool-1",
+                    kind="SECURITY",
+                    venue=None,
+                    symbol="US:MU",
+                    item_key="SECURITY:US:MU",
+                )
+            )
+            session.add(
+                SymbolPoolMember(
+                    id="member-contract",
+                    pool_id="pool-1",
+                    kind="EXCHANGE_CONTRACT",
+                    venue="BITGET",
+                    symbol="MUUSDT",
+                    item_key="EXCHANGE_CONTRACT:BITGET:MUUSDT",
+                )
+            )
+            session.add(
+                SymbolPoolMember(
+                    id="member-other",
+                    pool_id="pool-1",
+                    kind="EXCHANGE_CONTRACT",
+                    venue="BITGET",
+                    symbol="AAPLUSDT",
+                    item_key="EXCHANGE_CONTRACT:BITGET:AAPLUSDT",
+                )
+            )
+            session.add(
+                SymbolPoolRule(
+                    id="rule-1",
+                    pool_id="pool-1",
+                    name="股票24h异动",
+                    enabled=True,
+                    match_mode="ANY",
+                    conditions=[
+                        {"type": "CHANGE_BELOW", "window": "24h", "threshold": "-3"}
+                    ],
+                    cooldown_seconds=1800,
+                    channel_ids=[channel.id],
+                    include_in_app=True,
+                )
+            )
+    stock = _quote(
+        item_key="SECURITY:US:MU",
+        kind="SECURITY",
+        venue=None,
+        symbol="US:MU",
+        display_name="美光科技 US:MU",
+        price=Decimal("806.37"),
+        change_5m=None,
+        change_1h=None,
+        change_24h=Decimal("-6.22"),
+    )
+    contract = _quote(
+        item_key="EXCHANGE_CONTRACT:BITGET:MUUSDT",
+        symbol="MUUSDT",
+        display_name="美光科技 MUUSDT",
+        price=Decimal("794.81"),
+        change_1h=Decimal("-0.04"),
+        change_24h=Decimal("-1.68"),
+    )
+    other = _quote(
+        item_key="EXCHANGE_CONTRACT:BITGET:AAPLUSDT",
+        symbol="AAPLUSDT",
+        display_name="苹果 AAPLUSDT",
+        price=Decimal("339.44"),
+        change_24h=Decimal("-0.44"),
+    )
+    quotes = {q.item_key: q for q in (stock, contract, other)}
+    now = datetime(2026, 12, 21, 1, 36, tzinfo=UTC)
+    async with factory() as session:
+        async with session.begin():
+            result = await evaluate_pool_rules(session, quotes, now=now)
+    assert result == {"evaluated": 1, "triggered": 1, "events": 1, "skipped": 0}
+    async with factory() as session:
+        outbox = list(await session.scalars(select(NotificationOutbox)))
+        payload = outbox[0].payload
+        card_text = json.dumps(payload["feishu_card"], ensure_ascii=False)
+        assert "关联标的（未触发）" in card_text
+        assert "美光科技 MUUSDT" in card_text and "794.81" in card_text
+        assert "苹果 AAPLUSDT" not in card_text
+        assert [item["symbol"] for item in payload["items"]] == ["US:MU"]
 
 
 async def test_evaluate_pool_rules_skips_quiet_window(factory):

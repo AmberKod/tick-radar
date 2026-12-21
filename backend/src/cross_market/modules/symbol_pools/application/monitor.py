@@ -11,7 +11,10 @@ from sqlalchemy import select
 
 from cross_market.modules.notifications.application import trend_digest as digest
 from cross_market.modules.notifications.application.service import enqueue_for_channel_ids
-from cross_market.modules.notifications.application.symbol_names import load_symbol_names
+from cross_market.modules.notifications.application.symbol_names import (
+    load_symbol_names,
+    normalize_symbol_code,
+)
 from cross_market.modules.symbol_pools.application.quotes import PoolQuote, collect_quotes
 from cross_market.modules.symbol_pools.application.schemas import (
     CONDITION_LABELS,
@@ -30,6 +33,7 @@ from cross_market.shared.exceptions import AppError
 BEIJING = ZoneInfo("Asia/Shanghai")
 KLINE_BARS = 48
 KLINE_MAX_ITEMS = 10
+RELATED_MAX_ITEMS = 6
 _KLINE_INTERVALS = {"5m": ("5m", "5M"), "1h": ("1h", "1H"), "24h": ("1h", "1H"), "7d": ("1h", "1H")}
 
 
@@ -202,15 +206,49 @@ async def _kline_spec(
     return spec, element
 
 
+def _base_symbol(quote: PoolQuote) -> str:
+    """提取标的的基础代码：US:MU / MUUSDT / MUUSDC 都归一到 MU，用于匹配关联标的。"""
+    symbol = str(quote.symbol or "")
+    if quote.kind == "SECURITY":
+        return symbol.split(":")[-1].strip().upper()
+    return normalize_symbol_code(symbol)
+
+
+def select_related_quotes(
+    members: list[SymbolPoolMember],
+    quotes: dict[str, PoolQuote],
+    triggered: list[PoolQuote],
+) -> list[PoolQuote]:
+    """找出池内与触发标的同基础代码、但未触发规则的成员行情（如美股触发时附带对应合约）。"""
+    triggered_keys = {quote.item_key for quote in triggered}
+    bases = {_base_symbol(quote) for quote in triggered if _base_symbol(quote)}
+    if not bases:
+        return []
+    related: list[PoolQuote] = []
+    seen: set[str] = set()
+    for member in members:
+        if member.item_key in triggered_keys or member.item_key in seen:
+            continue
+        quote = quotes.get(member.item_key)
+        if quote is None or quote.price is None or _base_symbol(quote) not in bases:
+            continue
+        related.append(quote)
+        seen.add(member.item_key)
+    related.sort(key=lambda item: 0 if item.kind == "EXCHANGE_CONTRACT" else 1)
+    return related[:RELATED_MAX_ITEMS]
+
+
 async def build_pool_event_notification(
     *,
     event_id: str,
     rule: SymbolPoolRule,
     pool: SymbolPool,
     triggered: list[tuple[PoolQuote, list[dict]]],
+    related: list[PoolQuote] | None = None,
     now: datetime,
     candle_service=None,
 ) -> dict:
+    related = list(related or [])
     local_ts = now.astimezone(BEIJING).strftime("%Y-%m-%d %H:%M")
     first_quote, first_matched = triggered[0]
     count = len(triggered)
@@ -285,9 +323,44 @@ async def build_pool_event_notification(
         )
     digest._append_tables(card_elements, table_columns, table_rows, [1])
 
+    if related:
+        related_columns = [
+            digest._col("symbol", "关联标的（未触发）", "lark_md", "27%"),
+            digest._col("price", "现价", "text", "15%"),
+            digest._col("change_5m", "5m", "options", "10%"),
+            digest._col("change_1h", "1h", "options", "10%"),
+            digest._col("change_24h", "24h", "options", "11%"),
+            digest._col("funding_rate", "资金费率", "options", "13%"),
+            digest._col("kind", "类型", "text", "14%"),
+        ]
+        related_rows = []
+        for quote in related:
+            related_rows.append(
+                {
+                    "symbol": f"**{quote.display_name}**",
+                    "price": digest._fmt_price(quote.price),
+                    "change_5m": digest._pct_option(quote.change_5m),
+                    "change_1h": digest._pct_option(quote.change_1h),
+                    "change_24h": digest._pct_option(quote.change_24h),
+                    "funding_rate": digest._pct_option(quote.funding_rate),
+                    "kind": KIND_LABELS.get(quote.kind, quote.kind),
+                }
+            )
+        digest._append_tables(card_elements, related_columns, related_rows, [1])
+
     kline_charts: list[dict] = []
-    # 同一条通知里可能同时命中股票与合约：优先为命中的交易所合约出 K 线图（最多 2 张）。
-    chart_quotes = [q for q, _ in triggered if q.kind == "EXCHANGE_CONTRACT"][:2]
+    # 优先为命中的交易所合约出 K 线图；仅有股票触发时，为同基础代码的关联合约出图（最多 2 张）。
+    chart_quotes: list[PoolQuote] = []
+    seen_chart_keys: set[str] = set()
+    for quote, _ in triggered:
+        if quote.kind == "EXCHANGE_CONTRACT" and quote.item_key not in seen_chart_keys:
+            chart_quotes.append(quote)
+            seen_chart_keys.add(quote.item_key)
+    for quote in related:
+        if quote.kind == "EXCHANGE_CONTRACT" and quote.item_key not in seen_chart_keys:
+            chart_quotes.append(quote)
+            seen_chart_keys.add(quote.item_key)
+    chart_quotes = chart_quotes[:2]
     for chart_quote in chart_quotes:
         spec, element = await _kline_spec(event_id, chart_quote, rule, candle_service)
         if spec is not None and element is not None:
@@ -328,6 +401,14 @@ async def build_pool_event_notification(
             f"{index}. {quote.display_name} 现价 {digest._fmt_price(quote.price)} | "
             + "；".join(item["text"] for item in matched[:2])
         )
+    if related:
+        lines.append("关联合约/标的行情（未触发）：")
+        for quote in related:
+            lines.append(
+                f"- {quote.display_name} 现价 {digest._fmt_price(quote.price)} | "
+                f"1h {digest._fmt_pct(quote.change_1h)} | "
+                f"24h {digest._fmt_pct(quote.change_24h)}"
+            )
     lines.append("注：数据来自只读观察快照，不构成投资建议。")
     body = "\n".join(lines)[:1800]
 
@@ -415,12 +496,16 @@ async def evaluate_pool_rules(
             continue
         event_id = str(uuid4())
         triggered = [(quote, matched) for quote, matched, _ in candidates]
+        related = select_related_quotes(
+            members, quotes, [quote for quote, _ in triggered]
+        )
         try:
             notification = await build_pool_event_notification(
                 event_id=event_id,
                 rule=rule,
                 pool=pool,
                 triggered=triggered,
+                related=related,
                 now=now,
                 candle_service=candle_service,
             )
