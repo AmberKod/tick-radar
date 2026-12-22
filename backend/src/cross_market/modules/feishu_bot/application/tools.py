@@ -46,16 +46,49 @@ TOOL_SPECS: list[dict] = [
             "name": "get_quote",
             "description": (
                 "查询 TickRadar 缓存中的最新行情。支持交易所 USDT 永续合约"
-                "（如 BTCUSDT、BITGET:ETHUSDT、BINANCE:BTCUSDT）与证券"
+                "（如 BTCUSDT、AAPLUSDT、MUUSDT、BITGET:ETHUSDT）与证券"
                 "（如 US:AAPL、HK:00700、CN:600519）。"
+                "用户问「合约」时必须传 market_type=CONTRACT（股票类合约代码为 AAPLUSDT、"
+                "MUUSDT 这种「基础代码+USDT」形式，不知道代码先调用 search_symbols）。"
                 "返回的 market_state_label 是时段中文标签，回答时必须原样引用。"
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "symbol": {"type": "string", "description": "标的代码"},
+                    "symbol": {
+                        "type": "string",
+                        "description": "标的代码，如 US:AAPL、AAPLUSDT、BTCUSDT",
+                    },
+                    "market_type": {
+                        "type": "string",
+                        "enum": ["AUTO", "SECURITY", "CONTRACT"],
+                        "description": "AUTO 自动识别；问合约传 CONTRACT；问股票/证券传 SECURITY",
+                    },
                 },
                 "required": ["symbol"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_symbols",
+            "description": (
+                "按中文名或代码关键词搜索 TickRadar 已覆盖的标的"
+                "（标的池成员、交易所 USDT 永续合约、"
+                "缓存证券），返回 kind（SECURITY / EXCHANGE_CONTRACT）、venue、symbol 与中文名。"
+                "用户提到「合约」或不确定代码时先调用它，例如搜索「苹果」可找到 AAPLUSDT 合约"
+                "与 US:AAPL 证券。"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "keyword": {
+                        "type": "string",
+                        "description": "中文名或代码关键词，如「苹果」「美光」「AAPL」「BTC」",
+                    },
+                },
+                "required": ["keyword"],
             },
         },
     },
@@ -67,13 +100,23 @@ TOOL_SPECS: list[dict] = [
                 "查询指定标的的 K 线、技术指标与形态分析（趋势、均线、MACD、KDJ、RSI、BOLL、"
                 "量价、支撑压力、K 线形态），同时返回最新行情摘要；调用后系统会自动把 K 线图"
                 "附在回答卡片下方。支持证券（US:AAPL、HK:00700、CN:600519）与 USDT 永续合约"
-                "（BTCUSDT、BITGET:BTCUSDT、BINANCE:BTCUSDT）。"
+                "（BTCUSDT、AAPLUSDT、MUUSDT、BITGET:BTCUSDT）。"
+                "用户问「XX 合约」时必须传 market_type=CONTRACT 并使用合约代码（如 AAPLUSDT），"
+                "不得用 US:AAPL 等证券代码代替合约；不知道合约代码先调用 search_symbols。"
                 "用户询问走势、形态、技术面或 K 线时必须调用。"
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "symbol": {"type": "string", "description": "标的代码"},
+                    "symbol": {
+                        "type": "string",
+                        "description": "标的代码，如 US:AAPL、AAPLUSDT、BTCUSDT",
+                    },
+                    "market_type": {
+                        "type": "string",
+                        "enum": ["AUTO", "SECURITY", "CONTRACT"],
+                        "description": "AUTO 自动识别；问合约传 CONTRACT；问股票/证券传 SECURITY",
+                    },
                     "interval": {
                         "type": "string",
                         "enum": ["1h", "1d"],
@@ -348,8 +391,49 @@ class BotDataProvider:
             count = KLINE_DEFAULT_BARS
         return max(KLINE_MIN_BARS, min(count, KLINE_MAX_BARS))
 
-    async def _kline_targets(self, raw: str) -> list[tuple[str, str | None, str]]:
+    async def _contract_targets(self, raw: str) -> list[tuple[str, str]]:
+        """解析合约查询：显式 `VENUE:SYMBOL` 优先，其余补 USDT 后缀并优先已缓存场所。"""
+        text = raw
+        if ":" in raw:
+            prefix, rest = raw.split(":", 1)
+            if prefix in CONTRACT_VENUES and rest:
+                return [(prefix, rest)]
+            if prefix in STOCK_PREFIXES and rest:
+                text = rest
+        code = text if text.endswith("USDT") else f"{text}USDT"
+        cached = [venue for venue in CONTRACT_VENUES if await self._contract_quote(venue, code)]
+        ordered = cached + [venue for venue in CONTRACT_VENUES if venue not in cached]
+        return [(venue, code) for venue in ordered]
+
+    async def _security_targets(self, raw: str) -> list[tuple[str, str | None, str]]:
+        if ":" in raw:
+            prefix, rest = raw.split(":", 1)
+            if prefix in STOCK_PREFIXES and rest:
+                return [("SECURITY", None, f"{prefix}:{rest}")]
+            return []
+        for prefix in STOCK_PREFIXES:
+            if await self._stock_quote(f"{prefix}:{raw}") is not None:
+                return [("SECURITY", None, f"{prefix}:{raw}")]
+        if raw.isalpha():
+            # 未在缓存中的美股代码：直接尝试历史日线，由数据源决定是否存在。
+            return [("SECURITY", None, f"US:{raw}")]
+        if raw.isdigit():
+            prefix = "CN" if len(raw) == 6 else "HK"
+            return [("SECURITY", None, f"{prefix}:{raw}")]
+        return []
+
+    async def _kline_targets(
+        self, raw: str, market_type: str = "AUTO"
+    ) -> list[tuple[str, str | None, str]]:
         """解析 K 线标的：显式前缀 → 缓存命中的合约/证券 → 按代码形态兜底。"""
+        mode = (market_type or "AUTO").strip().upper()
+        if mode == "CONTRACT":
+            return [
+                ("EXCHANGE_CONTRACT", venue, code)
+                for venue, code in await self._contract_targets(raw)
+            ]
+        if mode == "SECURITY":
+            return await self._security_targets(raw)
         if ":" in raw:
             prefix, rest = raw.split(":", 1)
             if prefix in STOCK_PREFIXES and rest:
@@ -596,20 +680,26 @@ class BotDataProvider:
         )
 
     async def get_kline_analysis(
-        self, symbol: str, *, interval: str = "", limit: Any = KLINE_DEFAULT_BARS
+        self,
+        symbol: str,
+        *,
+        interval: str = "",
+        limit: Any = KLINE_DEFAULT_BARS,
+        market_type: str = "AUTO",
     ) -> dict:
         """获取 K 线、技术指标与形态分析；`_chart` 供执行器取出渲染图片，不进入模型上下文。"""
         raw = "".join((symbol or "").split()).upper()
         if not raw:
             return {"error": "EMPTY_SYMBOL", "message": "请提供标的代码"}
         count = self._kline_limit(limit)
-        targets = await self._kline_targets(raw)
+        mode = (market_type or "AUTO").strip().upper()
+        targets = await self._kline_targets(raw, mode)
         if not targets:
             return {
                 "error": "KLINE_NOT_FOUND",
                 "message": (
                     f"未找到 {raw} 对应的标的，可尝试 US:AAPL、HK:00700、CN:600519、"
-                    "BTCUSDT 或 BITGET:BTCUSDT"
+                    "AAPLUSDT、BTCUSDT，或先用 search_symbols 搜索代码"
                 ),
             }
         last_error: dict | None = None
@@ -626,12 +716,44 @@ class BotDataProvider:
             if "error" not in result:
                 return result
             last_error = result
+        if mode == "CONTRACT" and last_error is not None:
+            last_error = {
+                **last_error,
+                "message": (
+                    f"{last_error.get('message') or '合约 K 线不可用'}；"
+                    f"若不确定合约代码，请先调用 search_symbols 搜索（{raw} 对应代码形如 "
+                    f"{raw.replace('US:', '').replace('HK:', '').replace('CN:', '')}USDT）"
+                ),
+            }
         return last_error or {"error": "KLINE_UNAVAILABLE", "message": "K 线数据暂不可用"}
 
-    async def get_quote(self, symbol: str) -> dict:
+    async def get_quote(self, symbol: str, *, market_type: str = "AUTO") -> dict:
         raw = "".join((symbol or "").split()).upper()
         if not raw:
             return {"error": "EMPTY_SYMBOL", "message": "请提供标的代码"}
+        mode = (market_type or "AUTO").strip().upper()
+        if mode == "CONTRACT":
+            for venue, code in await self._contract_targets(raw):
+                quote = await self._contract_quote(venue, code)
+                if quote:
+                    return quote
+            return {
+                "error": "QUOTE_NOT_FOUND",
+                "message": (
+                    f"未找到 {raw} 对应的 USDT 永续合约；可先调用 search_symbols 搜索合约代码"
+                    "（股票类合约如 AAPLUSDT、MUUSDT）"
+                ),
+            }
+        if mode == "SECURITY":
+            targets = await self._security_targets(raw)
+            for _, _, target_symbol in targets:
+                quote = await self._stock_quote(target_symbol)
+                if quote:
+                    return quote
+            return {
+                "error": "QUOTE_NOT_FOUND",
+                "message": f"未找到 {raw} 的证券行情，可尝试 US:AAPL、HK:00700、CN:600519",
+            }
         if ":" in raw:
             prefix, rest = raw.split(":", 1)
             if prefix in STOCK_PREFIXES and rest:
@@ -667,6 +789,129 @@ class BotDataProvider:
                 "BTCUSDT 或 BITGET:BTCUSDT"
             ),
         }
+
+    @staticmethod
+    def _contract_base(symbol: str) -> str:
+        upper = symbol.upper()
+        for suffix in ("USDT", "USDC", "BUSD", "USD"):
+            if upper.endswith(suffix) and len(upper) > len(suffix):
+                return upper[: -len(suffix)]
+        return upper
+
+    async def search_symbols(self, keyword: str, *, limit: int = 12) -> dict:
+        """按中文名或代码关键词搜索标的池成员、合约快照与缓存证券，返回可用的代码与场所。"""
+        text = "".join((keyword or "").split())
+        if not text:
+            return {"error": "EMPTY_KEYWORD", "message": "请提供标的名称或代码关键词"}
+        upper = text.upper()
+        try:
+            count = max(1, min(int(limit), 30))
+        except (TypeError, ValueError):
+            count = 12
+        if self.session_factory is not None:
+            async with self.session_factory() as session:
+                names = await load_symbol_names(session)
+        else:
+            names = await load_symbol_names(None)
+        items: list[dict] = []
+        seen: set[tuple] = set()
+
+        def add(item: dict) -> None:
+            key = (item.get("kind"), item.get("venue"), item.get("symbol"))
+            if key not in seen and len(items) < count:
+                seen.add(key)
+                items.append(item)
+
+        # 1) 标的池成员（带中文展示名，最贴近用户语境）
+        if self.session_factory is not None:
+            try:
+                for pool in await self.list_pools():
+                    for member in pool.get("members") or []:
+                        name = str(member.get("name") or "")
+                        symbol = str(member.get("symbol") or "")
+                        if text in name or (upper.isascii() and upper in symbol.upper()):
+                            entry = {
+                                "kind": member.get("kind"),
+                                "venue": member.get("venue"),
+                                "symbol": symbol,
+                                "name": name or names.get(self._contract_base(symbol), symbol),
+                                "in_pool": pool.get("name"),
+                            }
+                            quote = member.get("quote") or {}
+                            if quote.get("price") is not None:
+                                entry["price"] = quote.get("price")
+                            add(entry)
+            except Exception:  # noqa: BLE001 - 标的池查询失败不影响全局搜索
+                pass
+        # 2) 中文名/基础代码匹配到的合约与证券
+        matched_bases = {
+            base.upper()
+            for base, name in names.items()
+            if text in str(name) or (upper.isascii() and upper in base.upper())
+        }
+        for venue in CONTRACT_VENUES:
+            contracts, _meta = await self._trends_snapshot(venue)
+            ranked: list[tuple[int, str]] = []
+            for symbol in contracts:
+                sym = symbol.upper()
+                base = self._contract_base(sym)
+                if upper.isascii() and upper in sym:
+                    if base == upper or base in matched_bases:
+                        priority = 0
+                    elif base.startswith(upper):
+                        priority = 1
+                    else:
+                        priority = 2
+                elif base in matched_bases:
+                    priority = 0
+                else:
+                    continue
+                ranked.append((priority, sym))
+            for _priority, sym in sorted(ranked)[:count]:
+                item = contracts.get(sym) or {}
+                add(
+                    {
+                        "kind": "EXCHANGE_CONTRACT",
+                        "venue": venue,
+                        "symbol": sym,
+                        "name": names.get(self._contract_base(sym)) or sym,
+                        "price": _text(item.get("last_price")),
+                        "change_24h_pct": _text(item.get("change_24h_pct")),
+                    }
+                )
+        if self.redis is not None:
+            try:
+                keys = sorted([key async for key in self.redis.scan_iter(match="market:quote:*")])
+            except Exception:  # noqa: BLE001
+                keys = []
+            for key in keys:
+                symbol = str(key).split("market:quote:", 1)[-1]
+                data = await self._read_json(str(key)) or {}
+                name = str(data.get("name") or "")
+                base = symbol.split(":")[-1].upper()
+                if not (
+                    text in name
+                    or (upper.isascii() and upper in symbol.upper())
+                    or base in matched_bases
+                ):
+                    continue
+                add(
+                    {
+                        "kind": "SECURITY",
+                        "symbol": symbol,
+                        "name": name or names.get(base) or symbol,
+                        "price": _text(data.get("price")),
+                        "change_percent": _text(data.get("change_percent")),
+                    }
+                )
+        if not items:
+            return {
+                "error": "SYMBOL_NOT_FOUND",
+                "message": (
+                    f"未找到与「{text}」匹配的标的，可尝试代码（如 AAPL、AAPLUSDT、BTCUSDT）"
+                ),
+            }
+        return {"items": items[:count]}
 
     async def _member_quote(self, member) -> dict | None:
         if member.kind == "EXCHANGE_CONTRACT" and member.venue:
@@ -773,13 +1018,21 @@ class BotToolExecutor:
 
     async def execute(self, name: str, arguments: dict) -> dict:
         args = arguments if isinstance(arguments, dict) else {}
+        market_type = str(args.get("market_type") or "AUTO")
         if name == "get_quote":
-            return await self.provider.get_quote(str(args.get("symbol") or ""))
+            return await self.provider.get_quote(
+                str(args.get("symbol") or ""), market_type=market_type
+            )
+        if name == "search_symbols":
+            return await self.provider.search_symbols(
+                str(args.get("keyword") or ""), limit=args.get("limit", 12)
+            )
         if name == "get_kline_analysis":
             result = await self.provider.get_kline_analysis(
                 str(args.get("symbol") or ""),
                 interval=str(args.get("interval") or ""),
                 limit=args.get("limit", KLINE_DEFAULT_BARS),
+                market_type=market_type,
             )
             chart = result.pop("_chart", None) if isinstance(result, dict) else None
             if isinstance(chart, dict):

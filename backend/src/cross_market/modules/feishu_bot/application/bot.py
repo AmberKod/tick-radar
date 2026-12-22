@@ -49,6 +49,9 @@ KLINE_INTENT_RE = re.compile(
     r"走势|形态|技术面|技术分析|K线|k线|趋势|均线|MACD|RSI|KDJ|布林|支撑|压力|"
     r"分析|怎么走|怎么看|后续"
 )
+# 明确问合约/永续且没给出 USDT 合约代码：必须先 search_symbols 找到合约代码，避免用证券冒充。
+CONTRACT_INTENT_RE = re.compile(r"合约|永续|perp|futures", re.IGNORECASE)
+CONTRACT_CODE_RE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{2,12}USDT(?![A-Za-z0-9])")
 
 
 def needs_live_data(question: str) -> bool:
@@ -57,6 +60,11 @@ def needs_live_data(question: str) -> bool:
 
 def needs_kline(question: str) -> bool:
     return bool(KLINE_INTENT_RE.search(question or ""))
+
+
+def needs_contract_search(question: str) -> bool:
+    text = question or ""
+    return bool(CONTRACT_INTENT_RE.search(text)) and not bool(CONTRACT_CODE_RE.search(text))
 
 
 def _num(value: object) -> float | None:
@@ -473,7 +481,12 @@ class FeishuBotRuntime:
             card: dict
             # 每次问答使用独立执行器收集 K 线图，避免并发请求互相串图。
             executor = self.tools.fork() if hasattr(self.tools, "fork") else self.tools
-            required_tools = ("get_kline_analysis",) if needs_kline(question) else ()
+            required: list[str] = []
+            if needs_contract_search(question):
+                required.append("search_symbols")
+            if needs_kline(question):
+                required.append("get_kline_analysis")
+            required_tools = tuple(required)
             try:
                 answer = await self.llm.answer(
                     question=question,

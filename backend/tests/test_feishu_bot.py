@@ -511,7 +511,7 @@ class FakeLlm:
 
 
 class FakeProvider:
-    async def get_quote(self, symbol: str) -> dict:
+    async def get_quote(self, symbol: str, *, market_type: str = "AUTO") -> dict:
         if symbol.upper() != "BTCUSDT":
             return {"error": "QUOTE_NOT_FOUND", "message": f"未找到 {symbol}"}
         return {
@@ -526,6 +526,27 @@ class FakeProvider:
             "funding_rate": "0.01",
             "quality_status": "OK",
             "source_time": "2026-12-21T10:00:00Z",
+        }
+
+    async def search_symbols(self, keyword: str, *, limit: int = 12) -> dict:
+        if keyword not in ("苹果", "AAPL"):
+            return {"error": "SYMBOL_NOT_FOUND", "message": f"未找到与「{keyword}」匹配的标的"}
+        return {
+            "items": [
+                {
+                    "kind": "SECURITY",
+                    "symbol": "US:AAPL",
+                    "name": "苹果",
+                    "price": "210",
+                },
+                {
+                    "kind": "EXCHANGE_CONTRACT",
+                    "venue": "BITGET",
+                    "symbol": "AAPLUSDT",
+                    "name": "苹果",
+                    "price": "209.5",
+                },
+            ]
         }
 
     async def list_pools(self) -> list[dict]:
@@ -565,7 +586,9 @@ class FakeProvider:
     async def list_positions(self) -> dict:
         return {"items": []}
 
-    async def get_kline_analysis(self, symbol: str, *, interval: str = "", limit=60) -> dict:
+    async def get_kline_analysis(
+        self, symbol: str, *, interval: str = "", limit=60, market_type: str = "AUTO"
+    ) -> dict:
         return {
             "symbol": symbol,
             "kind": "SECURITY",
@@ -1414,3 +1437,228 @@ async def test_bot_answer_attaches_kline_image_and_falls_back_when_upload_fails(
 
     await runtime.close()
     await redis.aclose()
+
+
+async def test_bot_kline_tool_distinguishes_contract_and_security():
+    from datetime import UTC, datetime, timedelta
+
+    class FakeHistory:
+        def __init__(self):
+            self.calls: list[tuple] = []
+
+        async def get_history(self, symbol, limit=120, adjustment="raw"):
+            self.calls.append((symbol, limit, adjustment))
+            bars = _sample_bars(limit)
+            return SimpleNamespace(
+                symbol=symbol,
+                source="futu_openapi",
+                data_as_of=datetime(2026, 12, 20, tzinfo=UTC).date(),
+                bars=[
+                    SimpleNamespace(
+                        date=datetime.fromisoformat(item["date"]).date(),
+                        open=str(item["open"]),
+                        high=str(item["high"]),
+                        low=str(item["low"]),
+                        close=str(item["close"]),
+                        volume=str(item["volume"]),
+                    )
+                    for item in bars
+                ],
+            )
+
+    class FakeCandles:
+        def __init__(self):
+            self.calls: list[tuple] = []
+
+        async def get_candles(self, symbol, interval, limit, refresh=False):
+            self.calls.append((symbol, interval, limit, refresh))
+            base = datetime(2026, 12, 20, tzinfo=UTC)
+            bars = []
+            price = 200.0
+            for index in range(limit):
+                opening = price
+                close = price + 1
+                bars.append(
+                    SimpleNamespace(
+                        open_time_utc=base + timedelta(hours=index),
+                        open=str(opening),
+                        high=str(max(opening, close) + 0.5),
+                        low=str(min(opening, close) - 0.5),
+                        close=str(close),
+                        volume="100",
+                    )
+                )
+                price = close
+            return SimpleNamespace(
+                bars=bars,
+                source="bitget_usdt_futures_public",
+                quality_status="OK",
+                received_at=base,
+                error=None,
+            )
+
+    redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    await redis.set(
+        "exchange_trends:bitget:v1",
+        json.dumps(
+            {
+                "venue": "BITGET",
+                "quality_status": "OK",
+                "received_at": "2026-12-21T10:00:00Z",
+                "contracts": [
+                    {"symbol": "AAPLUSDT", "last_price": "209.5", "change_24h_pct": "1.1"},
+                    {"symbol": "MUUSDT", "last_price": "95.2", "change_24h_pct": "-2.3"},
+                    {"symbol": "MUSDT", "last_price": "0.5"},
+                    {"symbol": "MUUUSDT", "last_price": "0.1"},
+                ],
+            }
+        ),
+    )
+    await redis.set(
+        "market:quote:US:AAPL",
+        json.dumps(
+            {
+                "symbol": "US:AAPL",
+                "name": "苹果",
+                "price": "210",
+                "change": "2",
+                "change_percent": "0.96",
+                "market_state": "REGULAR_SESSION",
+                "received_at": "2026-12-21T15:00:00Z",
+            }
+        ),
+    )
+    await redis.set(
+        "market:quote:US:MU",
+        json.dumps(
+            {
+                "symbol": "US:MU",
+                "name": "美光科技",
+                "price": "96",
+                "change": "-2.1",
+                "change_percent": "-2.14",
+                "market_state": "REGULAR_SESSION",
+                "received_at": "2026-12-21T15:00:00Z",
+            }
+        ),
+    )
+    history = FakeHistory()
+    candles = FakeCandles()
+    provider = BotDataProvider(
+        session_factory=None,
+        redis=redis,
+        history_service=history,
+        candle_service=candles,
+    )
+    executor = BotToolExecutor(provider)
+
+    # 问「苹果合约」：market_type=CONTRACT 必须命中 AAPLUSDT 永续，而不是 US:AAPL 证券
+    quote = await executor.execute("get_quote", {"symbol": "AAPL", "market_type": "CONTRACT"})
+    assert quote["kind"] == "EXCHANGE_CONTRACT"
+    assert quote["venue"] == "BITGET"
+    assert quote["symbol"] == "AAPLUSDT"
+    assert quote["market_state"] == "ALWAYS_OPEN"
+    # 问证券：market_type=SECURITY 命中 US:AAPL
+    security = await executor.execute("get_quote", {"symbol": "AAPL", "market_type": "SECURITY"})
+    assert security["kind"] == "SECURITY"
+    assert security["symbol"] == "US:AAPL"
+    assert security["market_state_label"] == "常规交易时段（盘中）"
+    # AUTO 对裸代码优先已有证券缓存（问股票时的默认行为不变）
+    auto = await executor.execute("get_quote", {"symbol": "AAPL"})
+    assert auto["kind"] == "SECURITY"
+
+    contract = await executor.execute(
+        "get_kline_analysis",
+        {"symbol": "AAPL", "market_type": "CONTRACT", "limit": 30},
+    )
+    assert contract["kind"] == "EXCHANGE_CONTRACT"
+    assert contract["symbol"] == "BITGET:AAPLUSDT"
+    assert contract["venue"] == "BITGET"
+    assert contract["analysis"]["sufficient"] is True
+    assert candles.calls == [("CX:BITGET:PERP:AAPLUSDT", "1h", 30, False)]
+    assert len(executor.charts) == 1
+    assert executor.charts[0]["key"] == "BOT:BITGET:AAPLUSDT:1h"
+
+    stock = await executor.execute(
+        "get_kline_analysis",
+        {"symbol": "US:AAPL", "market_type": "SECURITY", "limit": 30},
+    )
+    assert stock["kind"] == "SECURITY"
+    assert stock["symbol"] == "US:AAPL"
+    assert history.calls == [("US:AAPL", 30, "raw")]
+
+    # 合约查不到时给出 search_symbols 提示，而不是默默用证券代替
+    missing = await executor.execute("get_quote", {"symbol": "NOTREAL", "market_type": "CONTRACT"})
+    assert missing["error"] == "QUOTE_NOT_FOUND"
+    assert "search_symbols" in missing["message"]
+
+    # search_symbols：中文名能同时找到证券与合约，且精确 base 优先于噪声代码
+    found = await executor.execute("search_symbols", {"keyword": "苹果"})
+    keys = [(item["kind"], item["symbol"]) for item in found["items"]]
+    assert ("SECURITY", "US:AAPL") in keys
+    assert ("EXCHANGE_CONTRACT", "AAPLUSDT") in keys
+    mu = await executor.execute("search_symbols", {"keyword": "美光"})
+    mu_keys = [(item["kind"], item["symbol"]) for item in mu["items"]]
+    assert ("EXCHANGE_CONTRACT", "MUUSDT") in mu_keys
+    assert ("SECURITY", "US:MU") in mu_keys
+    assert mu_keys.index(("EXCHANGE_CONTRACT", "MUUSDT")) < mu_keys.index(
+        ("EXCHANGE_CONTRACT", "MUUUSDT")
+    )
+    by_code = await executor.execute("search_symbols", {"keyword": "AAPL"})
+    code_keys = [(item["kind"], item["symbol"]) for item in by_code["items"]]
+    assert ("EXCHANGE_CONTRACT", "AAPLUSDT") in code_keys
+    assert ("SECURITY", "US:AAPL") in code_keys
+    unknown = await executor.execute("search_symbols", {"keyword": "不存在的标的"})
+    assert unknown["error"] == "SYMBOL_NOT_FOUND"
+
+    await redis.aclose()
+
+
+async def test_bot_contract_question_requires_symbol_search():
+    redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    runtime, api, llm = _runtime(redis)
+
+    await runtime.handle_message(
+        _message_payload(
+            message_id="om_contract_1",
+            content=json.dumps({"text": "苹果和美光的合约现在什么走势？"}),
+        )
+    )
+    await _drain(runtime)
+    assert llm.calls[-1]["required_tools"] == ("search_symbols", "get_kline_analysis")
+
+    # 已经给出 USDT 合约代码时不必强制搜索
+    await runtime.handle_message(
+        _message_payload(
+            message_id="om_contract_2",
+            content=json.dumps({"text": "AAPLUSDT 合约走势？"}),
+        )
+    )
+    await _drain(runtime)
+    assert llm.calls[-1]["required_tools"] == ("get_kline_analysis",)
+
+    # 普通证券走势问题不强制搜索合约
+    await runtime.handle_message(
+        _message_payload(
+            message_id="om_contract_3",
+            content=json.dumps({"text": "苹果现在什么走势？"}),
+        )
+    )
+    await _drain(runtime)
+    assert llm.calls[-1]["required_tools"] == ("get_kline_analysis",)
+
+    await runtime.close()
+    await redis.aclose()
+
+
+def test_system_prompt_forbids_contract_mislabel_and_market_state_override():
+    from cross_market.modules.feishu_bot.infrastructure.llm import build_system_prompt
+
+    prompt = build_system_prompt()
+    assert "证券与合约是不同标的" in prompt
+    assert "search_symbols" in prompt
+    assert "AAPLUSDT" in prompt and "MUUSDT" in prompt
+    assert "不得用 US:AAPL 等证券行情冒充合约行情" in prompt
+    assert "不得在未搜索确认前断言某标的没有合约" in prompt
+    assert "不得补充「实际已收盘/实际盘中/盘前」等相反判断或质疑" in prompt
+    assert "interval_label" in prompt
