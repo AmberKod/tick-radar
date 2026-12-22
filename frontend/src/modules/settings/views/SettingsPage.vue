@@ -6,6 +6,7 @@ import { RefreshCw, Send, ShieldCheck, BellRing, Cpu, ArrowUpRight, Radio, Walle
 import { getChannels, testNotification } from '../../notifications/api'
 import {
   channelTypeLabels,
+  isPushChannel,
   listNotificationChannels,
   type NotificationChannelItem,
 } from '../../notifications/api/channels'
@@ -109,7 +110,7 @@ async function refresh() {
     const failedParts: string[] = []
     if (chRes.status === 'fulfilled') channels.value = chRes.value
     else failedParts.push(`通知渠道状态（${errorMessage(chRes.reason)}）`)
-    if (instancesRes.status === 'fulfilled') channelInstances.value = instancesRes.value.items
+    if (instancesRes.status === 'fulfilled') channelInstances.value = instancesRes.value.items.filter(isPushChannel)
     if (bitgetRes.status === 'fulfilled') {
       bitgetSettings.value = bitgetRes.value
       bitgetForm.value = { api_key: '', api_secret: '', passphrase: '' }

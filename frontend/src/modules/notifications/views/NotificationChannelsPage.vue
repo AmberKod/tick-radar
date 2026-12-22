@@ -21,6 +21,7 @@ import {
 const TYPE_OPTIONS: { value: ChannelInstanceType; label: string; hint: string }[] = [
   { value: 'FEISHU', label: '飞书群自定义机器人', hint: '群 Webhook，支持交互卡片与可选签名校验' },
   { value: 'FEISHU_APP', label: '飞书应用机器人（自建应用）', hint: 'OpenAPI IM v1，支持私聊个人（open_id）或指定群聊（chat_id）' },
+  { value: 'FEISHU_BOT', label: '飞书交互机器人（长连接）', hint: '独立应用长连接接收消息与卡片回调，接本地大模型问答，仅用于交互不参与通知推送' },
   { value: 'EMAIL', label: '邮件通知（SMTP）', hint: '支持 163 / QQ / Gmail / 企业邮箱，可建多个不同收件组' },
   { value: 'TELEGRAM', label: 'Telegram Bot', hint: '支持私聊、群组与频道，可选独立 HTTP(S) 代理' },
   { value: 'BARK', label: 'Bark 推送', hint: 'iOS 强提醒推送，支持自建服务地址' },
@@ -160,12 +161,20 @@ async function submit() {
   notice.value = ''
   try {
     const payload: NotificationChannelInput = { ...form.value, name: form.value.name.trim() }
+    // 交互机器人不参与通知推送，始终不作为默认推送渠道。
+    if (payload.channel_type === 'FEISHU_BOT') payload.is_default = false
     if (editingId.value) {
       await updateNotificationChannel(editingId.value, payload)
-      notice.value = `已更新通知渠道「${payload.name}」，后台 Worker 会自动加载。`
+      notice.value =
+        payload.channel_type === 'FEISHU_BOT'
+          ? `已更新交互机器人「${payload.name}」，后台机器人进程会自动重连。`
+          : `已更新通知渠道「${payload.name}」，后台 Worker 会自动加载。`
     } else {
       await createNotificationChannel(payload)
-      notice.value = `已新增通知渠道「${payload.name}」，现在可在预警规则、尾盘提醒或定时趋势播报中勾选它。`
+      notice.value =
+        payload.channel_type === 'FEISHU_BOT'
+          ? `已新增交互机器人「${payload.name}」，后台机器人进程会在 15 秒内自动连接飞书长连接。`
+          : `已新增通知渠道「${payload.name}」，现在可在预警规则、尾盘提醒或定时趋势播报中勾选它。`
     }
     modalOpen.value = false
     editingItem.value = null
@@ -373,13 +382,15 @@ onBeforeUnmount(() => {
                 </span>
               </td>
               <td>
-                <span v-if="item.is_default" class="nc-default-badge">默认渠道</span>
+                <span v-if="item.channel_type === 'FEISHU_BOT'" class="nc-muted">交互专用</span>
+                <span v-else-if="item.is_default" class="nc-default-badge">默认渠道</span>
                 <span v-else class="nc-muted">按规则绑定</span>
               </td>
               <td class="nc-time-cell">{{ beijingTime(item.updated_at) }}</td>
               <td>
                 <div class="nc-row-actions">
                   <NButton
+                    v-if="item.channel_type !== 'FEISHU_BOT'"
                     size="tiny"
                     type="primary"
                     :disabled="!item.enabled"
@@ -457,6 +468,27 @@ onBeforeUnmount(() => {
             <label v-if="editingItem?.secret_configured" class="nc-check nc-wide">
               <input v-model="form.clear_secret" type="checkbox"><span>清除已保存的签名密钥</span>
             </label>
+          </div>
+
+          <!-- 飞书交互机器人（长连接） -->
+          <div v-else-if="form.channel_type === 'FEISHU_BOT'" class="nc-form-grid">
+            <label>平台域名
+              <select v-model="form.feishu_domain">
+                <option value="https://open.feishu.cn">飞书国内（open.feishu.cn）</option>
+                <option value="https://open.larksuite.com">Lark 国际（open.larksuite.com）</option>
+              </select>
+            </label>
+            <label>App ID
+              <input v-model.trim="form.app_id" required maxlength="128" placeholder="cli_a1b2c3..." data-testid="channel-bot-appid-input">
+            </label>
+            <label class="nc-wide">App Secret
+              <input v-model="form.app_secret" type="password" autocomplete="new-password" maxlength="256" :required="!editingItem?.app_secret_configured" :placeholder="editingItem?.app_secret_configured ? '留空则保留已保存 Secret' : '填写交互机器人应用的 App Secret'" data-testid="channel-bot-appsecret-input">
+            </label>
+            <small class="nc-wide">
+              请使用另一个飞书自建应用：开启机器人能力，在「事件与回调」选择<strong>使用长连接接收事件</strong>并订阅
+              <code>im.message.receive_v1</code> 与 <code>card.action.trigger</code>，开通单聊/群 @ 消息读取与发送、更新卡片权限后发布版本。
+              该渠道只用于对话交互，不会出现在通知推送目标中。
+            </small>
           </div>
 
           <!-- 飞书应用机器人 -->
@@ -547,7 +579,7 @@ onBeforeUnmount(() => {
 
           <div class="nc-flags">
             <label class="nc-check"><input v-model="form.enabled" type="checkbox"><span>启用该渠道</span></label>
-            <label class="nc-check"><input v-model="form.is_default" type="checkbox"><span>设为默认渠道（规则未指定渠道时自动发送）</span></label>
+            <label v-if="form.channel_type !== 'FEISHU_BOT'" class="nc-check"><input v-model="form.is_default" type="checkbox"><span>设为默认渠道（规则未指定渠道时自动发送）</span></label>
           </div>
 
           <div class="nc-submit-row">

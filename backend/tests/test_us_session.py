@@ -306,3 +306,62 @@ def test_overnight_is_recognised_by_the_interpreted_provider_value():
     assert state is CalendarState.OVERNIGHT_SESSION
     assert raw == "overnight"
     assert "overnight" in reason
+
+
+# --- 本地交易日历判定美股常规时段（含美东夏令时） --------------------------
+
+
+@pytest.fixture(scope="module")
+def calendar():
+    import asyncio
+
+    from cross_market.modules.market_calendar.application.service import CalendarService
+
+    service = CalendarService()
+    asyncio.run(service.warmup())
+    return service
+
+
+def us_present(calendar, now, *, us_session=None):
+    service = QuoteService(None, None, None, calendar=calendar)
+    return service.present(QuoteService.empty("US:AAPL", "", ""), now, us_session)
+
+
+@pytest.mark.parametrize(
+    "now,expected",
+    [
+        # 冬令时（EST，UTC-5）：美东 09:29 在常规时段外，09:30 开盘
+        (datetime(2026, 3, 6, 14, 29, tzinfo=UTC), "OUTSIDE_REGULAR_SESSION"),
+        (datetime(2026, 3, 6, 14, 30, tzinfo=UTC), "REGULAR_SESSION"),
+        # 夏令时（EDT，UTC-4）：2026-03-08 切换，3/9 开盘提前到 13:30 UTC
+        (datetime(2026, 3, 9, 13, 29, tzinfo=UTC), "OUTSIDE_REGULAR_SESSION"),
+        (datetime(2026, 3, 9, 13, 30, tzinfo=UTC), "REGULAR_SESSION"),
+        # 周末 → 休市
+        (datetime(2026, 3, 7, 15, 0, tzinfo=UTC), "CLOSED"),
+    ],
+)
+def test_us_market_state_uses_shared_calendar_with_dst(calendar, now, expected):
+    presented = us_present(calendar, now)
+    assert presented.market_state == expected
+    assert presented.market_state_basis == "EXCHANGE_CALENDARS_REGULAR"
+    assert presented.market_status == ("MARKET_CLOSED" if expected == "CLOSED" else "UNKNOWN")
+
+
+def test_probe_refines_outside_regular_session_only(calendar):
+    # 2026-03-06 14:00 UTC = 美东 09:00，日历判常规时段外；探针明确报盘前 → 细化
+    now = datetime(2026, 3, 6, 14, 0, tzinfo=UTC)
+    presented = us_present(calendar, now, us_session=snapshot(CalendarState.PRE_MARKET))
+    assert presented.market_state == "PRE_MARKET"
+    assert presented.market_state_basis == "VENDOR_SESSION_PROBE"
+    # 日历判定常规时段内时，探针不覆盖
+    regular_now = datetime(2026, 3, 6, 15, 0, tzinfo=UTC)
+    presented = us_present(calendar, regular_now, us_session=snapshot(CalendarState.PRE_MARKET))
+    assert presented.market_state == "REGULAR_SESSION"
+    assert presented.market_state_basis == "EXCHANGE_CALENDARS_REGULAR"
+    # 休市日探针不能把它说成盘前
+    weekend = datetime(2026, 3, 7, 15, 0, tzinfo=UTC)
+    presented = us_present(calendar, weekend, us_session=snapshot(CalendarState.PRE_MARKET))
+    assert presented.market_state == "CLOSED"
+    # 探针只报 CLOSED 时，不覆盖日历的「常规时段外」判断（交易日盘前也会 isOpen=false）
+    presented = us_present(calendar, now, us_session=snapshot(CalendarState.CLOSED))
+    assert presented.market_state == "OUTSIDE_REGULAR_SESSION"

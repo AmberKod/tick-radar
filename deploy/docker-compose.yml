@@ -106,6 +106,17 @@ x-backend: &backend
     # 标的池实时阈值监控：混合标的池（合约/现货/股票），默认开启，每 15 秒扫描一次。
     TR_SYMBOL_POOL_ENABLED: ${TR_SYMBOL_POOL_ENABLED:-true}
     TR_SYMBOL_POOL_SCAN_INTERVAL_SECONDS: ${TR_SYMBOL_POOL_SCAN_INTERVAL_SECONDS:-15}
+    # 飞书交互机器人（独立进程 backend-bot）：渠道凭据在通知渠道页加密维护，
+    # 这里只配开关、白名单与本地 Ollama 模型；容器内经 host.docker.internal 访问宿主机模型。
+    TR_FEISHU_BOT_ENABLED: ${TR_FEISHU_BOT_ENABLED:-true}
+    TR_FEISHU_BOT_CONFIG_POLL_SECONDS: ${TR_FEISHU_BOT_CONFIG_POLL_SECONDS:-15}
+    TR_FEISHU_BOT_DEDUPE_TTL_SECONDS: ${TR_FEISHU_BOT_DEDUPE_TTL_SECONDS:-86400}
+    TR_FEISHU_BOT_ALLOWED_OPEN_IDS: ${TR_FEISHU_BOT_ALLOWED_OPEN_IDS:-}
+    TR_LLM_BASE_URL: ${TR_LLM_BASE_URL:-http://host.docker.internal:11434}
+    TR_LLM_MODEL: ${TR_LLM_MODEL:-qwen3.5:9b}
+    TR_LLM_TIMEOUT_SECONDS: ${TR_LLM_TIMEOUT_SECONDS:-120}
+    TR_LLM_MAX_TOOL_ROUNDS: ${TR_LLM_MAX_TOOL_ROUNDS:-6}
+    TR_LLM_CONTEXT_TURNS: ${TR_LLM_CONTEXT_TURNS:-4}
     TR_CALENDAR_CLOSED_DATES: ${TR_CALENDAR_CLOSED_DATES:-{}}
     TR_CORS_ORIGINS: '${TR_CORS_ORIGINS:-["http://127.0.0.1:15173"]}'
     # 飞书/Bark/Telegram/SMTP 均由系统设置页面管理，凭据加密存库，不再从 .env 注入。
@@ -186,6 +197,21 @@ services:
   backend-worker:
     <<: *backend
     command: ["python", "-m", "cross_market.apps.worker.main"]
+    depends_on:
+      mysql: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 1.0
+
+  # 飞书交互机器人：长连接接收消息与卡片回调 + 本地 Ollama 问答。
+  # 飞书长连接是集群模式（同一应用多个客户端随机一个收到事件），必须单实例部署。
+  backend-bot:
+    <<: *backend
+    command: ["python", "-m", "cross_market.apps.feishu_bot.main"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       mysql: {condition: service_healthy}
       redis: {condition: service_healthy}

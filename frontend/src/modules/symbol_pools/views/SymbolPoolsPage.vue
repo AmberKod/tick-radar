@@ -7,6 +7,7 @@ import { errorMessage } from '../../../shared/api/client'
 import { beijingTime } from '../../portfolio/composables/format'
 import {
   channelTypeLabels,
+  isPushChannel,
   listNotificationChannels,
   type NotificationChannelItem,
 } from '../../notifications/api/channels'
@@ -243,7 +244,7 @@ async function loadPools() {
     ])
     if (request.signal.aborted || current !== revision) return
     pools.value = poolRes.items
-    channelInstances.value = channelRes.items
+    channelInstances.value = channelRes.items.filter(isPushChannel)
     if (!pools.value.some(item => item.id === selectedPoolId.value)) {
       selectedPoolId.value = pools.value[0]?.id ?? ''
     }

@@ -9,7 +9,10 @@ from cross_market.modules.market_calendar.application.schemas import (
     Exchange,
     SessionSnapshot,
 )
-from cross_market.modules.market_calendar.application.service import CalendarService
+from cross_market.modules.market_calendar.application.service import (
+    MARKET_EXCHANGE,
+    CalendarService,
+)
 from cross_market.modules.market_data.application.capabilities import build_capabilities
 from cross_market.modules.market_data.application.capabilities_schemas import (
     CapabilitiesResponse,
@@ -197,6 +200,79 @@ _TDX_DELAY_NOTE = {
 }
 
 
+def _calendar_state(
+    calendar: CalendarService | None, quote: QuoteDTO, checked_at: datetime
+) -> tuple[str, str, str] | None:
+    """按交易所日历判定常规时段状态；无法判定返回 None。"""
+    if calendar is None:
+        return None
+    exchange = quote.provider_exchange or infer_exchange(quote.symbol)
+    if exchange is None:
+        # 美股标的推不出具体交易所（infer_exchange 只认沪深港前缀），但
+        # NYSE/NASDAQ/AMEX 共享同一份 XNYS 常规日历（见 EXCHANGE_CONFIG），
+        # 按市场映射足以判定常规时段与美东夏令时。
+        mapped = MARKET_EXCHANGE.get(quote.market)
+        exchange = mapped.value if mapped is not None else None
+    if exchange is None:
+        return None
+    try:
+        status = calendar.get_status(Exchange(exchange), checked_at)
+    except (ValueError, KeyError):
+        return None
+    return (
+        getattr(status.state, "value", status.state),
+        status.reason,
+        getattr(status.basis, "value", status.basis),
+    )
+
+
+def _apply_market_state(
+    quote: QuoteDTO,
+    checked_at: datetime,
+    us_session: SessionSnapshot | None,
+    calendar: CalendarService | None,
+) -> None:
+    quote.market_state = "UNKNOWN"
+    quote.market_state_reason = "交易所身份或日历尚无法确认"
+    quote.market_state_basis = "UNAVAILABLE"
+    quote.market_status = "UNKNOWN"
+    calendar_state = _calendar_state(calendar, quote, checked_at)
+    if calendar_state is not None:
+        state, reason, basis = calendar_state
+        quote.market_state = state
+        quote.market_state_reason = reason
+        quote.market_state_basis = basis
+        if state == CalendarState.CLOSED:
+            quote.market_status = "MARKET_CLOSED"
+    if us_session is not None and quote.market == "US":
+        # 日历只建模常规时段：UNKNOWN 时由探针补位；日历判为常规时段之外时，
+        # 探针若能明确给出盘前/盘后/夜盘，则用更细的标签细化（依据如实标成
+        # VENDOR_SESSION_PROBE）。日历判定的常规/休市不被供应商时段覆盖。
+        refine = quote.market_state == "UNKNOWN" or (
+            quote.market_state == "OUTSIDE_REGULAR_SESSION"
+            and us_session.state
+            in {
+                CalendarState.PRE_MARKET,
+                CalendarState.AFTER_HOURS,
+                CalendarState.OVERNIGHT_SESSION,
+            }
+        )
+        if refine:
+            quote.market_state = us_session.state.value
+            quote.market_state_reason = us_session.reason
+            quote.market_state_basis = us_session.basis.value
+            if us_session.state in {CalendarState.CLOSED, CalendarState.OVERNIGHT_SESSION}:
+                # 夜盘与休市对「这条报价能不能用」是同一件事：供应商的 isOpen=false，
+                # 报价的源端时间仍停在上一交易日收盘。若只改状态不改可交易性，界面会
+                # 出现一个「夜盘」标签配一条陈旧价，反而比 UNKNOWN 更误导。
+                quote.market_status = "MARKET_CLOSED"
+            if us_session.state == CalendarState.OVERNIGHT_SESSION:
+                quote.warnings.append(
+                    "供应商报告处于夜盘时段，但该时段不提供报价（isOpen=false），"
+                    "当前价为上一交易日收盘价，不可用于实时判断"
+                )
+
+
 class QuoteService:
     def __init__(
         self,
@@ -344,42 +420,7 @@ class QuoteService:
             timezone_basis=quote.timestamp_timezone_basis,
         )
         quote.source_time_status = source_time_status(quote.source_age_seconds)
-        quote.market_state = "UNKNOWN"
-        quote.market_state_reason = "交易所身份或日历尚无法确认"
-        quote.market_state_basis = "UNAVAILABLE"
-        if self.calendar is not None:
-            exchange = quote.provider_exchange or infer_exchange(quote.symbol)
-            if exchange is not None:
-                try:
-                    calendar_status = self.calendar.get_status(Exchange(exchange), checked_at)
-                    quote.market_status = (
-                        "MARKET_CLOSED" if calendar_status.state.value == "CLOSED" else "UNKNOWN"
-                    )
-                    quote.market_state = calendar_status.state
-                    quote.market_state_reason = calendar_status.reason
-                    quote.market_state_basis = calendar_status.basis
-                except (ValueError, KeyError):
-                    quote.market_status = "UNKNOWN"
-            else:
-                quote.market_status = "UNKNOWN"
-        else:
-            quote.market_status = "UNKNOWN"
-        if quote.market_state == "UNKNOWN" and us_session is not None and quote.market == "US":
-            # 只有日历什么都没给出时才用探针补位：日历能判的市场不该被供应商时段覆盖。
-            # 依据如实标成 VENDOR_SESSION_PROBE，与本地日历推算的状态区分开。
-            quote.market_state = us_session.state.value
-            quote.market_state_reason = us_session.reason
-            quote.market_state_basis = us_session.basis.value
-            if us_session.state in {CalendarState.CLOSED, CalendarState.OVERNIGHT_SESSION}:
-                # 夜盘与休市对「这条报价能不能用」是同一件事：供应商的 isOpen=false，
-                # 报价的源端时间仍停在上一交易日收盘。若只改状态不改可交易性，界面会
-                # 出现一个「夜盘」标签配一条陈旧价，反而比 UNKNOWN 更误导。
-                quote.market_status = "MARKET_CLOSED"
-            if us_session.state == CalendarState.OVERNIGHT_SESSION:
-                quote.warnings.append(
-                    "供应商报告处于夜盘时段，但该时段不提供报价（isOpen=false），"
-                    "当前价为上一交易日收盘价，不可用于实时判断"
-                )
+        _apply_market_state(quote, checked_at, us_session, self.calendar)
         if quote.source_time_status != "UNKNOWN":
             if quote.source == "futu_openapi":
                 quote.warnings.append(
@@ -992,13 +1033,14 @@ class QuoteService:
         # WS 逐笔在盘前/盘后同样会推送，时段标签必须跟着更新：否则一笔盘前成交
         # 会顶着上一轮的「常规交易」标签进缓存，被当成盘中价。
         us_session = await self._us_session_snapshot()
-        state_fields = {}
-        if us_session is not None:
-            state_fields = {
-                "market_state": us_session.state.value,
-                "market_state_reason": us_session.reason,
-                "market_state_basis": us_session.basis.value,
-            }
+        state_probe = base.model_copy()
+        _apply_market_state(state_probe, now, us_session, self.calendar)
+        state_fields = {
+            "market_state": state_probe.market_state,
+            "market_state_reason": state_probe.market_state_reason,
+            "market_state_basis": state_probe.market_state_basis,
+            "market_status": state_probe.market_status,
+        }
         quote = base.model_copy(
             update={
                 **fields,

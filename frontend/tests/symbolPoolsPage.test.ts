@@ -20,6 +20,7 @@ vi.mock('../src/modules/notifications/api/channels', () => ({
     TELEGRAM: 'Telegram Bot',
     BARK: 'Bark 推送',
   },
+  isPushChannel: (item: { channel_type: string }) => item.channel_type !== 'FEISHU_BOT',
   listNotificationChannels: vi.fn(),
 }))
 

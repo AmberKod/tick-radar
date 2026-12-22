@@ -95,6 +95,36 @@ const channelFixtures: channelsApi.NotificationChannelItem[] = [
   },
 ]
 
+const botChannelFixture: channelsApi.NotificationChannelItem = {
+  id: 'ch-feishu-bot',
+  name: '飞书交互机器人',
+  channel_type: 'FEISHU_BOT',
+  enabled: true,
+  is_default: false,
+  summary: 'cli_bot → 长连接交互机器人',
+  webhook_url_configured: false,
+  secret_configured: false,
+  feishu_domain: 'https://open.feishu.cn',
+  app_id: 'cli_bot',
+  app_secret_configured: true,
+  receive_id_type: 'open_id',
+  receive_id: '',
+  host: '',
+  port: 587,
+  security: 'starttls',
+  username: '',
+  password_configured: false,
+  from_address: '',
+  to_addresses: '',
+  server_url: 'https://api.day.app',
+  device_key_configured: false,
+  chat_id: '',
+  bot_token_configured: false,
+  proxy_configured: false,
+  created_at: '2026-12-19T00:00:00Z',
+  updated_at: '2026-12-19T00:00:00Z',
+}
+
 describe('独立通知渠道管理页与渠道多选器', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -198,5 +228,44 @@ describe('独立通知渠道管理页与渠道多选器', () => {
     const emitted = wrapper.emitted('update:modelValue')
     expect(emitted?.at(-1)?.[0]).toEqual(['ch-feishu-dm', 'ch-feishu-group'])
     wrapper.unmount()
+  })
+
+  it('飞书交互机器人只用于对话：不显示测试发送且不出现在推送渠道多选器', async () => {
+    vi.mocked(channelsApi.listNotificationChannels).mockResolvedValue({
+      items: [...channelFixtures, botChannelFixture],
+    })
+    const wrapper = mount(NotificationChannelsPage, { global: { stubs: routerStub } })
+    await flushPromises()
+    const rows = wrapper.findAll('[data-testid="channel-instance-row"]')
+    const botRow = rows.find(row => row.text().includes('飞书交互机器人'))
+    expect(botRow).toBeTruthy()
+    expect(botRow!.text()).toContain('交互专用')
+    expect(botRow!.find('[data-testid="channel-test-btn"]').exists()).toBe(false)
+
+    await wrapper.find('[data-testid="channel-open-create-btn"]').trigger('click')
+    await wrapper.find('[data-testid="channel-name-input"]').setValue('交互助手')
+    await wrapper.find('[data-testid="channel-type-select"]').setValue('FEISHU_BOT')
+    await wrapper.find('[data-testid="channel-bot-appid-input"]').setValue('cli_interactive')
+    await wrapper.find('[data-testid="channel-bot-appsecret-input"]').setValue('secret_12345678')
+    await wrapper.find('[data-testid="channel-editor-modal"] form').trigger('submit')
+    await flushPromises()
+    expect(channelsApi.createNotificationChannel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: '交互助手',
+        channel_type: 'FEISHU_BOT',
+        app_id: 'cli_interactive',
+        is_default: false,
+      }),
+    )
+    wrapper.unmount()
+
+    const selector = mount(ChannelSelector, {
+      props: { modelValue: [], mode: 'direct' },
+      global: { stubs: routerStub },
+    })
+    await flushPromises()
+    expect(selector.find('[data-testid="channel-opt-ch-feishu-bot"]').exists()).toBe(false)
+    expect(selector.find('[data-testid="channel-opt-ch-feishu-dm"]').exists()).toBe(true)
+    selector.unmount()
   })
 })

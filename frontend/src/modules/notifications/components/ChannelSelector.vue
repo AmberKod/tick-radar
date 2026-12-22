@@ -3,6 +3,7 @@ import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue'
 import { routerKey } from 'vue-router'
 import {
   channelTypeLabels,
+  isPushChannel,
   listNotificationChannels,
   type NotificationChannelItem,
 } from '../api/channels'
@@ -65,7 +66,7 @@ async function load() {
   loading.value = true
   try {
     const res = await listNotificationChannels({ signal: request.signal })
-    if (!request.signal.aborted) channels.value = res.items
+    if (!request.signal.aborted) channels.value = res.items.filter(isPushChannel)
   } catch {
     // 渠道列表暂不可用时不阻塞规则表单保存（可走默认渠道）
   } finally {

@@ -1,13 +1,19 @@
 import { apiDelete, apiGet, apiPost, apiPut, type RequestOptions } from '../../../shared/api/client'
 
-export type ChannelInstanceType = 'FEISHU' | 'FEISHU_APP' | 'EMAIL' | 'TELEGRAM' | 'BARK'
+export type ChannelInstanceType = 'FEISHU' | 'FEISHU_APP' | 'FEISHU_BOT' | 'EMAIL' | 'TELEGRAM' | 'BARK'
 
 export const channelTypeLabels: Record<ChannelInstanceType, string> = {
   FEISHU: '飞书群机器人',
   FEISHU_APP: '飞书应用机器人',
+  FEISHU_BOT: '飞书交互机器人',
   EMAIL: '邮件（SMTP）',
   TELEGRAM: 'Telegram Bot',
   BARK: 'Bark 推送',
+}
+
+/** 可作为通知推送目标的渠道类型；FEISHU_BOT 仅用于长连接对话，不能绑定到规则/播报。 */
+export function isPushChannel(item: { channel_type: ChannelInstanceType }): boolean {
+  return item.channel_type !== 'FEISHU_BOT'
 }
 
 export interface NotificationChannelItem {

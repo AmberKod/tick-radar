@@ -5,6 +5,7 @@ import { BellRing, Eye, Plus, Send, Trash2, X } from 'lucide-vue-next'
 import { errorMessage } from '../../../shared/api/client'
 import {
   channelTypeLabels,
+  isPushChannel,
   listNotificationChannels,
   type NotificationChannelItem,
 } from '../../notifications/api/channels'
@@ -100,7 +101,7 @@ async function load() {
     ])
     if (request.signal.aborted || current !== revision) return
     rules.value = res.items
-    channelInstances.value = chRes.items
+    channelInstances.value = chRes.items.filter(isPushChannel)
   } catch (cause) {
     if (request.signal.aborted || current !== revision) return
     error.value = errorMessage(cause)

@@ -178,6 +178,19 @@ class Settings(BaseSettings):
     symbol_pool_enabled: bool = True
     symbol_pool_scan_interval_seconds: int = Field(default=15, ge=5, le=300)
 
+    # 飞书交互机器人：独立进程用长连接接收消息与卡片回调，凭据在通知渠道页加密维护。
+    feishu_bot_enabled: bool = True
+    feishu_bot_config_poll_seconds: int = Field(default=15, ge=5, le=300)
+    feishu_bot_dedupe_ttl_seconds: int = Field(default=86400, ge=60, le=7 * 86400)
+    # 逗号分隔的 open_id 白名单；留空表示允许企业内所有能给机器人发消息的用户。
+    feishu_bot_allowed_open_ids: str = ""
+    # 本地大模型（Ollama /api/chat）。容器内访问宿主机 Ollama 用 host.docker.internal。
+    llm_base_url: str = "http://127.0.0.1:11434"
+    llm_model: str = "qwen3.5:9b"
+    llm_timeout_seconds: float = Field(default=120, gt=0, le=600)
+    llm_max_tool_rounds: int = Field(default=6, ge=1, le=8)
+    llm_context_turns: int = Field(default=4, ge=0, le=20)
+
     # 按交易所本地日期配置临时全日闭市；不用于单证券停牌。
     calendar_closed_dates: dict[str, str] = Field(default_factory=dict, max_length=100)
     # 飞书 / Bark / Telegram / SMTP 通知渠道均由「系统设置」页面维护，凭据加密存储；

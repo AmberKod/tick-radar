@@ -39,7 +39,9 @@ from cross_market.shared.identifiers import new_id
 
 logger = logging.getLogger(__name__)
 
-ChannelInstanceType = Literal["FEISHU", "FEISHU_APP", "EMAIL", "TELEGRAM", "BARK"]
+ChannelInstanceType = Literal["FEISHU", "FEISHU_APP", "FEISHU_BOT", "EMAIL", "TELEGRAM", "BARK"]
+# 交互机器人只负责长连接接收消息与卡片回调，不能作为通知推送目标写入发件箱。
+PUSH_CHANNEL_TYPES = frozenset({"FEISHU", "FEISHU_APP", "EMAIL", "TELEGRAM", "BARK"})
 MAX_CHANNELS = 50
 _LEGACY_MIGRATED_MARKER = "__legacy_migrated__"
 _EMAIL_RE = re.compile(r"^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$")
@@ -182,6 +184,16 @@ def _validate_feishu_app(
         raise _invalid("接收者 ID 类型为 email 时必须填写有效邮箱地址")
 
 
+def _validate_feishu_bot(domain: str, app_id: str, app_secret: str) -> None:
+    """交互机器人只需长连接凭据，不需要 receive_id（回复走 message_id）。"""
+    if domain not in FEISHU_DOMAINS:
+        raise _invalid("飞书交互机器人域名仅支持 open.feishu.cn 或 open.larksuite.com")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{6,64}", app_id):
+        raise _invalid("飞书 App ID 格式无效（通常以 cli_ 开头）")
+    if not app_secret or len(app_secret) < 8:
+        raise _invalid("飞书 App Secret 不能为空")
+
+
 def _validate_email(host: str, from_address: str, to_addresses: str) -> list[str]:
     if not host or any(ch.isspace() for ch in host):
         raise _invalid("SMTP 主机地址不能为空")
@@ -268,6 +280,18 @@ def _encode_config(
             "receive_id_type": receive_id_type,
             "receive_id": receive_id,
         }
+    if channel_type == "FEISHU_BOT":
+        domain = data.feishu_domain.strip().rstrip("/") or DEFAULT_FEISHU_DOMAIN
+        app_id = data.app_id.strip() or str(prev.get("app_id") or "")
+        app_secret = data.app_secret.get_secret_value().strip()
+        if not app_secret and prev.get("app_secret_ciphertext"):
+            app_secret = decrypt_secret(key_file, prev["app_secret_ciphertext"], aad)
+        _validate_feishu_bot(domain, app_id, app_secret)
+        return {
+            "domain": domain,
+            "app_id": app_id,
+            "app_secret_ciphertext": encrypt_secret(key_file, app_secret, aad),
+        }
     if channel_type == "EMAIL":
         host = data.host.strip()
         from_address = data.from_address.strip()
@@ -338,6 +362,12 @@ def _decrypt_runtime_config(row: NotificationChannel, key_file: str) -> dict | N
             "receive_id_type": cfg.get("receive_id_type", "open_id"),
             "receive_id": cfg.get("receive_id", ""),
         }
+    if ctype == "FEISHU_BOT" and cfg.get("app_id") and cfg.get("app_secret_ciphertext"):
+        return {
+            "domain": cfg.get("domain", DEFAULT_FEISHU_DOMAIN),
+            "app_id": cfg["app_id"],
+            "app_secret": decrypt_secret(key_file, cfg["app_secret_ciphertext"], aad),
+        }
     if ctype == "EMAIL" and cfg.get("host"):
         to_list = [
             addr.strip() for addr in str(cfg.get("to_addresses") or "").split(",") if addr.strip()
@@ -382,6 +412,8 @@ def serialize_channel(row: NotificationChannel) -> NotificationChannelItem:
     elif ctype == "FEISHU_APP":
         rid_type = cfg.get("receive_id_type", "open_id")
         summary = f"{cfg.get('app_id', '')} → {rid_type}:{cfg.get('receive_id', '')}"
+    elif ctype == "FEISHU_BOT":
+        summary = f"{cfg.get('app_id', '')} · 长连接交互机器人"
     elif ctype == "EMAIL":
         summary = f"{cfg.get('host', '')}:{cfg.get('port', 587)} → {cfg.get('to_addresses', '')}"
     elif ctype == "BARK":
@@ -618,6 +650,12 @@ async def test_channel(session, channel_id: str) -> NotificationChannelTestRespo
     from cross_market.modules.notifications.application.service import enqueue_single_channel
 
     row = await get_channel(session, channel_id)
+    if row.channel_type == "FEISHU_BOT":
+        raise AppError(
+            422,
+            "NOTIFICATION_CHANNEL_TEST_UNSUPPORTED",
+            "飞书交互机器人不支持推送测试，请直接在飞书中与机器人对话验证",
+        )
     if not row.enabled:
         raise AppError(422, "NOTIFICATION_CHANNEL_DISABLED", "该通知渠道已停用，请先启用后再测试")
     event_id = str(uuid4())
@@ -663,14 +701,22 @@ async def validate_channel_ids(session, channel_ids: list[str] | None) -> list[s
     unique = list(dict.fromkeys(cid.strip() for cid in channel_ids if cid and cid.strip()))
     if not unique:
         return []
-    found = set(
-        await session.scalars(
-            select(NotificationChannel.id).where(NotificationChannel.id.in_(unique))
+    found = {
+        row.id: row.channel_type
+        for row in await session.scalars(
+            select(NotificationChannel).where(NotificationChannel.id.in_(unique))
         )
-    )
+    }
     missing = [cid for cid in unique if cid not in found]
     if missing:
         raise AppError(422, "NOTIFICATION_CHANNEL_NOT_FOUND", "存在无效或已删除的通知渠道 ID")
+    interactive = [cid for cid in unique if found[cid] not in PUSH_CHANNEL_TYPES]
+    if interactive:
+        raise AppError(
+            422,
+            "NOTIFICATION_CHANNEL_NOT_PUSHABLE",
+            "飞书交互机器人仅用于对话交互，不能作为通知推送渠道",
+        )
     return unique
 
 
@@ -685,6 +731,7 @@ async def resolve_enabled_targets(
             select(NotificationChannel).where(
                 NotificationChannel.id.in_(channel_ids),
                 NotificationChannel.enabled.is_(True),
+                NotificationChannel.channel_type.in_(PUSH_CHANNEL_TYPES),
             )
         )
     )
@@ -721,6 +768,9 @@ async def load_runtime_channel_registry(
         rows = []
 
     for row in rows:
+        # 交互机器人不是推送渠道：不进入发送器注册表，避免被派发或当作默认目标。
+        if row.channel_type not in PUSH_CHANNEL_TYPES:
+            continue
         try:
             cfg = _decrypt_runtime_config(row, key_file)
         except Exception:  # noqa: BLE001
@@ -742,3 +792,36 @@ async def load_runtime_channel_registry(
             by_type.setdefault(ctype, cfg)
 
     return by_type, by_id, default_targets
+
+
+async def load_feishu_bot_channels(session, key_file: str) -> list[dict]:
+    """返回启用中的飞书交互机器人配置（按创建时间排序），供长连接服务轮询。
+
+    只返回 `FEISHU_BOT` 类型的渠道；解密失败的单条跳过，不影响其它渠道。
+    """
+    try:
+        rows = list(
+            await session.scalars(
+                select(NotificationChannel)
+                .where(
+                    NotificationChannel.channel_type == "FEISHU_BOT",
+                    NotificationChannel.enabled.is_(True),
+                )
+                .order_by(NotificationChannel.created_at, NotificationChannel.id)
+            )
+        )
+    except (OperationalError, ProgrammingError):
+        return []
+    result: list[dict] = []
+    for row in rows:
+        try:
+            cfg = _decrypt_runtime_config(row, key_file)
+        except Exception:  # noqa: BLE001
+            logger.warning(
+                "", extra={"event": "feishu_bot_channel_decrypt_failed", "channel_id": row.id}
+            )
+            continue
+        if not cfg:
+            continue
+        result.append({"channel_id": row.id, "name": row.name, **cfg})
+    return result

@@ -403,10 +403,15 @@ def test_missing_exchange_or_calendar_does_not_reuse_cached_state(service):
         market_state="REGULAR_SESSION",
         market_state_reason="旧缓存状态",
     )
-    for calendar in (None, service):
-        result = QuoteService(None, None, None, calendar=calendar).present(quote, now)
-        assert result.market_state == "UNKNOWN"
-        assert result.market_state_reason != "旧缓存状态"
+    # 未接入日历：不得复用缓存里的旧状态，只能如实 UNKNOWN。
+    result = QuoteService(None, None, None, calendar=None).present(quote, now)
+    assert result.market_state == "UNKNOWN"
+    assert result.market_state_reason != "旧缓存状态"
+    # 美股推不出具体交易所，但 NYSE/NASDAQ/AMEX 共享 XNYS 常规日历，按市场映射判定。
+    result = QuoteService(None, None, None, calendar=service).present(quote, now)
+    assert result.market_state == "REGULAR_SESSION"
+    assert result.market_state_reason != "旧缓存状态"
+    assert result.market_state_basis == "EXCHANGE_CALENDARS_REGULAR"
     quote.provider_exchange = "NASDAQ"
     result = QuoteService(None, None, None, calendar=service).present(quote, now)
     assert result.market_state == "REGULAR_SESSION"
